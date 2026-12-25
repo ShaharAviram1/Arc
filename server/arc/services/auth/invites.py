@@ -124,6 +124,7 @@ async def create_emailed_invite(
     invite = Invite(
         token_hash=placeholder_hash(),
         email=normalize_email(email),
+        emailed=True,
         created_by=created_by,
         expires_at=datetime.now(UTC) + timedelta(hours=expires_in_hours),
     )
@@ -215,7 +216,7 @@ async def accept(
     )
     row = claimed.first()
     if row is None:
-        raise InviteNotFound(token[:8])
+        raise InviteNotFound
 
     bound_email: str | None = row.email
     if bound_email is not None:

@@ -63,6 +63,18 @@ def _clean_header(value: str, what: str, limit: int) -> str:
     return value
 
 
+def is_plain_address(value: str) -> bool:
+    """One bare ``local@domain`` address: no display name, spaces, controls or commas."""
+    if not value or len(value) > MAX_ADDRESS_LENGTH:
+        return False
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+        return False
+    if any(char in value for char in ',;<>()[]"\\'):
+        return False
+    local, at, domain = value.rpartition("@")
+    return bool(at and local and domain and "@" not in local and "." in domain.strip("."))
+
+
 def _clean_address(value: str, what: str) -> str:
     """A single bare address, with no line breaks, or :class:`EmailHeaderError`."""
     _clean_header(value, what, MAX_ADDRESS_LENGTH)
@@ -139,5 +151,6 @@ __all__ = [
     "EmailNotConfigured",
     "EmailSendError",
     "build_message",
+    "is_plain_address",
     "send",
 ]
