@@ -12,6 +12,7 @@ import {
   DISK,
   FAILED_JOB,
   INVITES,
+  JOB_TYPES,
   JOBS,
   JOBS_SUMMARY,
   LONG_ERROR,
@@ -50,6 +51,7 @@ const OVERRIDE_SAVED = {
 const OVERRIDE_REFUSED = 'must be one of 2160p, 1080p, 720p, 480p'
 const JOBS_PATH = 'GET /api/jobs?limit=50&offset=0'
 const JOBS_SUMMARY_PATH = 'GET /api/jobs/summary'
+const JOB_TYPES_PATH = 'GET /api/jobs/types'
 const DISK_PATH = 'GET /api/retention/disk'
 const PREVIEW_PATH = 'GET /api/retention/preview'
 const OFFLINE_PATH = 'GET /api/catalogue/offline'
@@ -84,6 +86,7 @@ const ALL_ROUTES: MockRoutes = {
   [SAVE_SETTINGS]: { body: SETTINGS },
   [JOBS_PATH]: { body: JOBS },
   [JOBS_SUMMARY_PATH]: { body: JOBS_SUMMARY },
+  [JOB_TYPES_PATH]: { body: JOB_TYPES },
   [DISK_PATH]: { body: DISK },
   [PREVIEW_PATH]: { body: RETENTION_PREVIEW },
   [OFFLINE_PATH]: { body: OFFLINE_CATALOGUE },
@@ -885,13 +888,16 @@ describe('Admin — Jobs (FR-D3)', () => {
     })
   })
 
-  it('offers neither action for a running job', async () => {
+  it('offers neither Retry nor Cancel for a running job, only Stop and Details', async () => {
     await openJobs()
 
     const table = screen.getByRole('table', { name: 'Jobs' })
     const row = within(table).getByText('search_release').closest('tr')
     expect(row).not.toBeNull()
-    expect(within(row as HTMLElement).queryByRole('button')).not.toBeInTheDocument()
+    const names = within(row as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+    expect(names).toEqual(['Stop', 'Details'])
   })
 
   it('renders the server’s 409 when the job moved under the click', async () => {
