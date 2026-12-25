@@ -114,7 +114,9 @@ export function HeroFrame({
   // What the caller told us, then what anybody has measured. Null is "not
   // known yet", which is the wash.
   const aspect = bannerAspect ?? known
-  const frame = cx('w-full shadow-hero', className)
+  // 21:9 on a phone is ~150px, shorter than the title block, which the frame
+  // clips; under `sm` the frame is 4:5, about the next-episode hero's height.
+  const frame = cx('w-full shadow-hero max-sm:aspect-[4/5]', className)
 
   if (art !== null && aspect !== null && aspect <= MAX_BANNER_ASPECT) {
     return (
