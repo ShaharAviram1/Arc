@@ -683,19 +683,39 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `--arc-soft #C9D3CE`, `--arc-accent #2FD6C3`, `--arc-on-accent #06211E`,
   `--arc-deep #0B6E6E`, `--arc-amber #F5C451`; `--font-display` (Sora) and
   `--font-ui` (Inter, then the system stack). Contrast on the new ground:
-  muted about 7.9:1, accent about 10:1, on-accent on accent about 9:1. The
-  old names stay as **aliases** while pages migrate (`--arc-bg` → ground,
-  `--arc-action` → accent, `--arc-action-ink` → on-accent, `--arc-ember` →
-  amber, `--arc-focus` → accent, the progress gradient → teal; as built
-  also `--arc-surface-raised` → `--arc-glass-raised` (white at 9 %, so
-  the glass pills, round arrows and chips that use it stay see-through
-  under their backdrop blur and their 13 % hover reads brighter than rest),
-  `--arc-border` → hairline-strong,
-  `--arc-text-muted` → soft, `--arc-text-faint` → muted, `--arc-spark` →
-  amber, `--arc-arc-cold` → deep, `--arc-accent-contrast` → on-accent,
-  playback progress fill → accent); M22's
-  consistency pass (T15) deletes them. The M15 rule that the arc gradient
-  marks only season progress goes with them.
+  muted about 7.9:1, accent about 10:1, on-accent on accent about 9:1.
+  Also `--arc-accent-bright`, `--arc-accent-wash`, `--arc-amber-wash`,
+  `--arc-glass` (the floating bars), `--arc-glass-raised` (white at 9 %,
+  the glass pills, round arrows and chips), `--arc-ok/warn/error` and
+  `--arc-scrim`. Pages use them through the Tailwind names (`text-soft`,
+  `bg-surface`, `border-hairline-strong`, `outline-accent`, `bg-accent/7`
+  …), not `var(--arc-…)`. The M15 names were aliases during the
+  migration; **T15 moved every use onto these names and deleted the
+  aliases** (and the unused `--arc-progress*`, `--arc-scrim-flat` and
+  `progress-arc`); the PWA manifest, theme-color and installed icons moved
+  from `#080b11` to the ground. The M15 rule that the arc gradient marked
+  only season progress went with them.
+- **Page width** (T15): one token, `--container-page: 1280px`
+  (`max-w-page`), the mock's 1360 px wrap less its 40 px gutters, which
+  the shell draws outside it. `Layout` caps the floating bar and every
+  page at it; no page sets its own width (text keeps its `66ch` measure,
+  forms and dialogs their own).
+- **Primitives as finished** (T15). Builders and utilities never set
+  `position`: `CONTAINING_BLOCK` (`scale-100`) in the builders, and `lift`,
+  `shimmer` and `skeleton-sweep` take `scale: 100% 100%`, so an
+  absolutely placed host never depends on class order. `PAGE_TITLE`
+  (Sora, `clamp(30px,5vw,40px)`, bold) and `SECTION_TITLE` (Sora 22 px,
+  semibold) are the one heading scale; only a hero's title is larger.
+  `Chip` (state) takes a `title`; `PosterCard` and `LandscapeCard` take
+  router `state` and an `aria-label`, `LandscapeCard` its own `art`, and
+  Home's Continue and Ready cards are built on them. `Skeleton` shapes:
+  `hero`, `tile` and `key` (rails), `grid` (`POSTER_GRID`, Search's
+  columns), `row`, `text`; page-level empty states are `EmptyState`, and
+  an admin sub-section's empty or loading line stays an inline sentence
+  inside its card. Menus and popovers are the opaque surface, never glass.
+  The focus ring is teal everywhere except on a light active pill (nav,
+  `Segmented`, the tab bar), where it is the deep teal (5.1:1; teal is
+  1.5:1 there).
 - **Fonts.** Inter and Sora are **self-hosted and served same-origin**
   from `/assets/` (no third-party request; Arc has no CSP, so none changes;
   adding one is a separate follow-up). The files come from the
@@ -781,7 +801,7 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   each new route plays the CSS `animate-rise` once instead.
 - **Shell** (`components/Layout.tsx`, as built in T2). Wide screens (768 px
   and up): a sticky, **floating glass top bar** (`GLASS_BAR`, round, 64 px,
-  12 px under the safe-area top, the same 1180 px width as the content; the
+  12 px under the safe-area top, the same `max-w-page` width as the content; the
   strip around it is transparent to the pointer) holding the logo (a link
   named "Arc — Home"), from 1024 px a pill search field (searchbox
   "Search", placeholder "Search every show"; the 300 ms debounce to
@@ -9012,3 +9032,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T7s; orchestrator's call on the owner's delegation for the redesign, revertible) — **`GET /api/home` answers `arriving`, `demand` and `keep`** (§5b `GET /api/home`; spec FR-W1, FR-A14, FR-A17). Additive and optional on `HomePage`, after the existing fields. New `services/catalog/arriving.py` (`arriving_for`, pure `order_arriving`, `ARRIVING_LIMIT` = 12); flags and counts reuse `open_demands`/`open_keeps`, progress reuses `episode_extras` (the arriving ids ride on the page's one lookup) and `PrepareState`. Read-only. No schema change, no new dependency.
 - 2026-12-25 (M22 T7) — **Home rebuilt to the approved mock** (§3 "Home as built"; spec FR-W1 as amended). Client only, no new request or dependency. The next-episode hero with a cross-fading thumbnail strip replaces the season hero, which stays as the fallback when there is nothing to watch; Ready to watch becomes 2:3 posters; This week becomes the Airing this week list with availability chips only; the Arriving now panel reads `arriving`/`demand`/`keep` (optional, absent on an older server); Picked for you carries the season recommendations and then the rest of the run's picks. `useHome` polls every 30 s only while an arriving row is downloading or preparing. Writer's calls, revertible: no chip for an aired slot that is neither ready nor arriving; counts of 0 are left out; the strip moves to small thumbnails at the frame's top right below `xl`.
 - 2026-12-25 (M22 T10) — **Keep one episode, client, as built** (§5.4d; spec FR-A17, FR-S9 item 10). Client only. A new `DownloadState` `fetching` rather than T0's `preparing` + `serverPhase: 'fetching'`, so the legacy `/offline` poll and re-ask cannot touch a keep record at all; `POST …/keep` is sent only by `DownloadManager.keep()` from the button's click; the record is read with `GET …/keep` every 20 s while visible and online, on nudges, sign-in and launch; a GET 404 ends it `unkept` without asking again; Stop waiting is `DELETE …/keep` and keeps the record if the server could not be told.
+- 2026-12-25 (M22 T15) — **Consistency pass** (§3 "Client shell and design tokens (M22)"). Client only, no behaviour, request or route change. M15 alias tokens and their uses removed (PWA colour to the ground, icons regenerated); one page width, `--container-page` 1280 px from the mock (was 1180 px in the shell plus per-page caps); utilities stop setting `position`; one heading scale (`PAGE_TITLE`, `SECTION_TITLE`); `Chip` `title`, `PosterCard`/`LandscapeCard` `state`/`aria-label`/`art`, Home's cards on them; `Skeleton` `grid`; the season hero stops auto-rotating (only ‹ › and the dots) and is 4:5 under `sm`; menus opaque; deep-teal focus ring on light active pills; rail arrows jump under reduced motion; the jobs dialog's close is 44 px under a finger; the page named "Home" in its headings, as in the nav ("Watch Now" before).
