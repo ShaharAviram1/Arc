@@ -14,6 +14,7 @@ import type {
   InviteRow,
   JobRow,
   JobsSummary,
+  JobTypeInfo,
   OfflineCatalogue,
   QbitStatus,
   RetentionDisk,
@@ -139,7 +140,7 @@ export const SETTINGS: SettingsPayload = {
 
 /* --- Jobs ------------------------------------------------------------- */
 
-function job(overrides: Partial<JobRow>): JobRow {
+export function job(overrides: Partial<JobRow>): JobRow {
   return {
     id: 100,
     type: 'compute_wants',
@@ -155,6 +156,8 @@ function job(overrides: Partial<JobRow>): JobRow {
     created_at: '2026-09-10T11:58:00Z',
     started_at: null,
     finished_at: null,
+    stop_requested_at: null,
+    stop_requested_by: null,
     ...overrides,
   }
 }
@@ -191,7 +194,106 @@ export const JOBS_SUMMARY: JobsSummary = {
   by_status: { pending: 4, running: 1, done: 812, failed: 2, cancelled: 0 },
   by_type_pending: { compute_wants: 1, search_release: 3 },
   worker: { heartbeat_at: '2026-09-10T11:59:50Z', alive: true },
+  paused_types: [],
 }
+
+/** One job type as `GET /api/jobs/types` answers it; defaults are an interruptible one-off. */
+export function jobType(overrides: Partial<JobTypeInfo> & Pick<JobTypeInfo, 'type'>): JobTypeInfo {
+  return {
+    label: overrides.type,
+    group: 'Queue',
+    stop: 'interrupt',
+    stop_reason: null,
+    stop_cleanup: 'Whatever it had not committed is rolled back; Retry runs it again from scratch.',
+    pausable: true,
+    pause_warning: null,
+    pause_refusal: null,
+    recurring: null,
+    manual_enqueue: false,
+    release_warning: null,
+    paused: false,
+    paused_at: null,
+    pending: 0,
+    running: 0,
+    last_run: null,
+    next_run_at: null,
+    ...overrides,
+  }
+}
+
+/** The server's sentences, copied from `arc/services/jobs/policy.py`. */
+export const PREPARE_CLEANUP =
+  'ffmpeg is killed and the episode is marked failed with “Stopped by an admin” ' +
+  '(or stays ready if a valid rendition is already on disk); Retry prepares it again.'
+export const SEARCH_REASON =
+  'A release search is never interrupted: it adds the torrent to qBittorrent ' +
+  'before it records it, so stopping it could leave a download nobody tracks.'
+export const NEVER_RELEASE_WARNING =
+  'The old run may still complete its step outside Arc; Cancel is the safe choice.'
+export const WANTS_PAUSE_WARNING =
+  'downloads nobody wants any more keep downloading, and nothing new is asked for'
+export const NARROWING_REFUSAL =
+  'This type cannot be paused: it stops or narrows what qBittorrent fetches ' +
+  'or seeds, and holding it back would let Arc keep downloading what nobody wants.'
+
+export const JOB_TYPES: JobTypeInfo[] = [
+  jobType({
+    type: 'compute_wants',
+    label: 'Recompute wants',
+    group: 'Acquisition',
+    pause_warning: WANTS_PAUSE_WARNING,
+    recurring: { priority: 50, schedule: 'every 15 minutes' },
+    manual_enqueue: true,
+    pending: 1,
+    last_run: { status: 'done', finished_at: '2026-09-10T11:45:00Z' },
+    next_run_at: '2026-09-10T12:00:00Z',
+  }),
+  jobType({
+    type: 'search_release',
+    label: 'Search for a release',
+    group: 'Acquisition',
+    stop: 'never',
+    stop_reason: SEARCH_REASON,
+    stop_cleanup: null,
+    pause_warning: 'no release is searched for',
+    release_warning: NEVER_RELEASE_WARNING,
+    pending: 3,
+    running: 1,
+  }),
+  jobType({
+    type: 'qbit_cancel',
+    label: 'Cancel a download',
+    group: 'Acquisition',
+    stop: 'never',
+    stop_reason:
+      'A qBittorrent change is never interrupted: it acts outside Arc and takes seconds.',
+    stop_cleanup: null,
+    pausable: false,
+    pause_refusal: NARROWING_REFUSAL,
+    release_warning: NEVER_RELEASE_WARNING,
+  }),
+  jobType({
+    type: 'transcode',
+    label: 'Prepare (burn-in encode)',
+    group: 'Media',
+    stop_cleanup: PREPARE_CLEANUP,
+    pause_warning: 'nothing new becomes playable',
+  }),
+  jobType({
+    type: 'retention_sweep',
+    label: 'Retention sweep',
+    group: 'Retention',
+    stop: 'never',
+    stop_reason: 'A deletion is never interrupted.',
+    stop_cleanup: null,
+    pause_warning: 'nothing is deleted',
+    release_warning: NEVER_RELEASE_WARNING,
+    recurring: { priority: 80, schedule: 'hourly' },
+    manual_enqueue: true,
+    last_run: { status: 'failed', finished_at: '2026-09-10T11:00:00Z' },
+    next_run_at: null,
+  }),
+]
 
 /* --- Storage ---------------------------------------------------------- */
 

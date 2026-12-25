@@ -282,6 +282,18 @@ export interface JobRow {
   created_at: string
   started_at: string | null
   finished_at: string | null
+  /** M22 (FR-D6): when an admin asked the worker to stop it, and who. */
+  stop_requested_at: string | null
+  stop_requested_by: number | null
+}
+
+/**
+ * `GET /api/jobs/{id}` — the server's `JobDetailOut`: the row plus its run's
+ * last log lines (≤ 50 lines, ≤ 4 KB; kept only for a run that did not end
+ * `done` or that logged a warning). Never in the list.
+ */
+export interface JobDetail extends JobRow {
+  log_tail: string | null
 }
 
 /** `GET /api/jobs/summary` — the strip above the table. */
@@ -294,7 +306,57 @@ export interface JobsSummary {
     /** The server's own verdict, so "alive" means one thing in both halves. */
     alive: boolean
   }
+  /** M22 (FR-D6): every paused job type, for the chip. */
+  paused_types: string[]
 }
+
+/** How a running job of a type answers Stop (FR-D6 item 3). */
+export type JobStopMode = 'interrupt' | 'never'
+
+/**
+ * `GET /api/jobs/types` — the server's `JobTypeOut`: one type's policy
+ * (`arc/services/jobs/policy.py`) and its state. Every sentence in it is the
+ * server's, and the tab shows them as they are rather than writing its own.
+ */
+export interface JobTypeInfo {
+  type: string
+  label: string
+  group: string
+  stop: JobStopMode
+  /** For `never`: why Stop is refused (the 409's sentence). */
+  stop_reason: string | null
+  /** For `interrupt`: what a stop leaves behind, for the confirmation. */
+  stop_cleanup: string | null
+  pausable: boolean
+  /** Shown before pausing: what stops happening while it is paused. */
+  pause_warning: string | null
+  /** For a type that may not be paused: why. */
+  pause_refusal: string | null
+  recurring: { priority: number; schedule: string } | null
+  manual_enqueue: boolean
+  /** For `never`: the release dialog's warning. */
+  release_warning: string | null
+  paused: boolean
+  paused_at: string | null
+  pending: number
+  running: number
+  last_run: { status: JobStatus; finished_at: string | null } | null
+  /** From the worker's schedule file; null when unknown. */
+  next_run_at: string | null
+}
+
+/**
+ * `POST /api/jobs/recurring/{type}/run` — the server's `RecurringRunOut`.
+ * 202 with both flags false for a new row; 200 with one of them when the sweep
+ * was already waiting (made due now) or already running (left alone).
+ */
+export interface RecurringRun extends JobRow {
+  already_queued: boolean
+  already_running: boolean
+}
+
+/** What becomes of a released job (`POST /api/jobs/{id}/release`). */
+export type ReleaseThen = 'requeue' | 'cancel'
 
 /** What the jobs table is currently asking for. `'all'` means "do not filter". */
 export interface JobFilter {
@@ -302,6 +364,11 @@ export interface JobFilter {
   /** A job type, or the literal `'all'`. Not a union: the registry is open. */
   type: string
   offset: number
+  /**
+   * M22 (FR-D6 item 8): only running jobs with a stop pending, or holding
+   * their lock for 30 minutes while the worker's heartbeat is stale.
+   */
+  stuck: boolean
 }
 
 /** One screen of jobs. Deliberately small: this is a diagnostic, not a log. */
@@ -546,8 +613,14 @@ export const adminOfflineQueryKey = [ADMIN_QUERY_KEY, 'offline'] as const
 export const adminWantsQueryKey = [ADMIN_QUERY_KEY, 'wants'] as const
 export const adminQbitQueryKey = [ADMIN_QUERY_KEY, 'qbit'] as const
 
+export const adminJobTypesQueryKey = [...adminJobsQueryKey, 'types'] as const
+
 export function adminJobsListQueryKey(filter: JobFilter): readonly unknown[] {
-  return [...adminJobsQueryKey, 'list', filter.status, filter.type, filter.offset]
+  return [...adminJobsQueryKey, 'list', filter.status, filter.type, filter.stuck, filter.offset]
+}
+
+export function adminJobDetailQueryKey(id: number): readonly unknown[] {
+  return [...adminJobsQueryKey, 'detail', id]
 }
 
 /* --- Words ------------------------------------------------------------ */
@@ -795,9 +868,94 @@ export function canRetry(job: JobRow): boolean {
   return job.status === 'failed' || job.status === 'cancelled'
 }
 
-/** Cancel is for work that has not started; a running job is left alone. */
+/** Cancel is for work that has not started; a running job is stopped instead. */
 export function canCancel(job: JobRow): boolean {
   return job.status === 'pending'
+}
+
+/** Run now makes a waiting job due at once (server: 409 for any other status). */
+export function canRunNow(job: JobRow): boolean {
+  return job.status === 'pending'
+}
+
+/** Stop is for a running job; a pending one is cancelled instead. */
+export function canStop(job: JobRow): boolean {
+  return job.status === 'running'
+}
+
+/**
+ * How long a stop may go unanswered before the job may be released — the
+ * server's `STOP_UNANSWERED_AFTER` (`arc/services/jobs/queue.py`).
+ */
+export const STOP_UNANSWERED_MS = 60_000
+
+/**
+ * The server's `RELEASE_LATER`, which it adds to a refused stop's 409. Said
+ * *before* the press as well, so Stop on a type that is never interrupted
+ * explains what pressing it is for: it starts the release clock.
+ */
+export const RELEASE_LATER = 'You may release it if it has not finished in 60 s.'
+
+/**
+ * FR-D6 item 4's warning for every release. The server sends a sentence of its
+ * own only for a type that is never interrupted (`release_warning`); for the
+ * others the duplicate-run risk is the spec's own sentence, said here.
+ */
+export const RELEASE_DUPLICATE_WARNING =
+  'If the worker is in fact still running it, the job may run twice (its handler is safe to run again).'
+
+/** The server's `TYPE_PAUSED`, said beside a Run now that it would refuse. */
+export function typePausedReason(type: string): string {
+  return `${type} is paused; unpause it to run this job.`
+}
+
+/**
+ * Whether Release is open for a job — the server's own rule (`releasable` in
+ * `arc/services/jobs/queue.py`): running, and either the worker's heartbeat is
+ * stale or a stop has gone unanswered for 60 s. The server checks again, so a
+ * clock that disagrees costs a 409 that is shown, never a wrong release.
+ */
+export function isReleasable(job: JobRow, workerAlive: boolean, now: number = Date.now()): boolean {
+  if (job.status !== 'running') return false
+  if (!workerAlive) return true
+  const asked = releaseOpensAt(job)
+  return asked !== null && asked <= now
+}
+
+/** When a stop on this job opens Release, or null when no stop is pending. */
+export function releaseOpensAt(job: JobRow): number | null {
+  if (job.stop_requested_at === null) return null
+  const asked = Date.parse(job.stop_requested_at)
+  return Number.isNaN(asked) ? null : asked + STOP_UNANSWERED_MS
+}
+
+/** The types whose policy names a schedule, in the server's order. */
+export function recurringTypes(types: readonly JobTypeInfo[]): JobTypeInfo[] {
+  return types.filter((info) => info.recurring !== null)
+}
+
+/** Types grouped as the server lists them (Acquisition, Media, …), order kept. */
+export function groupJobTypes(types: readonly JobTypeInfo[]): [string, JobTypeInfo[]][] {
+  const groups = new Map<string, JobTypeInfo[]>()
+  for (const info of types) {
+    const members = groups.get(info.group)
+    if (members === undefined) groups.set(info.group, [info])
+    else members.push(info)
+  }
+  return [...groups.entries()]
+}
+
+/** What a recurring Run now did, in the words the panel shows. */
+export function recurringRunMessage(run: RecurringRun): string {
+  const id = `#${String(run.id)}`
+  if (run.already_running) return `Already running as job ${id}; nothing new was queued.`
+  if (run.already_queued) return `Already waiting as job ${id}; it is now due at once.`
+  return `Queued as job ${id}; it runs next.`
+}
+
+/** A payload as the server sent it, indented for reading. */
+export function prettyPayload(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload, null, 2)
 }
 
 /* --- Queries ---------------------------------------------------------- */
@@ -845,6 +1003,7 @@ export function jobsPath(filter: JobFilter): string {
   const params = new URLSearchParams()
   if (filter.status !== 'all') params.set('status', filter.status)
   if (filter.type !== 'all') params.set('type', filter.type)
+  if (filter.stuck) params.set('stuck', '1')
   params.set('limit', String(JOBS_PAGE_SIZE))
   params.set('offset', String(filter.offset))
   return `/api/jobs?${params.toString()}`
@@ -863,6 +1022,31 @@ export function useJobs(filter: JobFilter): UseQueryResult<JobRow[], Error> {
     queryFn: () => apiFetch<JobRow[]>(jobsPath(filter)),
     retry: false,
     placeholderData: keepPreviousData,
+    refetchInterval: JOBS_REFETCH_MS,
+  })
+}
+
+/**
+ * `GET /api/jobs/types` (FR-D6): every type's policy, pause, counts and last
+ * and next run. Polled with the table: a pause another admin made, or a
+ * sweep's last run, moves on the same clock as the queue.
+ */
+export function useJobTypes(): UseQueryResult<JobTypeInfo[], Error> {
+  return useQuery<JobTypeInfo[], Error>({
+    queryKey: adminJobTypesQueryKey,
+    queryFn: () => apiFetch<JobTypeInfo[]>('/api/jobs/types'),
+    retry: false,
+    refetchInterval: JOBS_REFETCH_MS,
+  })
+}
+
+/** `GET /api/jobs/{id}` for the detail drawer; idle while no job is open. */
+export function useJobDetail(id: number | null): UseQueryResult<JobDetail, Error> {
+  return useQuery<JobDetail, Error>({
+    queryKey: adminJobDetailQueryKey(id ?? 0),
+    queryFn: () => apiFetch<JobDetail>(`/api/jobs/${String(id ?? 0)}`),
+    enabled: id !== null,
+    retry: false,
     refetchInterval: JOBS_REFETCH_MS,
   })
 }
@@ -1042,6 +1226,82 @@ export function useRetryJob(): UseMutationResult<JobRow, Error, number> {
 /** Stop a pending job from ever running. 409 once it has started. */
 export function useCancelJob(): UseMutationResult<JobRow, Error, number> {
   return useJobAction('cancel')
+}
+
+/**
+ * Every FR-D6 control changes what the queue, the type table and an open
+ * detail say, and all three sit under `adminJobsQueryKey`, so one invalidate
+ * after the request settles — success or a 409 alike, since a 409 usually
+ * means the row moved — refetches all of them. Nothing is patched
+ * optimistically: the server decides each of these against state the page
+ * may not have yet (a claim, a pause, a heartbeat).
+ */
+function useJobsMutation<TData, TVariables>(
+  request: (variables: TVariables) => Promise<TData>,
+): UseMutationResult<TData, Error, TVariables> {
+  const client = useQueryClient()
+  return useMutation<TData, Error, TVariables>({
+    mutationFn: request,
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: adminJobsQueryKey })
+    },
+  })
+}
+
+/**
+ * `POST /api/jobs/{id}/stop`: a pending job is cancelled (200, the row says
+ * `cancelled`), a running interruptible one is asked to stop (202, the row
+ * still says `running` with `stop_requested_at` set). A running job of a type
+ * that is never interrupted is a 409 with the reason — and the request is
+ * kept, which is what opens Release 60 s later.
+ */
+export function useStopJob(): UseMutationResult<JobRow, Error, number> {
+  return useJobsMutation((id: number) =>
+    apiFetch<JobRow>(`/api/jobs/${String(id)}/stop`, { method: 'POST' }),
+  )
+}
+
+/** `POST /api/jobs/{id}/release {then}`: 409 unless the server finds it releasable. */
+export function useReleaseJob(): UseMutationResult<
+  JobRow,
+  Error,
+  { id: number; then: ReleaseThen }
+> {
+  return useJobsMutation(({ id, then }: { id: number; then: ReleaseThen }) =>
+    apiFetch<JobRow>(`/api/jobs/${String(id)}/release`, {
+      method: 'POST',
+      body: JSON.stringify({ then }),
+    }),
+  )
+}
+
+/** `POST /api/jobs/{id}/run-now`: 409 when not pending or its type is paused. */
+export function useRunJobNow(): UseMutationResult<JobRow, Error, number> {
+  return useJobsMutation((id: number) =>
+    apiFetch<JobRow>(`/api/jobs/${String(id)}/run-now`, { method: 'POST' }),
+  )
+}
+
+/** `POST /api/jobs/recurring/{type}/run`: 202 new, 200 already queued or running. */
+export function useRunRecurring(): UseMutationResult<RecurringRun, Error, string> {
+  return useJobsMutation((type: string) =>
+    apiFetch<RecurringRun>(`/api/jobs/recurring/${encodeURIComponent(type)}/run`, {
+      method: 'POST',
+    }),
+  )
+}
+
+/** `PUT` / `DELETE /api/jobs/types/{type}/pause` — 204 either way, idempotent. */
+export function useSetTypePaused(): UseMutationResult<
+  null,
+  Error,
+  { type: string; paused: boolean }
+> {
+  return useJobsMutation(({ type, paused }: { type: string; paused: boolean }) =>
+    apiFetch<null>(`/api/jobs/types/${encodeURIComponent(type)}/pause`, {
+      method: paused ? 'PUT' : 'DELETE',
+    }),
+  )
 }
 
 /**
