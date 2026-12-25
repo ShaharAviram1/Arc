@@ -1,0 +1,418 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		445770D471A7C06C185B1721 /* ArcKit in Frameworks */ = {isa = PBXBuildFile; productRef = 37EE75F8D643138C5E1867DF /* ArcKit */; };
+		EFEDB14B91B485991A7DF818 /* ArcWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1B57B0C87A58442C489D3141 /* ArcWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EE75F2064180905B610A7AAE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ADEAF5E167D4943BE484764E;
+			remoteInfo = ArcWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0828A00AE1EB64BFDD05F4CD /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				EFEDB14B91B485991A7DF818 /* ArcWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		EE431893146A70DEDF92808B /* Arc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Arc.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B57B0C87A58442C489D3141 /* ArcWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ArcWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		74E82BFC85F4B61ADF4BB776 /* ArcKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = ArcKit; sourceTree = "<group>"; };
+		197699174C8667CB6A0A50BD /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Base.xcconfig"; sourceTree = "<group>"; };
+		2BD8C14A9753CA057B386330 /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Local.xcconfig.example"; sourceTree = "<group>"; };
+		558560D3E5AABD419540B98E /* Arc-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Arc-Info.plist"; sourceTree = "<group>"; };
+		8C7B30E417D7499129169BEE /* ArcWidget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ArcWidget-Info.plist"; sourceTree = "<group>"; };
+		C5F9FD11C7DBAD83FFBBD3D8 /* Arc.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Arc.entitlements"; sourceTree = "<group>"; };
+		048A8C456D739BDC03B10F5A /* ArcWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "ArcWidget.entitlements"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A16144E0C2CA3A5BAC60E9BF /* Arc */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Arc;
+			sourceTree = "<group>";
+		};
+		CAB235F06D76A73454B2696F /* ArcWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ArcWidget;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4F0FFC3E7552EB79862BAFC2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				445770D471A7C06C185B1721 /* ArcKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B4C0FBD7B26C24C775EFBC5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		6CFC827E67DCAE34C72B9CED = {
+			isa = PBXGroup;
+			children = (
+				A16144E0C2CA3A5BAC60E9BF /* Arc */,
+				CAB235F06D76A73454B2696F /* ArcWidget */,
+				74E82BFC85F4B61ADF4BB776 /* ArcKit */,
+				FB63863DFA23F831C1A70A35 /* Config */,
+				021F2B7F3E0C61452C987484 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FB63863DFA23F831C1A70A35 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				197699174C8667CB6A0A50BD /* Base.xcconfig */,
+				2BD8C14A9753CA057B386330 /* Local.xcconfig.example */,
+				558560D3E5AABD419540B98E /* Arc-Info.plist */,
+				C5F9FD11C7DBAD83FFBBD3D8 /* Arc.entitlements */,
+				8C7B30E417D7499129169BEE /* ArcWidget-Info.plist */,
+				048A8C456D739BDC03B10F5A /* ArcWidget.entitlements */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		021F2B7F3E0C61452C987484 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				EE431893146A70DEDF92808B /* Arc.app */,
+				1B57B0C87A58442C489D3141 /* ArcWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		CB7072750C38B6D0B72C01BC /* Arc */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F41D869731AB1422FB4650EF /* Build configuration list for PBXNativeTarget "Arc" */;
+			buildPhases = (
+				AA6ABF561F5A3F2A9CE3BAD1 /* Sources */,
+				4F0FFC3E7552EB79862BAFC2 /* Frameworks */,
+				BA6BDA330326ECED3F0CB03F /* Resources */,
+				0828A00AE1EB64BFDD05F4CD /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				72E518DB56FE0DD55F893E7D /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A16144E0C2CA3A5BAC60E9BF /* Arc */,
+			);
+			name = Arc;
+			packageProductDependencies = (
+				37EE75F8D643138C5E1867DF /* ArcKit */,
+			);
+			productName = Arc;
+			productReference = EE431893146A70DEDF92808B /* Arc.app */;
+			productType = "com.apple.product-type.application";
+		};
+		ADEAF5E167D4943BE484764E /* ArcWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BCB19560D699448FAE1E3FF0 /* Build configuration list for PBXNativeTarget "ArcWidget" */;
+			buildPhases = (
+				FBE9117EB1A601F6D94ED27D /* Sources */,
+				6B4C0FBD7B26C24C775EFBC5 /* Frameworks */,
+				4E00C9015D9765EE6534B42C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				CAB235F06D76A73454B2696F /* ArcWidget */,
+			);
+			name = ArcWidget;
+			packageProductDependencies = (
+			);
+			productName = ArcWidget;
+			productReference = 1B57B0C87A58442C489D3141 /* ArcWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					CB7072750C38B6D0B72C01BC = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					ADEAF5E167D4943BE484764E = {
+						CreatedOnToolsVersion = 27.3;
+					};
+				};
+			};
+			buildConfigurationList = 284472CD0D95D72706F5AEE0 /* Build configuration list for PBXProject "Arc" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 6CFC827E67DCAE34C72B9CED;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F74178906B95C9AD3C04A57A /* XCLocalSwiftPackageReference "ArcKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 021F2B7F3E0C61452C987484 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CB7072750C38B6D0B72C01BC /* Arc */,
+				ADEAF5E167D4943BE484764E /* ArcWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BA6BDA330326ECED3F0CB03F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E00C9015D9765EE6534B42C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA6ABF561F5A3F2A9CE3BAD1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FBE9117EB1A601F6D94ED27D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		72E518DB56FE0DD55F893E7D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = ADEAF5E167D4943BE484764E /* ArcWidget */;
+			targetProxy = EE75F2064180905B610A7AAE /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		5E8ACABCCBE1DB5D311988C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 197699174C8667CB6A0A50BD /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F84FD35CA8548076F2B51EDF /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 197699174C8667CB6A0A50BD /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E762F4C03FCE642CAAC87133 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Arc.entitlements;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Arc-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arc;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ARC_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		0050C0CE9FDD9E8596195F40 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Arc.entitlements;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Arc-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arc;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ARC_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		B2449CC5E4C110B28DB6F50B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/ArcWidget.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/ArcWidget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arc;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ARC_WIDGET_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		A1DC914377F49283DE8E215A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/ArcWidget.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/ArcWidget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arc;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ARC_WIDGET_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		284472CD0D95D72706F5AEE0 /* Build configuration list for PBXProject "Arc" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E8ACABCCBE1DB5D311988C9 /* Debug */,
+				F84FD35CA8548076F2B51EDF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F41D869731AB1422FB4650EF /* Build configuration list for PBXNativeTarget "Arc" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E762F4C03FCE642CAAC87133 /* Debug */,
+				0050C0CE9FDD9E8596195F40 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BCB19560D699448FAE1E3FF0 /* Build configuration list for PBXNativeTarget "ArcWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2449CC5E4C110B28DB6F50B /* Debug */,
+				A1DC914377F49283DE8E215A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		F74178906B95C9AD3C04A57A /* XCLocalSwiftPackageReference "ArcKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ArcKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		37EE75F8D643138C5E1867DF /* ArcKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ArcKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

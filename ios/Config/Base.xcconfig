@@ -1,0 +1,29 @@
+// Arc (iOS): settings shared by every target and configuration. Nothing
+// team-specific or signing-related lives here; that goes in Local.xcconfig
+// (gitignored, optional; copy Local.xcconfig.example).
+
+// The server the app talks to. `/$()/` because `//` starts a comment in an
+// xcconfig. Read by the app from the ArcBaseURL Info.plist key.
+ARC_BASE_URL = https:/$()/arc.atomworks.dev
+
+// App identity (M23 decision 10).
+ARC_BUNDLE_ID = dev.atomworks.arc
+ARC_WIDGET_BUNDLE_ID = dev.atomworks.arc.widget
+ARC_APP_GROUP = group.dev.atomworks.arc
+ARC_KEYCHAIN_GROUP = dev.atomworks.arc.shared
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Platform and language.
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 6.0
+SWIFT_EMIT_LOC_STRINGS = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+CODE_SIGN_STYLE = Automatic
+
+// Team id and any other per-machine setting.
+#include? "Local.xcconfig"
