@@ -1,7 +1,7 @@
 # Arc — Roadmap
 
 > Living document. Tick items as they land; add or reorder as reality
-> changes. Last updated: 2026-09-18 (M0–M15.5 done; every M16 item shipped or dropped — only the two-week daily-use DoD remains; production at arc.atomworks.dev).
+> changes. Last updated: 2026-12-25 (M22 planned — redesign with motion, subtitles above the bar, account email, job control, keep one episode; M23, a native iPad/iPhone app, decided; M21 deployed 2026-11-04; production at arc.atomworks.dev).
 > Companions: [spec.md](spec.md), [architecture.md](architecture.md),
 > [CLAUDE.md](CLAUDE.md).
 
@@ -306,19 +306,26 @@ CLAUDE.md).
       "Add to list" → planned and "Details"); Continue watching
       becomes the first shelf and "Up Next" narrows to ready-but-unstarted
       episodes as "Ready to watch". No server or API change.
-- [ ] Design pass over every page once all of them exist (after M14):
-      visual language (type scale, spacing, colour tokens, cover/poster
-      treatment, badges, empty and loading states), consistent components
-      (cards, tables, controls, toasts), and a coherent dark theme with a
-      light variant if cheap.
-- [ ] Layout: sidebar/nav rework incl. phone navigation and logout (the
-      current sidebar is hidden on phone widths), a proper page shell, and
-      player chrome that matches.
-- [ ] Home, Schedule, Search, Show, Player, MAL, Recommendations, Review,
-      Admin each reviewed against the design; screenshots before/after in
-      `notes/` or a design canvas.
-- [ ] Keep every behaviour and test green; no API changes; component
-      changes covered by the existing RTL tests.
+- 2026-12-25 (owner): the four open design items — the design pass over
+  every page, the layout and navigation rework (phone navigation and
+  logout, page shell, matching player chrome), the per-page review with
+  before/after screenshots, and "keep every behaviour and test green" —
+  moved into **M22** (the redesign, T1a–T15), whose DoD now carries them.
+  M22 relaxes "no API changes" by one additive field set on `GET
+  /api/home`. Their text as it stood:
+  - "Design pass over every page once all of them exist (after M14):
+    visual language (type scale, spacing, colour tokens, cover/poster
+    treatment, badges, empty and loading states), consistent components
+    (cards, tables, controls, toasts), and a coherent dark theme with a
+    light variant if cheap."
+  - "Layout: sidebar/nav rework incl. phone navigation and logout (the
+    current sidebar is hidden on phone widths), a proper page shell, and
+    player chrome that matches."
+  - "Home, Schedule, Search, Show, Player, MAL, Recommendations, Review,
+    Admin each reviewed against the design; screenshots before/after in
+    `notes/` or a design canvas."
+  - "Keep every behaviour and test green; no API changes; component
+    changes covered by the existing RTL tests."
 - [x] Owner sign-off 2026-09-12 after three remark rounds (all pages checked
       in Chrome by the owner and the orchestrator; full suite green: 2567
       server / 523 client). Encoder stays faithful: no denoise (owner).
@@ -2437,13 +2444,144 @@ Reviewer where marked.
   and CLAUDE.md match the code; deployed on production (backup first,
   `alembic current` checked); the owner's iPad check on a pack and a single.
 
+### M22 — Redesign, account email, job control, keep one episode (owner 2026-12-25)
+Owner, 2026-12-25: "a redisgn of everything … make an artifact with the same
+style of design and theme but better, once approved it goes in"; "the
+subtitles need to always be above the playbar when its shwoing, so they
+should not be behind it"; "password reset with email, we might need to
+insatll an smtp server"; "i wanna be able to have full control on everything,
+start a waiting job, stop a job that is stuck, and so on"; "an option to
+download single episode without initiating a trip, just have a download
+button"; "dont forget to add animations to the designed site, it ca't be
+boring"; on the mock: "looks good, i trust you to make it awesome". Plan:
+`notes/design/m22-plan.md` (gitignored). Absorbs M15's open design and
+layout items and M17's email item (dated notes there).
+
+The owner's decisions (2026-12-25):
+1. Redesign every page, approved from a mock: ground #0A0F0D, surface
+   #111916, accent #2FD6C3, amber #F5C451, Sora headings and Inter body
+   (self-hosted, served same-origin, no third-party requests), a floating
+   glass top bar with a pill segmented nav, a phone bottom pill tab bar, a
+   banner hero for the next episode, rails, chips, pill buttons. — spec §5
+2. Motion is required ("it can't be boring"), honouring reduced motion. —
+   spec §5 "Motion"
+3. Subtitles always above the playbar whenever the controls show, WebVTT and
+   burned-in alike. — spec FR-S11
+4. Password reset **with email**: self-service "Forgot password?" and an
+   admin-made link; invites by email. — spec FR-E1–FR-E3
+5. Full job control: start a waiting job, stop a stuck one, and so on. —
+   spec FR-D6
+6. Download one episode without a trip: a download button on any aired
+   episode. — spec FR-A17
+7. A native iPad/iPhone app is decided as M23 (below), replacing the
+   installed web app on those devices; the web app stays for the Mac and
+   admin; Audiosey is not part of it. — spec FR-U1, §8, §9
+
+The plan's recommendations, adopted as the orchestrator's calls on the
+owner's delegation ("i trust you to make it awesome"), each revertible:
+motion CSS only, no library (spec §5); the Home hero is the next episode
+and the recommendations a "Picked for you" rail (FR-W1); the nav labels
+Home · Schedule · My list, the phone tabs Home · Schedule · My list · Offline
+and the account sheet with Log out, "Watch Now" renamed Home (§5); additive
+`arriving`/`demand`/`keep` on `GET /api/home` (architecture §5b); FR-W1
+amended so the Airing this week chips show availability only; an
+auto-advance countdown at media `ended` (FR-S5); a "Skip 1:25" pill; a speed
+menu; the audio language as a non-interactive chip (§5); burned-in subtitles
+handled by fitting the picture above the bar (FR-S11); email through stdlib
+`smtplib` in `asyncio.to_thread`, no new dependency, SMTP from env only,
+relay or own server left open (FR-E1, spec §9); change password while
+signed in with a notice email (FR-E4); links valid 60 min self-service and
+24 h by default for an admin's, 1..72 (FR-E2, FR-E3); the job-control schema
+with `log_tail` and `job_type_pauses`, and `POST /api/jobs` narrowed to an
+allow-list (FR-D6); the keep's own cap `keep_max_open` (default 5 — offered
+to the owner, who did not object), refused while paused or held, stale after
+D days untouched, ended by a device report, a finish or a withdraw, shelved
+`kept_on_device`, prepared for streaming as normal and never through the
+trip-only path (FR-A17, FR-D2); token sign-in deferred to M23.
+
+Still open: how the two font files are packaged (T1a; spec §9); the mail
+provider, relay on 587 recommended (needed before T16 sends a real email;
+spec §9).
+
+Small calls (reported, not asked): a stopped job ends `cancelled` with
+"Stopped by an admin (<email>) at …"; stop requests polled every 2 s;
+Release after 60 s unanswered or a stale heartbeat; Run now = due now,
+priority ≤ 1, never past a pause; forgot-password limits 5 per IP and 3 per
+address an hour; plain-text email bodies.
+
+One Writer at a time, a Validator on every task, a Reviewer where marked.
+T3 and T4–T6 deliver value apart from the restyle and may land earlier;
+migrations are three linear revisions, T4 → T5 → T6.
+- [ ] **T0 — Docs first** (S, Validator). Spec §5 page table, navigation
+      and Motion, FR-W1, FR-S5, FR-S9, FR-S10, new FR-S11, new §4.11
+      FR-E1–FR-E4, §2, §3, new FR-D6, FR-D1–FR-D3, new FR-A17, FR-A10,
+      FR-T2, FR-U1, §7, §8, §9, decision log; architecture §1, §2 job
+      control, §3 (new M22 shell section), §4, §5.1a, §5.4a, §5.4d, §5b, §7,
+      §8, §9, decision log; this milestone and M23; CLAUDE.md acquisition
+      clause (e) and the K sentence. DoD: every decision traces to a spec
+      line; `grep -n "Watch Now" spec.md` only in history; no FR id collides.
+- [ ] **T1a — Tokens, fonts, motion layer** (M, Validator).
+- [ ] **T1b — Primitives in the new look** (M–L, Validator).
+- [ ] **T2 — Shell and navigation** (M, Validator).
+- [ ] **T3 — Subtitles above the controls** (M, Validator; the owner's iPad
+      check) (FR-S11).
+- [ ] **T4 — Job control, server** (L; **Reviewer: acquisition +
+      retention**; Validator) (FR-D6).
+- [ ] **T5 — Email, password reset, change password, invite by email,
+      server** (L; **Reviewer: auth**; Validator) (FR-E1–FR-E4).
+- [ ] **T6 — Keep one episode for a device, server** (M–L; **Reviewer:
+      acquisition + retention**; Validator) (FR-A17).
+- [ ] **T7 — Home** (L, Validator; **T7s**, the additive `GET /api/home`
+      fields, S with **Reviewer: acquisition surface**) (FR-W1).
+- [ ] **T8 — Show page** (L, Validator).
+- [ ] **T9 — Player chrome** (L, Validator; the owner's iPad check) (FR-S5,
+      §5 Player).
+- [ ] **T10 — Keep one episode, client** (M, Validator; Reviewer optional)
+      (FR-A17, FR-S9). Depends on T6, T8, T9.
+- [ ] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M;
+      **Reviewer: auth**; Validator) (FR-E2–FR-E4). Depends on T2, T5.
+- [ ] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on
+      T4.
+- [ ] **T12b — Admin restyle and Users tab** (M, Validator) (FR-E1, FR-E3).
+      Depends on T5.
+- [ ] **T13 — Schedule, My List, Search, Recommendations** (M, Validator).
+- [ ] **T14 — Downloads, MAL, Review, NotFound, RouteError, ErrorState** (M,
+      Validator).
+- [ ] **T15 — Consistency pass** (M, Validator): transitional aliases gone,
+      contrast, focus, reduced motion, 44 px targets, skeletons; before and
+      after screenshots of every page at four widths.
+- [ ] **T16 — Integration and deploy** (M, orchestrator + Validator):
+      `tests/slow/test_m22_flow.py`, suites green, one Alembic head, docs
+      reconciled; deployed with acquisition paused, resumed on the owner's
+      word; a test email sent from Admin.
+- Deferred to M23 (owner 2026-12-25, recommendation adopted): token
+  sign-in for native clients (T-opt in the plan).
+- **DoD:** T0–T16 (with T1a/T1b, T7s, T12a/T12b) ticked after the
+  orchestrator's own verification; full suites green; `make lint` clean; a
+  single Alembic head; spec, architecture and CLAUDE.md match the code;
+  deployed on production (backup first, `alembic current` checked); the
+  owner's iPad check of the player's subtitle rule (a remux episode and a
+  burned-in one, windowed and in fullscreen), of the redesign, and of a
+  single-episode download; a real reset email received.
+
+### M23 — Native iPad/iPhone app (decided 2026-12-25)
+Owner, 2026-12-25: iPad and iPhone only; the native app **replaces** the
+installed web app on those devices; the web app stays for the Mac and for
+admin; Audiosey is not part of it; M22 ships first. Not yet designed: it
+gets its own plan, and spec FR-U1/§8 say only "planned as M23". Carried in
+from M22: token (bearer) sign-in for native clients.
+- [ ] Plan and design (scope, what the native app does that the web app
+      cannot, sign-in, playback, background downloads) — with the owner.
+- **DoD:** to be written with the plan.
+
 ### M17 — After the submission
 Approved by the owner on 2026-09-18, contents picked by the orchestrator
 from the "possible later" list (the owner may strike any). Starts after
 M16's DoD is met and the professor's review is done.
-- [ ] Email for **account events only**: invite delivery and password
-      reset/change. Explicitly **no** episode-ready or failure notifications
-      (owner, 2026-09-18) — those stay in-app (FR-W6).
+- 2026-12-25 (owner): "Email for **account events only**: invite delivery
+  and password reset/change. Explicitly **no** episode-ready or failure
+  notifications (owner, 2026-09-18) — those stay in-app (FR-W6)." moved to
+  **M22** (spec FR-E1–FR-E4; T5, T11, T12b).
 - 2026-11-03 (owner): match review for batch files and the
   `downloads/batch/` leftover sweep moved to M21 (T7, T8).
 - [ ] Selectable subtitle and audio tracks at play time (multiple renditions
