@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { Stagger } from '@/components/ui/Stagger'
 import { cx, FOCUS_RING, GLASS_CIRCLE } from '@/components/ui/styles'
 
-export interface ShelfProps {
-  /** The section heading, e.g. "Up Next". */
+export interface RailProps {
+  /** The section heading, e.g. "Continue watching". */
   title: string
   /** One line under it saying what is in the shelf and why. */
   lede?: string
@@ -14,7 +15,20 @@ export interface ShelfProps {
   className?: string
   /** Extra classes for the scroller itself (a grid instead of a rail, say). */
   scrollerClassName?: string
+  /**
+   * Enter the items in a short wave (`Stagger`; off by default). Each item is
+   * then wrapped in one element, which takes the snap point.
+   */
+  stagger?: boolean
+  /**
+   * With `stagger`: whether the items on the first render enter too (default)
+   * or appear at once — `false` for a rail drawn from a cached answer.
+   */
+  appear?: boolean
 }
+
+/** The M15 name: every `Shelf` is a `Rail`. */
+export type ShelfProps = RailProps
 
 /**
  * How far a mouse has to travel before the gesture is a drag and not a click.
@@ -69,7 +83,9 @@ const ARROW_CLASS = cx(
 )
 
 /**
- * A horizontal shelf: heading, one explanatory line, and a snapping scroller.
+ * A horizontal rail (M22's restyle of the M15 `Shelf`, which is still exported
+ * under that name): a Sora heading, one explanatory line, an action at the
+ * right (a teal "View all"), and a snapping scroller with 16px between items.
  *
  * The scrollbar is hidden and the items snap, so the rail stops between tiles
  * rather than halfway through one. Items are not wrapped in extra elements —
@@ -82,7 +98,16 @@ const ARROW_CLASS = cx(
  * strip, and hovering it raises an arrow at each end that has somewhere to go.
  * Touch and pen keep the platform's own scrolling untouched.
  */
-export function Shelf({ title, lede, action, children, className, scrollerClassName }: ShelfProps) {
+export function Rail({
+  title,
+  lede,
+  action,
+  children,
+  className,
+  scrollerClassName,
+  stagger = false,
+  appear = true,
+}: RailProps) {
   const scroller = useRef<HTMLDivElement | null>(null)
   const [edges, setEdges] = useState<Edges>(NO_OVERFLOW)
   const [dragging, setDragging] = useState(false)
@@ -211,17 +236,17 @@ export function Shelf({ title, lede, action, children, className, scrollerClassN
     <section className={cx('min-w-0', className)}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
+          <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
             {title}
           </h2>
           {lede === undefined ? null : (
-            <p className="mt-1.5 max-w-[66ch] text-[14px] text-[var(--arc-text-muted)]">{lede}</p>
+            <p className="mt-1.5 max-w-[66ch] text-[14px] text-soft">{lede}</p>
           )}
         </div>
         {action}
       </div>
 
-      <div className="group/shelf relative mt-[18px]">
+      <div className="group/shelf relative mt-4">
         <div
           ref={scroller}
           onPointerDown={onPointerDown}
@@ -241,13 +266,19 @@ export function Shelf({ title, lede, action, children, className, scrollerClassN
           // would be arguing with `snap-x` over which one was written last.
           style={dragging ? { scrollSnapType: 'none' } : undefined}
           className={cx(
-            'no-scrollbar flex snap-x snap-mandatory gap-6 overflow-x-auto pb-1',
+            'no-scrollbar flex snap-x snap-mandatory gap-4 overflow-x-auto pb-1',
             '[&>*]:shrink-0 [&>*]:snap-start',
             edges.overflowing && (dragging ? 'cursor-grabbing select-none' : 'cursor-grab'),
             scrollerClassName,
           )}
         >
-          {children}
+          {stagger ? (
+            <Stagger as="none" appear={appear}>
+              {children}
+            </Stagger>
+          ) : (
+            children
+          )}
         </div>
 
         {edges.overflowing && !edges.atStart ? (
