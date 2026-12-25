@@ -2543,7 +2543,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       (FR-A17, FR-S9). Depends on T6, T8, T9.
 - [ ] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M;
       **Reviewer: auth**; Validator) (FR-E2–FR-E4). Depends on T2, T5.
-- [ ] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on
+- [x] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on Verified by the orchestrator 2026-12-25: client only; my own run on the branch with main merged: 1688 passed in 74 files, `make lint` clean; seen in Chrome at 1440 px on fixture data (paused chip, status chips, per-status actions, the Stop confirm for a never-interrupted type with the server's reason, Release disabled until it opens). Not seen at 390 px. Follow-ups: the paused chip moves to the Admin header in T12b; the server should send `releasable`/`release_opens_at`, a release warning for every type and the stopping admin's email so the client stops working them out.
       T4.
 - [ ] **T12b — Admin restyle and Users tab** (M, Validator) (FR-E1, FR-E3).
       Depends on T5.
