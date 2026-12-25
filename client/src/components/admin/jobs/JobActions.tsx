@@ -20,7 +20,6 @@ import { InlineError } from '@/components/admin/ui'
 import { Dialog } from '@/components/admin/jobs/Dialog'
 import { Button, buttonClass, cx, FIELD_ERROR_CLASS, inputClass } from '@/components/ui'
 import {
-  RELEASE_DUPLICATE_WARNING,
   RELEASE_LATER,
   adminErrorMessage,
   canCancel,
@@ -79,12 +78,10 @@ export interface JobActionsProps {
   job: JobRow
   /** The type's policy; undefined while `GET /api/jobs/types` has not answered. */
   info: JobTypeInfo | undefined
-  /** The summary's verdict on the worker: a dead one opens Release for every running job. */
-  workerAlive: boolean
   onDetails: () => void
 }
 
-export function JobActions({ job, info, workerAlive, onDetails }: JobActionsProps) {
+export function JobActions({ job, info, onDetails }: JobActionsProps) {
   const retry = useRetryJob()
   const cancel = useCancelJob()
   const runNow = useRunJobNow()
@@ -95,8 +92,8 @@ export function JobActions({ job, info, workerAlive, onDetails }: JobActionsProp
   const reasonId = useId()
 
   const opensAt = releaseOpensAt(job)
-  const now = useOpensAt(job.status === 'running' && workerAlive ? opensAt : null)
-  const releasable = isReleasable(job, workerAlive, now)
+  const now = useOpensAt(job.status === 'running' && !job.releasable ? opensAt : null)
+  const releasable = isReleasable(job, now)
   const paused = info?.paused === true
 
   const busy =
@@ -153,7 +150,7 @@ export function JobActions({ job, info, workerAlive, onDetails }: JobActionsProp
           <Button
             variant="chip"
             className={ACTION_CLASS}
-            disabled={busy || !releasable}
+            disabled={busy || !releasable || info === undefined}
             aria-describedby={releasable ? undefined : reasonId}
             onClick={() => {
               setReleaseOpen(true)
@@ -344,8 +341,7 @@ function ReleaseForm({
       }}
     >
       <div className="flex flex-col gap-2 rounded-[12px] border-[0.5px] border-[var(--arc-warn)]/40 bg-[var(--arc-warn)]/10 p-3 text-[var(--arc-warn)]">
-        {info?.release_warning == null ? null : <p>{info.release_warning}</p>}
-        <p>{RELEASE_DUPLICATE_WARNING}</p>
+        {info === undefined ? null : <p>{info.release_warning}</p>}
       </div>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-[13px] text-[var(--arc-text-muted)]">

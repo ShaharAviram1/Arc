@@ -58,6 +58,11 @@ export interface AdminAccount {
   timezone: string
   created_at: string
   is_active: boolean
+  /**
+   * M22 (FR-E3): when this account's most recent password reset **email**
+   * went out; null when none was (never, or only copied links).
+   */
+  last_reset_sent_at: string | null
 }
 
 /** `PATCH /api/users/{id}` — omitted fields are left alone. */
@@ -77,6 +82,10 @@ export interface InviteRow {
   created_at: string
   expires_at: string
   used_at: string | null
+  /** M22: when the `invite_email` job sent it; null for a shown link or one not sent yet. */
+  sent_at: string | null
+  /** M22: the admin asked for it to be emailed. With `sent_at` null it reads "not sent". */
+  emailed: boolean
   status: InviteStatus
 }
 
@@ -84,6 +93,11 @@ export interface InviteRow {
 export interface InviteCreate {
   email: string | null
   expires_in_hours: number
+  /**
+   * M22 (FR-E3): email the link instead of showing it. The server honours it
+   * only for an address-bound invite while email is configured.
+   */
+  send_email?: boolean
 }
 
 /**
@@ -95,9 +109,66 @@ export interface InviteCreated {
   id: number
   email: string | null
   expires_at: string
-  token: string
-  url: string
+  /** Null for an emailed invite: nobody but the invitee ever sees its link. */
+  token: string | null
+  url: string | null
+  /** M22: true when the server is emailing it instead of showing it. */
+  emailed: boolean
 }
+
+/* --- Wire shapes: account email and password reset (FR-E1, FR-E3) ---- */
+
+/** `GET /api/admin/email` — the SMTP configuration, never its password. */
+export interface EmailStatus {
+  configured: boolean
+  host: string | null
+  port: number
+  /** `starttls`, `tls` or `none`. */
+  tls: string
+  from: string | null
+}
+
+/** `POST /api/admin/email/test` — 202, the job that sends it. */
+export interface EmailTestQueued {
+  job_id: number
+}
+
+export type ResetDelivery = 'link' | 'email'
+
+/** `POST /api/users/{id}/password-reset` body. */
+export interface PasswordResetCreate {
+  deliver: ResetDelivery
+  expires_in_hours: number
+}
+
+/**
+ * Its answer: 201 with `url` (shown once, kept only by the dialog that asked)
+ * or 202 with `emailed` and no `url`.
+ */
+export interface PasswordResetCreated {
+  url: string | null
+  expires_at: string
+  emailed: boolean
+}
+
+/** The server's `ADMIN_DEFAULT_HOURS`, `ADMIN_MIN_HOURS`, `ADMIN_MAX_HOURS`. */
+export const RESET_DEFAULT_HOURS = 24
+export const RESET_MIN_HOURS = 1
+export const RESET_MAX_HOURS = 72
+
+/** Said under a copied reset link: why it will not be here later. */
+export const RESET_SHOWN_ONCE =
+  'Shown once: Arc keeps only a hash of it. Copy it now; if it is lost, make a new one, which ' +
+  'also ends this one.'
+
+/** Said instead of the Email choice while email is not configured (FR-E3). */
+export const RESET_EMAIL_OFF =
+  'Email is not configured on this server, so the link can only be copied and passed on by hand.'
+
+/** Said beside an invite that was to be emailed and has not gone out. */
+export const INVITE_NOT_SENT_HINT =
+  'Not sent yet: the send may still be queued or may have failed (see Jobs). If it does not go ' +
+  'out, revoke it and issue it again.'
 
 /** The server's own default and ceiling for `expires_in_hours`. */
 export const DEFAULT_EXPIRY_HOURS = 168
@@ -285,6 +356,16 @@ export interface JobRow {
   /** M22 (FR-D6): when an admin asked the worker to stop it, and who. */
   stop_requested_at: string | null
   stop_requested_by: number | null
+  /** The asking admin's address; null when nobody asked or the account is gone. */
+  stop_requested_by_email: string | null
+  /**
+   * Whether `POST /api/jobs/{id}/release` would accept it as the server
+   * answered: its own `releasable` rule (running, and a stale heartbeat or a
+   * stop unanswered for 60 s).
+   */
+  releasable: boolean
+  /** When an unanswered stop opens Release; null when no stop is pending on a running job. */
+  release_opens_at: string | null
 }
 
 /**
@@ -334,8 +415,11 @@ export interface JobTypeInfo {
   pause_refusal: string | null
   recurring: { priority: number; schedule: string } | null
   manual_enqueue: boolean
-  /** For `never`: the release dialog's warning. */
-  release_warning: string | null
+  /**
+   * The release dialog's warning, for every type: the duplicate-run risk, and
+   * for a `never` type first that the old run may finish its step outside Arc.
+   */
+  release_warning: string
   paused: boolean
   paused_at: string | null
   pending: number
@@ -612,6 +696,7 @@ export const adminPreviewQueryKey = [ADMIN_QUERY_KEY, 'preview'] as const
 export const adminOfflineQueryKey = [ADMIN_QUERY_KEY, 'offline'] as const
 export const adminWantsQueryKey = [ADMIN_QUERY_KEY, 'wants'] as const
 export const adminQbitQueryKey = [ADMIN_QUERY_KEY, 'qbit'] as const
+export const adminEmailQueryKey = [ADMIN_QUERY_KEY, 'email'] as const
 
 export const adminJobTypesQueryKey = [...adminJobsQueryKey, 'types'] as const
 
@@ -884,25 +969,11 @@ export function canStop(job: JobRow): boolean {
 }
 
 /**
- * How long a stop may go unanswered before the job may be released — the
- * server's `STOP_UNANSWERED_AFTER` (`arc/services/jobs/queue.py`).
- */
-export const STOP_UNANSWERED_MS = 60_000
-
-/**
  * The server's `RELEASE_LATER`, which it adds to a refused stop's 409. Said
  * *before* the press as well, so Stop on a type that is never interrupted
  * explains what pressing it is for: it starts the release clock.
  */
 export const RELEASE_LATER = 'You may release it if it has not finished in 60 s.'
-
-/**
- * FR-D6 item 4's warning for every release. The server sends a sentence of its
- * own only for a type that is never interrupted (`release_warning`); for the
- * others the duplicate-run risk is the spec's own sentence, said here.
- */
-export const RELEASE_DUPLICATE_WARNING =
-  'If the worker is in fact still running it, the job may run twice (its handler is safe to run again).'
 
 /** The server's `TYPE_PAUSED`, said beside a Run now that it would refuse. */
 export function typePausedReason(type: string): string {
@@ -910,23 +981,24 @@ export function typePausedReason(type: string): string {
 }
 
 /**
- * Whether Release is open for a job — the server's own rule (`releasable` in
- * `arc/services/jobs/queue.py`): running, and either the worker's heartbeat is
- * stale or a stop has gone unanswered for 60 s. The server checks again, so a
- * clock that disagrees costs a 409 that is shown, never a wrong release.
+ * Whether Release is open for a job. The rule is the server's alone: the row's
+ * `releasable` as it answered, or — so a row waiting on its 60 s opens on time
+ * rather than at the next poll — the moment the server named in
+ * `release_opens_at` has passed. The server checks again, so a clock that
+ * disagrees costs a 409 that is shown, never a wrong release.
  */
-export function isReleasable(job: JobRow, workerAlive: boolean, now: number = Date.now()): boolean {
+export function isReleasable(job: JobRow, now: number = Date.now()): boolean {
   if (job.status !== 'running') return false
-  if (!workerAlive) return true
-  const asked = releaseOpensAt(job)
-  return asked !== null && asked <= now
+  if (job.releasable) return true
+  const opens = releaseOpensAt(job)
+  return opens !== null && opens <= now
 }
 
-/** When a stop on this job opens Release, or null when no stop is pending. */
+/** The server's `release_opens_at` in milliseconds, or null. */
 export function releaseOpensAt(job: JobRow): number | null {
-  if (job.stop_requested_at === null) return null
-  const asked = Date.parse(job.stop_requested_at)
-  return Number.isNaN(asked) ? null : asked + STOP_UNANSWERED_MS
+  if (job.release_opens_at === null) return null
+  const opens = Date.parse(job.release_opens_at)
+  return Number.isNaN(opens) ? null : opens
 }
 
 /** The types whose policy names a schedule, in the server's order. */
@@ -988,14 +1060,39 @@ export function useSettings(): UseQueryResult<SettingsPayload, Error> {
   return useAdminQuery<SettingsPayload>(adminSettingsQueryKey, '/api/settings')
 }
 
-/** `GET /api/jobs/summary` — polled with the table it sits above. */
-export function useJobsSummary(): UseQueryResult<JobsSummary, Error> {
+/**
+ * `GET /api/jobs/summary` — polled with the table it sits above. The Admin
+ * header reads it on every tab for the paused-types chip, at the slower
+ * `HEADER_REFETCH_MS`; the two observers share one cache entry, so on the
+ * Jobs tab the faster poll is the one that matters.
+ */
+export function useJobsSummary(
+  refetchInterval: number = JOBS_REFETCH_MS,
+): UseQueryResult<JobsSummary, Error> {
   return useQuery<JobsSummary, Error>({
     queryKey: adminJobsSummaryQueryKey,
     queryFn: () => apiFetch<JobsSummary>('/api/jobs/summary'),
     retry: false,
-    refetchInterval: JOBS_REFETCH_MS,
+    refetchInterval,
   })
+}
+
+/** How often the Admin header re-asks for paused types off the Jobs tab: a minute. */
+export const HEADER_REFETCH_MS = 60_000
+
+/**
+ * The job types' labels for the header chip, asked only while something is
+ * paused and never polled here (the Jobs tab polls the same entry).
+ */
+export function useJobTypeLabels(enabled: boolean): Map<string, JobTypeInfo> {
+  const types = useQuery<JobTypeInfo[], Error>({
+    queryKey: adminJobTypesQueryKey,
+    queryFn: () => apiFetch<JobTypeInfo[]>('/api/jobs/types'),
+    retry: false,
+    enabled,
+    staleTime: JOBS_REFETCH_MS,
+  })
+  return new Map((types.data ?? []).map((info) => [info.type, info]))
 }
 
 /** The query string for one filter. Ordered, so a test can name the URL. */
@@ -1049,6 +1146,11 @@ export function useJobDetail(id: number | null): UseQueryResult<JobDetail, Error
     retry: false,
     refetchInterval: JOBS_REFETCH_MS,
   })
+}
+
+/** `GET /api/admin/email` (FR-E1, FR-E3): configured or not, and how. */
+export function useEmailStatus(): UseQueryResult<EmailStatus, Error> {
+  return useAdminQuery<EmailStatus>(adminEmailQueryKey, '/api/admin/email')
 }
 
 /** `GET /api/retention/disk` (FR-D3, FR-T4). */
@@ -1120,6 +1222,45 @@ export function useCreateInvite(): UseMutationResult<InviteCreated, Error, Invit
       apiFetch<InviteCreated>('/api/invites', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: adminInvitesQueryKey })
+    },
+  })
+}
+
+/**
+ * `POST /api/users/{id}/password-reset` (FR-E3). The answer is kept by the
+ * dialog that asked and nowhere else — never `setQueryData`, never logged —
+ * because a copied link carries the one-time token. `gcTime: 0` so the
+ * mutation's own cache entry is dropped as soon as the dialog unmounts.
+ */
+export function useCreatePasswordReset(): UseMutationResult<
+  PasswordResetCreated,
+  Error,
+  { id: number; body: PasswordResetCreate }
+> {
+  const client = useQueryClient()
+
+  return useMutation<PasswordResetCreated, Error, { id: number; body: PasswordResetCreate }>({
+    mutationFn: ({ id, body }) =>
+      apiFetch<PasswordResetCreated>(`/api/users/${String(id)}/password-reset`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    gcTime: 0,
+    onSettled: () => {
+      // "Last reset sent" moves when the job sends; the list is cheap.
+      void client.invalidateQueries({ queryKey: adminUsersQueryKey })
+    },
+  })
+}
+
+/** `POST /api/admin/email/test`: 202 with the job, 409 when email is not configured. */
+export function useSendTestEmail(): UseMutationResult<EmailTestQueued, Error, void> {
+  const client = useQueryClient()
+
+  return useMutation<EmailTestQueued, Error, void>({
+    mutationFn: () => apiFetch<EmailTestQueued>('/api/admin/email/test', { method: 'POST' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: adminJobsQueryKey })
     },
   })
 }

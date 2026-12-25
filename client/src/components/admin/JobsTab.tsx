@@ -28,7 +28,7 @@ import { inputClass, subtleButtonClass } from '@/components/admin/styles'
 import { JobActions } from '@/components/admin/jobs/JobActions'
 import { JobDrawer } from '@/components/admin/jobs/JobDrawer'
 import { RecurringPanel } from '@/components/admin/jobs/RecurringPanel'
-import { PausedTypesChip, TypesPanel } from '@/components/admin/jobs/TypesPanel'
+import { TypesPanel } from '@/components/admin/jobs/TypesPanel'
 import { JOB_STATUS_TONES } from '@/components/admin/jobs/tones'
 import { Chip, LABEL_CLASS } from '@/components/ui'
 import {
@@ -142,12 +142,10 @@ function LastError({ job }: { job: JobRow }) {
 function JobsTable({
   jobs,
   types,
-  workerAlive,
   onDetails,
 }: {
   jobs: JobRow[]
   types: Map<string, JobTypeInfo>
-  workerAlive: boolean
   onDetails: (job: JobRow) => void
 }) {
   return (
@@ -202,7 +200,6 @@ function JobsTable({
                   <JobActions
                     job={job}
                     info={info}
-                    workerAlive={workerAlive}
                     onDetails={() => {
                       onDetails(job)
                     }}
@@ -276,12 +273,7 @@ export function JobsTab() {
         {EXPLANATION}
       </p>
 
-      {summary.data === undefined || summary.data.paused_types.length === 0 ? null : (
-        <div className="mt-4">
-          <PausedTypesChip paused={summary.data.paused_types} types={typeMap} />
-        </div>
-      )}
-
+      {/* The paused-types chip is in the Admin header, on every tab (T12b). */}
       {summary.isError ? (
         <InlineError className="mt-4" message={adminErrorMessage(summary.error)} />
       ) : summary.data === undefined ? null : (
@@ -382,7 +374,6 @@ export function JobsTab() {
           <JobsTable
             jobs={rows}
             types={typeMap}
-            workerAlive={summary.data?.worker.alive ?? true}
             onDetails={(job) => {
               setDrawer({ id: job.id, open: true })
             }}

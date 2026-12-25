@@ -20,6 +20,7 @@ import { JOBS_REFETCH_MS, type JobRow } from '@/lib/admin'
 import { createQueryClient } from '@/lib/queryClient'
 import {
   ADMIN_SELF,
+  DUPLICATE_RUN_WARNING,
   JOB_TYPES,
   JOBS_SUMMARY,
   NARROWING_REFUSAL,
@@ -56,7 +57,7 @@ const RUNNING_NEVER = job({
   started_at: ago(300),
   locked_at: ago(300),
 })
-/** A stop asked 10 s ago: Release is not open yet. */
+/** A stop asked 10 s ago: the server says Release opens in 50 s. */
 const STOP_FRESH = job({
   id: 205,
   type: 'search_release',
@@ -64,8 +65,10 @@ const STOP_FRESH = job({
   started_at: ago(300),
   stop_requested_at: ago(10),
   stop_requested_by: ADMIN_SELF.id,
+  stop_requested_by_email: ADMIN_SELF.email,
+  release_opens_at: ago(-50),
 })
-/** A stop asked two minutes ago and unanswered: Release is open. */
+/** A stop asked two minutes ago and unanswered: the server says releasable. */
 const STOP_STALE = job({
   id: 206,
   type: 'search_release',
@@ -73,6 +76,9 @@ const STOP_STALE = job({
   started_at: ago(600),
   stop_requested_at: ago(120),
   stop_requested_by: ADMIN_SELF.id,
+  stop_requested_by_email: ADMIN_SELF.email,
+  releasable: true,
+  release_opens_at: ago(60),
 })
 const FAILED = job({
   id: 207,
@@ -100,7 +106,6 @@ const BASE: MockRoutes = {
   [LIST]: { body: ROWS },
   [SUMMARY]: { body: JOBS_SUMMARY },
   [TYPES]: { body: JOB_TYPES },
-  'GET /api/users': { body: [ADMIN_SELF] },
 }
 
 function renderTab(routes: MockRoutes = {}) {
@@ -170,9 +175,13 @@ describe('Jobs tab — row actions per status and policy (FR-D6)', () => {
     expect(within(row(STOP_STALE.id)).getByRole('button', { name: 'Release' })).toBeEnabled()
   })
 
-  it('opens Release for every running job when the worker is not responding', async () => {
+  it('opens Release when the server says a row is releasable (a worker not responding)', async () => {
+    // With a stale heartbeat the server marks every running row releasable.
     await openTab({
       [SUMMARY]: { body: { ...JOBS_SUMMARY, worker: { heartbeat_at: ago(900), alive: false } } },
+      [LIST]: {
+        body: ROWS.map((row) => (row.status === 'running' ? { ...row, releasable: true } : row)),
+      },
     })
 
     expect(within(row(RUNNING_INTERRUPT.id)).getByRole('button', { name: 'Release' })).toBeEnabled()
@@ -318,6 +327,7 @@ describe('Jobs tab — Release', () => {
 
     await userEvent.click(within(row(STOP_STALE.id)).getByRole('button', { name: 'Release' }))
     const dialog = await screen.findByRole('dialog', { name: 'Release job #206?' })
+    // The server's warning, which carries the duplicate-run sentence too.
     expect(dialog).toHaveTextContent(NEVER_RELEASE_WARNING)
     expect(dialog).toHaveTextContent(/may run twice/)
     // A type that may be mid-step outside Arc starts on the safe choice.
@@ -337,6 +347,26 @@ describe('Jobs tab — Release', () => {
       ([input, init]) => input === path && init?.method === 'POST',
     )
     expect(jsonBodyOf(call?.[1])).toEqual({ then: 'requeue' })
+  })
+
+  it('opens Release once the server’s release time has passed, with the type’s own warning', async () => {
+    // The row was listed before its 60 s ran out; the time the server named has
+    // passed since, so Release opens without waiting for the next poll.
+    const waited = job({
+      ...RUNNING_INTERRUPT,
+      stop_requested_at: ago(61),
+      stop_requested_by: ADMIN_SELF.id,
+      release_opens_at: ago(1),
+    })
+    await openTab({ [LIST]: { body: [waited] } })
+
+    const release = within(row(waited.id)).getByRole('button', { name: 'Release' })
+    expect(release).toBeEnabled()
+    await userEvent.click(release)
+    const dialog = await screen.findByRole('dialog', { name: 'Release job #203?' })
+    expect(dialog).toHaveTextContent(DUPLICATE_RUN_WARNING)
+    expect(dialog).not.toHaveTextContent(/outside Arc/)
+    expect(within(dialog).getByRole('radio', { name: 'Put it back in the queue' })).toBeChecked()
   })
 
   it('sends cancel by default and shows the server’s 409', async () => {
@@ -442,7 +472,7 @@ describe('Jobs tab — pausing a type', () => {
     })
   })
 
-  it('names every paused type in a chip, and resumes without a confirmation', async () => {
+  it('disables a paused sweep’s Run now, and resumes without a confirmation', async () => {
     const paused = JOB_TYPES.map((info) =>
       info.type === 'compute_wants' ? { ...info, paused: true, paused_at: ago(600) } : info,
     )
@@ -452,10 +482,13 @@ describe('Jobs tab — pausing a type', () => {
       'DELETE /api/jobs/types/compute_wants/pause': { status: 204 },
     })
 
-    expect(await screen.findByText('Paused: Recompute wants')).toBeInTheDocument()
+    // The chip naming paused types is the Admin header's now (T12b; Admin.test).
+    expect(screen.queryByText('Paused: Recompute wants')).not.toBeInTheDocument()
     // A paused sweep's Run now would be refused, so it is off with the reason.
-    const runNow = screen.getByRole('button', { name: 'Run Recompute wants now' })
-    expect(runNow).toBeDisabled()
+    const runNow = await screen.findByRole('button', { name: 'Run Recompute wants now' })
+    await waitFor(() => {
+      expect(runNow).toBeDisabled()
+    })
     expect(runNow).toHaveAccessibleDescription(
       'compute_wants is paused; unpause it to run this task.',
     )
