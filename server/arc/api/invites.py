@@ -45,7 +45,10 @@ from arc.services.auth import (
     normalize_email,
     revoke,
 )
+from arc.services.auth.invites import create_emailed_invite
 from arc.services.auth.users import DEFAULT_TIMEZONE
+from arc.services.email import names as email_jobs
+from arc.services.email.config import email_configured
 
 router = APIRouter(prefix="/api/invites", tags=["invites"])
 
@@ -93,6 +96,11 @@ class InviteCreate(BaseModel):
     #: Bind the invite to one address, or leave it open for any address.
     email: str | None = Field(default=None, max_length=MAX_EMAIL_LENGTH)
     expires_in_hours: int = Field(default=DEFAULT_EXPIRY_HOURS, ge=1, le=MAX_EXPIRY_HOURS)
+    #: M22 (FR-E3): email the link to ``email`` instead of showing it. Honoured
+    #: only for an invite bound to an address while email is configured;
+    #: otherwise the invite is a link shown once, exactly as before
+    #: (``emailed`` in the answer says which happened).
+    send_email: bool = False
 
 
 class InviteCreated(BaseModel):
@@ -100,14 +108,16 @@ class InviteCreated(BaseModel):
 
     ``token`` and ``url`` appear here and nowhere else, ever: the database
     holds only ``sha256(token)``, so an admin who loses the link must issue a
-    new invite.
+    new invite. Both are ``None`` for an emailed invite (``emailed``): the
+    ``invite_email`` job mints the token and nobody but the invitee sees it.
     """
 
     id: int
     email: str | None
     expires_at: datetime
-    token: str
-    url: str
+    token: str | None
+    url: str | None
+    emailed: bool = False
 
 
 class InviteOut(BaseModel):
@@ -119,6 +129,8 @@ class InviteOut(BaseModel):
     created_at: datetime
     expires_at: datetime
     used_at: datetime | None
+    #: M22: when the ``invite_email`` job sent it; ``None`` for a shown link.
+    sent_at: datetime | None
     status: Literal["pending", "used", "expired"]
 
 
@@ -154,6 +166,7 @@ def _rendered(invite: Invite) -> InviteOut:
         created_at=invite.created_at,
         expires_at=invite.expires_at,
         used_at=invite.used_at,
+        sent_at=invite.sent_at,
         status=invite_status(invite),
     )
 
@@ -170,6 +183,24 @@ async def create(
     session: SessionDep,
     settings: SettingsDep,
 ) -> InviteCreated:
+    if body.send_email and body.email and email_configured(settings):
+        invite = await create_emailed_invite(
+            session,
+            created_by=admin.id,
+            email=body.email,
+            expires_in_hours=body.expires_in_hours,
+        )
+        await email_jobs.enqueue_invite(session, invite.id)
+        await session.commit()
+        return InviteCreated(
+            id=invite.id,
+            email=invite.email,
+            expires_at=invite.expires_at,
+            token=None,
+            url=None,
+            emailed=True,
+        )
+
     created = await create_invite(
         session,
         created_by=admin.id,

@@ -69,6 +69,9 @@ class UserAdminOut(UserOut):
     """The admin view: everything above plus whether the account is enabled."""
 
     is_active: bool
+    #: M22 (spec FR-E3): when the user's most recent password reset email
+    #: went out, or ``None`` (never, or only copied links).
+    last_reset_sent_at: datetime | None = None
 
 
 __all__ = ["OverrideOut", "UserAdminOut", "UserOut"]

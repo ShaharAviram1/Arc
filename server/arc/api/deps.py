@@ -29,6 +29,7 @@ from fastapi import Path as PathParam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
+from arc.core.security import hash_token
 from arc.db import get_session
 from arc.models import User, UserRole
 from arc.services.auth import COOKIE_NAME, resolve_session
@@ -41,6 +42,13 @@ ADMIN_REQUIRED = "admin required"
 #: session's row forward. Read by
 #: :class:`arc.api.csrf.SessionRefreshMiddleware`, which re-issues the cookie.
 SESSION_REFRESHED_UNTIL = "session_refreshed_until"
+
+#: ``request.state`` attribute holding the id (``sha256`` of the token) of the
+#: session this request was authenticated by, once :func:`get_optional_user`
+#: has resolved one. M22 (FR-E4): changing a password ends every *other*
+#: session, and this is how the route knows which one is its own without
+#: reading the cookie itself — a later token sign-in (M23) sets it the same way.
+SESSION_ID = "auth_session_id"
 
 #: Marker for "the cookie has not been looked up yet on this request".
 _UNSET = object()
@@ -122,13 +130,16 @@ async def get_optional_user(
     def refreshed(until: datetime) -> None:
         setattr(request.state, SESSION_REFRESHED_UNTIL, until)
 
+    token = request.cookies.get(COOKIE_NAME)
     user = await resolve_session(
         session,
-        request.cookies.get(COOKIE_NAME),
+        token,
         ttl=settings.session_ttl,
         on_extend=refreshed,
     )
     request.state.auth_user = user
+    if user is not None and token:
+        setattr(request.state, SESSION_ID, hash_token(token))
     return user
 
 
@@ -164,6 +175,7 @@ __all__ = [
     "MAX_ID",
     "MIN_ID",
     "NOT_AUTHENTICATED",
+    "SESSION_ID",
     "SESSION_REFRESHED_UNTIL",
     "AdminUser",
     "AnimeId",
