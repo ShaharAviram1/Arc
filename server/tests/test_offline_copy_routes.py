@@ -411,8 +411,6 @@ async def test_post_queues_a_copy_and_answers_202(
         "url": None,
         "codecs": "avc1.640028",
         "sha256": None,
-        "episode_state": None,
-        "seeders": None,
     }
     again = await client.post(api_path(ready))
     assert again.status_code == 202
@@ -435,8 +433,6 @@ async def test_post_on_an_available_copy_answers_its_url(
         "url": f"/media/{episode_id}/offline.mp4",
         "codecs": "avc1.640028",
         "sha256": None,
-        "episode_state": None,
-        "seeders": None,
     }
 
 
@@ -458,20 +454,12 @@ async def test_post_without_a_source_is_409_source_gone(
 async def test_post_and_get_refuse_unknown_and_not_ready_episodes(
     client: AsyncClient, api_factory: SessionFactory, settings: Settings
 ) -> None:
-    """Unknown is 404 on both. A not-ready episode is 404 on the GET until the
-    caller keeps it; since M22 (FR-A17) the POST on one *is* the keep
-    (``test_keep_api.py`` has the rest)."""
     matched = await add_episode(api_factory, anilist_id=941103, state=EpisodeState.MATCHED)
     await add_source(api_factory, settings, matched)
 
-    assert (await client.post(api_path(99_999_999))).status_code == 404
-    assert (await client.get(api_path(99_999_999))).status_code == 404
-    assert (await client.get(api_path(matched))).status_code == 404
-    kept = await client.post(api_path(matched))
-    assert kept.status_code == 202, kept.text
-    assert kept.json()["state"] == "fetching"
-    assert kept.json()["episode_state"] == "matched"
-    assert (await client.get(api_path(matched))).json()["state"] == "fetching"
+    for target in (matched, 99_999_999):
+        assert (await client.post(api_path(target))).status_code == 404
+        assert (await client.get(api_path(target))).status_code == 404
 
 
 async def test_post_and_get_refuse_no_account_any_more(other: AsyncClient, episode_id: int) -> None:
@@ -516,8 +504,6 @@ async def test_get_reports_the_progress_of_a_copy_being_made(
         "url": None,
         "codecs": "avc1.640028",
         "sha256": None,
-        "episode_state": None,
-        "seeders": None,
     }
 
 
@@ -562,8 +548,6 @@ async def test_the_show_page_carries_each_episodes_copy(
         "url": f"/media/{ready}/offline.mp4",
         "codecs": "avc1.640028",
         "sha256": None,
-        "episode_state": None,
-        "seeders": None,
     }
     assert rows[2]["offline"] is None
 
@@ -590,8 +574,6 @@ async def test_a_ready_episode_with_no_source_and_no_copy_reads_unavailable(
         "url": None,
         "codecs": None,
         "sha256": None,
-        "episode_state": None,
-        "seeders": None,
     }
 
 

@@ -58,6 +58,7 @@ from arc.services.acquisition.demand import withdraw as withdraw_demand
 from arc.services.acquisition.holdings import replace_holdings
 from arc.services.acquisition.keep import (
     KEEP_CAP,
+    RESTAMP_EVERY,
     KeepGate,
     KeepRefused,
     keep,
@@ -87,6 +88,7 @@ from arc.services.acquisition.wants import (
     REASON_KEPT_ON_DEVICE,
     REASON_WITHDRAWN,
     STALE_DROP_REASON,
+    UNAVAILABLE_RETRY,
     _live_wants,
     compute_wants,
 )
@@ -343,13 +345,17 @@ async def test_the_sixth_keep_is_refused_with_the_five_open_ones(
     assert {found.anime_id for found in refused.value.open} == {anime.id}
     assert await db_session.get(Want, (user.id, rows[5].id)) is None
 
-    # Pressing an open one again restamps it and is never counted twice.
+    # Pressing an open one again is never counted twice, and restamps it only
+    # once the stamp is RESTAMP_EVERY old.
     before = await db_session.get(Want, (user.id, rows[1].id))
     assert before is not None and before.kept_at is not None
     first = before.kept_at
     again = await keep(db_session, user_id=user.id, episode=rows[1], now=real())
-    assert again.want is not None and again.want.kept_at is not None
-    assert again.want.kept_at > first
+    assert again.already_open and not again.started
+    assert again.want is not None and again.want.kept_at == first
+    later = first + RESTAMP_EVERY
+    again = await keep(db_session, user_id=user.id, episode=rows[1], now=later)
+    assert again.want is not None and again.want.kept_at == later
     assert len(await open_keeps(db_session, user.id)) == 5
 
     # A keep a device has reported frees its place, as does a finished one.
@@ -799,3 +805,187 @@ async def test_the_gate_reads_the_four_facts(db_session: AsyncSession) -> None:
     assert gate.open_ids == frozenset({rows[0].id}) and gate.max_open == 1
     refused = gate.refusal()
     assert refused is not None and refused.code == KEEP_CAP
+
+
+# --- review round: the shared open definition, the lock, the missing cases ---------------
+
+
+@pg
+async def test_an_episode_that_became_ready_before_the_lock_is_not_kept(
+    api_factory: SessionFactory,
+) -> None:
+    """S1: the state is read again under the want lock."""
+    async with api_factory() as session:
+        _, rows = await a_show(session, 981030)
+        user = await make_user(session, "keep-became-ready@arc.test")
+        await session.commit()
+        user_id, episode_id = user.id, rows[0].id
+
+    async with api_factory() as pressing:
+        episode = await pressing.get(Episode, episode_id)
+        assert episode is not None and episode.state is EpisodeState.NOT_WANTED
+        # The download finishes in another session between the read and the keep.
+        async with api_factory() as worker:
+            row = await worker.get(Episode, episode_id)
+            assert row is not None
+            row.state = EpisodeState.READY
+            await worker.commit()
+
+        outcome = await keep(pressing, user_id=user_id, episode=episode, now=real())
+        await pressing.commit()
+
+    assert outcome.want is None and outcome.state is EpisodeState.READY
+    async with api_factory() as session:
+        assert await session.get(Want, (user_id, episode_id)) is None
+        assert await pending(session, COMPUTE_WANTS) == []
+        assert await pending(session, SEARCH_RELEASE) == []
+
+
+@pg
+async def test_a_stale_keep_does_not_count_toward_the_cap(db_session: AsyncSession) -> None:
+    """S2: not yet ended by the reconciler, but no longer open."""
+    await set_setting(db_session, KEEP_MAX_OPEN_KEY, 1)
+    _, rows = await a_show(db_session, 981031)
+    user = await make_user(db_session, "keep-cap-stale@arc.test")
+    await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+    want = await db_session.get(Want, (user.id, rows[0].id))
+    assert want is not None
+    want.kept_at = real() - D - timedelta(hours=1)
+    await db_session.flush()
+
+    assert await open_keeps(db_session, user.id) == []
+    assert not await kept_by(db_session, user.id, rows[0].id)
+    outcome = await keep(db_session, user_id=user.id, episode=rows[1], now=real())
+
+    assert outcome.want is not None and not outcome.already_open
+    assert [found.episode_id for found in await open_keeps(db_session, user.id)] == [rows[1].id]
+    # A press on the stale one is a new keep again, and the cap applies to it.
+    with pytest.raises(KeepRefused) as refused:
+        await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+    assert refused.value.code == KEEP_CAP
+
+
+@pg
+async def test_a_satisfied_keep_does_not_count_toward_the_cap(db_session: AsyncSession) -> None:
+    await set_setting(db_session, KEEP_MAX_OPEN_KEY, 1)
+    _, rows = await a_show(db_session, 981032)
+    user = await make_user(db_session, "keep-cap-satisfied@arc.test")
+    await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+    await report(db_session, user, [rows[0].id], real() + timedelta(seconds=1))
+
+    outcome = await keep(db_session, user_id=user.id, episode=rows[1], now=real())
+
+    assert outcome.want is not None
+    assert [found.episode_id for found in await open_keeps(db_session, user.id)] == [rows[1].id]
+
+
+@pg
+async def test_reviving_a_dropped_row_as_a_keep_counts_against_the_cap(
+    db_session: AsyncSession,
+) -> None:
+    await set_setting(db_session, KEEP_MAX_OPEN_KEY, 1)
+    _, rows = await a_show(db_session, 981033)
+    user = await make_user(db_session, "keep-cap-revive@arc.test")
+    await keep(db_session, user_id=user.id, episode=rows[1], now=real())
+    await withdraw_keep(db_session, user_id=user.id, episode_id=rows[1].id, now=real())
+    dropped = await db_session.get(Want, (user.id, rows[1].id), populate_existing=True)
+    assert dropped is not None and dropped.drop_reason == REASON_WITHDRAWN
+    await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+
+    with pytest.raises(KeepRefused) as refused:
+        await keep(db_session, user_id=user.id, episode=rows[1], now=real())
+
+    assert refused.value.code == KEEP_CAP
+    dropped = await db_session.get(Want, (user.id, rows[1].id), populate_existing=True)
+    assert dropped is not None and dropped.dropped_at is not None and dropped.kept_at is None
+
+
+@pg
+@pytest.mark.parametrize("ending", ["satisfied", "stale"])
+async def test_withdrawing_a_demand_ignores_a_keep_that_is_no_longer_open(
+    db_session: AsyncSession, ending: str
+) -> None:
+    """S3: ``demand.withdraw`` asks the shared open definition, not ``kept_at``."""
+    _, rows = await a_show(db_session, 981034 if ending == "satisfied" else 981035)
+    user = await make_user(db_session, f"keep-withdraw-demand-{ending}@arc.test")
+    await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+    await demand(db_session, user_id=user.id, episode=rows[0], now=real())
+    if ending == "satisfied":
+        await report(db_session, user, [rows[0].id], real() + timedelta(seconds=1))
+    else:
+        want = await db_session.get(Want, (user.id, rows[0].id))
+        assert want is not None
+        want.kept_at = real() - D - timedelta(hours=1)
+        await db_session.flush()
+
+    await withdraw_demand(db_session, user_id=user.id, episode_id=rows[0].id, now=real())
+
+    want = await db_session.get(Want, (user.id, rows[0].id), populate_existing=True)
+    assert want is not None and want.demanded_at is None
+    assert want.dropped_at is not None and want.drop_reason == REASON_WITHDRAWN
+    assert rows[0].state is EpisodeState.NOT_WANTED
+
+
+@pg
+@pytest.mark.parametrize("other_need", [None, "keep", "demand", "trip"])
+async def test_a_device_report_while_downloading_shelves_it_and_cancels_unless_needed(
+    db_session: AsyncSession, other_need: str | None
+) -> None:
+    anime, rows = await a_show(
+        db_session, 981040 + [None, "keep", "demand", "trip"].index(other_need)
+    )
+    user = await make_user(db_session, f"keep-dl-report-{other_need}@arc.test")
+    other = await make_user(db_session, f"keep-dl-other-{other_need}@arc.test")
+    await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+    torrent = await downloading(db_session, rows[0], "f" * 40)
+    if other_need == "keep":
+        await keep(db_session, user_id=other.id, episode=rows[0], now=real())
+    elif other_need == "demand":
+        await demand(db_session, user_id=other.id, episode=rows[0], now=real())
+    elif other_need == "trip":
+        await pending_trip(db_session, other, anime, rows[0])
+    # The user's device already had it (copied over by hand, say) and says so.
+    await report(db_session, user, [rows[0].id], real() + timedelta(seconds=1))
+
+    await compute_wants(db_session)
+
+    want = await db_session.get(Want, (user.id, rows[0].id), populate_existing=True)
+    assert want is not None and want.kept_at is None
+    assert want.dropped_at is not None and want.drop_reason == REASON_KEPT_ON_DEVICE
+    cancels = [job.payload["episode_id"] for job in await pending(db_session, QBIT_CANCEL)]
+    if other_need is None:
+        assert torrent.qbit_state == QBIT_CANCELLED
+        assert cancels == [rows[0].id]
+    else:
+        assert torrent.qbit_state != QBIT_CANCELLED
+        assert cancels == []
+        assert rows[0].state is EpisodeState.DOWNLOADING
+
+
+@pg
+async def test_a_keep_waits_out_a_pause_and_then_proceeds(db_session: AsyncSession) -> None:
+    _, rows = await a_show(db_session, 981050)
+    user = await make_user(db_session, "keep-pause-later@arc.test")
+    await keep(db_session, user_id=user.id, episode=rows[0], now=real())
+    # Its first search found nothing, long enough ago for the retry gate to open.
+    rows[0].state = EpisodeState.UNAVAILABLE
+    rows[0].state_changed_at = real() - UNAVAILABLE_RETRY - timedelta(hours=1)
+    for job in await pending(db_session, SEARCH_RELEASE):
+        await db_session.delete(job)
+    await db_session.flush()
+    await set_setting(db_session, PAUSED_KEY, True)
+
+    await compute_wants(db_session)
+
+    assert rows[0].state is EpisodeState.UNAVAILABLE
+    assert await pending(db_session, SEARCH_RELEASE) == []
+    assert await kept_by(db_session, user.id, rows[0].id)
+
+    await set_setting(db_session, PAUSED_KEY, False)
+    await compute_wants(db_session)
+
+    assert rows[0].state is EpisodeState.WANTED
+    assert [job.payload["episode_id"] for job in await pending(db_session, SEARCH_RELEASE)] == [
+        rows[0].id
+    ]
+    assert await kept_by(db_session, user.id, rows[0].id)

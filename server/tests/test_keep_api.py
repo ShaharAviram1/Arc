@@ -1,25 +1,33 @@
 """M22 T6: keep one episode for a device over HTTP (FR-A17).
 
-* ``POST /api/episodes/{id}/offline`` on an aired, not-ready episode is the
-  keep: 202 ``fetching``, 409 ``{code, message}`` for ``not_aired``,
-  ``keep_cap`` (+ ``open``), ``acquisition_paused``, ``storage_held``.
-* ``GET`` answers ``fetching`` to the keeper and 404 to anyone else, and is
-  not a press.
+* ``POST /api/episodes/{id}/keep`` on an aired, not-ready episode is the
+  keep: 202 ``fetching``, 200 ``ready`` (nothing written) on a ready one, 409
+  ``{code, message}`` for ``not_aired``, ``keep_cap`` (+ ``open``),
+  ``acquisition_paused``, ``storage_held``. A repeat is idempotent: no new
+  search, a restamp at most once an hour.
+* ``GET`` answers the keeper's own keep and 404 to anyone else, and is not a
+  press: it never restamps, searches or queues.
 * ``DELETE`` withdraws the caller's own keep: 204, idempotent, 404 unknown.
+* ``POST …/offline`` is **not** a keep: the installed app re-sends it by
+  itself, so on a not-ready episode it is 404 and writes nothing.
 * ``GET /api/anime/{id}`` carries ``keep`` and ``EpisodeOut.kept``.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from arc.api import keeps as keeps_api
 from arc.db import SessionFactory
 from arc.models import Episode, EpisodeState, Job, Torrent, User, Want
+from arc.services.acquisition import keep as keep_service
 from arc.services.acquisition import rules
 from arc.services.acquisition.keep import keep_cap_message
 from arc.services.acquisition.names import DEMAND_PRIORITY, SEARCH_RELEASE
@@ -72,7 +80,40 @@ async def unlisted_show(
 
 
 def path(episode_id: int) -> str:
+    return f"/api/episodes/{episode_id}/keep"
+
+
+def offline_path(episode_id: int) -> str:
     return f"/api/episodes/{episode_id}/offline"
+
+
+async def job_count(factory: SessionFactory) -> int:
+    async with factory() as session:
+        return int(await session.scalar(select(func.count()).select_from(Job)) or 0)
+
+
+async def kept_at(factory: SessionFactory, user: User, episode_id: int) -> datetime | None:
+    async with factory() as session:
+        want = await session.get(Want, (user.id, episode_id))
+        return want.kept_at if want is not None else None
+
+
+@pytest.fixture
+def searches(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Every ``start_search`` the keep makes, by episode id."""
+    calls: list[int] = []
+    real_start = keep_service.start_search
+
+    async def counted(session: Any, episode: Episode, **kwargs: Any) -> tuple[bool, bool]:
+        calls.append(episode.id)
+        return await real_start(session, episode, **kwargs)
+
+    monkeypatch.setattr(keep_service, "start_search", counted)
+    return calls
+
+
+def pin_clock(monkeypatch: pytest.MonkeyPatch, at: datetime) -> None:
+    monkeypatch.setattr(keeps_api, "now", lambda: at)
 
 
 async def test_an_anonymous_caller_cannot_keep_poll_or_withdraw(api_client: AsyncClient) -> None:
@@ -83,7 +124,9 @@ async def test_an_anonymous_caller_cannot_keep_poll_or_withdraw(api_client: Asyn
 
 async def test_unknown_episodes_are_404(client: AsyncClient) -> None:
     for method in (client.post, client.get, client.delete):
-        assert (await method(path(999_999_999))).status_code == 404
+        response = await method(path(999_999_999))
+        assert response.status_code == 404
+        assert response.json() == {"detail": "episode not found or not kept"}
 
 
 async def test_keeping_a_not_ready_episode_answers_202_fetching(
@@ -96,12 +139,8 @@ async def test_keeping_a_not_ready_episode_answers_202_fetching(
     assert response.status_code == 202, response.text
     assert response.json() == {
         "state": "fetching",
-        "progress": None,
-        "size": None,
-        "url": None,
-        "codecs": None,
-        "sha256": None,
         "episode_state": "wanted",
+        "progress": None,
         "seeders": None,
     }
     async with api_factory() as session:
@@ -200,7 +239,7 @@ async def test_the_cap_refusal_lists_the_open_keeps(
     assert (await client.post(path(ids[1]))).status_code == 202
 
 
-async def test_get_answers_fetching_to_the_keeper_and_404_to_anyone_else(
+async def test_get_answers_the_keepers_own_keep_and_404_to_anyone_else(
     client: AsyncClient, other_client: AsyncClient, user: User, api_factory: SessionFactory
 ) -> None:
     _, ids = await unlisted_show(api_factory, anilist_id=982005)
@@ -242,8 +281,8 @@ async def test_delete_withdraws_only_the_callers_own_keep(
     assert (await client.get(path(ids[0]))).status_code == 404
 
 
-async def test_a_ready_episode_takes_the_copy_path_and_writes_no_want(
-    client: AsyncClient, user: User, api_factory: SessionFactory
+async def test_a_ready_episode_answers_200_ready_and_writes_no_want(
+    client: AsyncClient, user: User, api_factory: SessionFactory, searches: list[int]
 ) -> None:
     _, ids = await unlisted_show(api_factory, anilist_id=982007)
     async with api_factory() as session:
@@ -251,14 +290,21 @@ async def test_a_ready_episode_takes_the_copy_path_and_writes_no_want(
         assert episode is not None
         episode.state = EpisodeState.READY
         await session.commit()
+    jobs = await job_count(api_factory)
 
     response = await client.post(path(ids[0]))
 
-    # No source on disk: the copy path's own answer, as before M22.
-    assert response.status_code == 409
-    assert response.json() == {"detail": "source_gone"}
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "state": "ready",
+        "episode_state": "ready",
+        "progress": None,
+        "seeders": None,
+    }
     async with api_factory() as session:
         assert await session.get(Want, (user.id, ids[0])) is None
+    assert searches == [] and await job_count(api_factory) == jobs
+    assert (await client.get(path(ids[0]))).status_code == 404, "nothing kept"
 
 
 async def test_the_show_page_carries_the_keeps(
@@ -279,3 +325,116 @@ async def test_the_show_page_carries_the_keeps(
     assert mine["keep"]["refusal"] == {"code": "keep_cap", "message": keep_cap_message(1)}
     assert not any(row["kept"] for row in theirs["episodes"])
     assert theirs["keep"] == {"open": [], "max": 1, "refusal": None}
+
+
+# --- B1: a keep needs its own request ---------------------------------------------------
+
+
+async def test_an_offline_post_on_a_not_ready_episode_is_404_and_writes_nothing(
+    client: AsyncClient, user: User, api_factory: SessionFactory, searches: list[int]
+) -> None:
+    """What the installed app's 20-second poll and its re-ask send, with no press."""
+    _, ids = await unlisted_show(api_factory, anilist_id=982010)
+    jobs = await job_count(api_factory)
+
+    for _ in range(3):
+        response = await client.post(offline_path(ids[0]))
+        assert response.status_code == 404
+        assert response.json() == {"detail": "episode not found or not ready"}
+    assert (await client.get(offline_path(ids[0]))).status_code == 404
+
+    async with api_factory() as session:
+        assert await session.get(Want, (user.id, ids[0])) is None
+        episode = await session.get(Episode, ids[0])
+        assert episode is not None and episode.state is EpisodeState.NOT_WANTED
+    assert searches == []
+    assert await job_count(api_factory) == jobs
+
+
+async def test_an_offline_reask_leaves_a_trip_only_record_untouched(
+    client: AsyncClient, user: User, api_factory: SessionFactory, searches: list[int]
+) -> None:
+    _, ids = await unlisted_show(api_factory, anilist_id=982011)
+    async with api_factory() as session:
+        episode = await session.get(Episode, ids[0])
+        assert episode is not None
+        episode.state = EpisodeState.DOWNLOADING
+        session.add(Want(user_id=user.id, episode_id=ids[0], trip=True))
+        await session.commit()
+    jobs = await job_count(api_factory)
+
+    assert (await client.post(offline_path(ids[0]))).status_code == 404
+
+    async with api_factory() as session:
+        want = await session.get(Want, (user.id, ids[0]))
+        assert want is not None and want.trip and want.kept_at is None
+        assert want.demanded_at is None and want.dropped_at is None
+    assert searches == [] and await job_count(api_factory) == jobs
+
+
+async def test_a_hundred_polls_change_nothing(
+    client: AsyncClient,
+    user: User,
+    api_factory: SessionFactory,
+    searches: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, ids = await unlisted_show(api_factory, anilist_id=982012)
+    pressed = datetime.now(UTC) - timedelta(hours=3)
+    pin_clock(monkeypatch, pressed)
+    assert (await client.post(path(ids[0]))).status_code == 202
+    assert searches == [ids[0]]
+    jobs = await job_count(api_factory)
+
+    pin_clock(monkeypatch, datetime.now(UTC))
+    for _ in range(100):
+        polled = await client.get(path(ids[0]))
+        assert polled.status_code == 200 and polled.json()["state"] == "fetching"
+
+    assert await kept_at(api_factory, user, ids[0]) == pressed
+    assert searches == [ids[0]]
+    assert await job_count(api_factory) == jobs
+
+
+async def test_a_repeated_press_restamps_at_most_hourly_and_never_searches_again(
+    client: AsyncClient,
+    user: User,
+    api_factory: SessionFactory,
+    searches: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, ids = await unlisted_show(api_factory, anilist_id=982013)
+    first = datetime.now(UTC) - timedelta(hours=5)
+    pin_clock(monkeypatch, first)
+    assert (await client.post(path(ids[0]))).status_code == 202
+    # The search went nowhere: back to resting, as a failed search leaves it.
+    async with api_factory() as session:
+        episode = await session.get(Episode, ids[0])
+        assert episode is not None
+        episode.state = EpisodeState.UNAVAILABLE
+        await session.execute(Job.__table__.delete())
+        await session.commit()
+    jobs = await job_count(api_factory)
+
+    # Every few seconds for most of an hour: no restamp, no search, no job.
+    for seconds in range(5, 3500, 50):
+        pin_clock(monkeypatch, first + timedelta(seconds=seconds))
+        again = await client.post(path(ids[0]))
+        assert again.status_code == 202 and again.json()["episode_state"] == "unavailable"
+    assert await kept_at(api_factory, user, ids[0]) == first
+    assert searches == [ids[0]]
+    assert await job_count(api_factory) == jobs
+
+    # An hour on: one restamp, and still no search.
+    later = first + timedelta(hours=1, seconds=1)
+    pin_clock(monkeypatch, later)
+    assert (await client.post(path(ids[0]))).status_code == 202
+    assert (await client.post(path(ids[0]))).status_code == 202
+    assert await kept_at(api_factory, user, ids[0]) == later
+    assert searches == [ids[0]]
+    assert await job_count(api_factory) == jobs
+
+    # After the keep ended (withdrawn), a press is a new keep and searches again.
+    assert (await client.delete(path(ids[0]))).status_code == 204
+    assert (await client.post(path(ids[0]))).status_code == 202
+    assert searches == [ids[0], ids[0]]
