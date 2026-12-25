@@ -51,7 +51,7 @@ from arc.models import (
     Want,
 )
 from arc.services.acquisition import rules as acquisition_rules
-from arc.services.acquisition.names import COMPUTE_WANTS, SEARCH_RELEASE
+from arc.services.acquisition.names import COMPUTE_WANTS, POLL_QBIT, SEARCH_RELEASE
 from arc.services.jobs import enqueue
 from arc.services.jobs import loop as loop_module
 from arc.services.jobs import registry as job_registry
@@ -66,6 +66,7 @@ from arc.services.jobs.logtail import (
     MAX_TAIL_LINES,
     REDACTED,
     TAIL,
+    format_record,
 )
 from arc.services.jobs.logtail import begin as tail_begin
 from arc.services.jobs.logtail import end as tail_end
@@ -78,7 +79,14 @@ from arc.services.jobs.policy import (
     recurring_types,
 )
 from arc.services.jobs.registry import JobContext, register, registered_types
-from arc.services.jobs.runner import StopRegistry, claim_one, run_job
+from arc.services.jobs.runner import (
+    StopRegistry,
+    claim_one,
+    clean_up_released,
+    requeue_orphans,
+    run_job,
+    run_key,
+)
 from arc.services.media import live as live_module
 from arc.services.media import offline as offline_module
 from arc.services.media.jobs import STOPPED_REASON
@@ -106,6 +114,7 @@ pytestmark = pytest.mark.pg
 
 #: The module, not the function of the same name ``arc.services.media`` exports.
 transcode_module = importlib.import_module("arc.services.media.transcode")
+media_jobs_module = importlib.import_module("arc.services.media.jobs")
 
 WORKER = "test-control:1"
 
@@ -115,6 +124,13 @@ STOPPABLE = "test_control_stoppable"
 QUICK = "test_control_quick"
 #: One that logs a lot, for the log tail.
 CHATTY = "test_control_chatty"
+#: One that waits for the test to let it finish.
+GATED = "test_control_gated"
+#: One that swallows its stop and returns.
+SWALLOWER = "test_control_swallower"
+
+#: Per-test gate for :data:`GATED` (set by the test).
+GATES: dict[str, asyncio.Event] = {}
 
 #: What the stoppable type's cleanup saw, in order.
 CLEANED: list[int] = []
@@ -148,10 +164,26 @@ async def _chatty(ctx: JobContext) -> None:
     )
 
 
+@register(GATED)
+async def _gated(ctx: JobContext) -> None:
+    await GATES[GATED].wait()
+
+
+@register(SWALLOWER)
+async def _swallower(ctx: JobContext) -> None:
+    try:
+        await asyncio.sleep(30)
+    except asyncio.CancelledError:
+        ctx.log.info("swallowing a cancellation")
+    # Must not be cancelled again by a stop that was already delivered.
+    await asyncio.sleep(0.01)
+
+
 @pytest.fixture(autouse=True)
 def _test_policies(monkeypatch: pytest.MonkeyPatch) -> None:
     """The test types are interruptible like ``noop``; nothing else changes."""
-    for job_type in (STOPPABLE, QUICK, CHATTY):
+    GATES[GATED] = asyncio.Event()
+    for job_type in (STOPPABLE, QUICK, CHATTY, GATED, SWALLOWER):
         monkeypatch.setitem(POLICIES, job_type, replace(POLICIES["noop"], type=job_type))
     CLEANED.clear()
     reset_semaphore()
@@ -209,10 +241,15 @@ async def claimed(factory: SessionFactory) -> Job:
     return job
 
 
-async def running_row(factory: SessionFactory, job_type: str, **values: Any) -> int:
+async def running_row(
+    factory: SessionFactory,
+    job_type: str,
+    payload: dict[str, Any] | None = None,
+    **values: Any,
+) -> int:
     """A ``running`` row as a worker would have left it."""
     async with factory() as session:
-        job = await enqueue(session, job_type, {"episode_id": 1})
+        job = await enqueue(session, job_type, payload or {"episode_id": 1})
         now = datetime.now(UTC)
         job.status = JobStatus.RUNNING
         job.locked_by = WORKER
@@ -355,7 +392,7 @@ async def test_a_transcode_stopped_mid_encode_kills_ffmpeg_fails_the_episode_and
 
     response = await admin.post(f"/api/jobs/{job.id}/stop")
     assert response.status_code == 202, response.text
-    assert stops.request(job.id), "the handler was interruptible"
+    assert stops.request(job.id, job.started_at), "the handler was interruptible"
     assert await asyncio.wait_for(running, timeout=10) is JobStatus.CANCELLED
 
     # ffmpeg's whole process group was killed, and the process is gone.
@@ -414,7 +451,7 @@ async def test_an_offline_encode_stop_marks_the_copy_failed_and_publishes_it(
     await wait_until(lambda: staging_dirs(settings.offline_dir, episode_id), "the copy to start")
 
     assert (await admin.post(f"/api/jobs/{job.id}/stop")).status_code == 202
-    assert stops.request(job.id)
+    assert stops.request(job.id, job.started_at)
     assert await asyncio.wait_for(running, timeout=10) is JobStatus.CANCELLED
 
     async with api_factory() as session:
@@ -458,18 +495,22 @@ async def test_a_stopped_live_remux_is_refused_and_its_directory_goes(
         assert reread is not None and reread.state is EpisodeState.DOWNLOADING
 
 
-@pytest.mark.parametrize("job_type", ["mal_push", SEARCH_RELEASE, "retention_sweep"])
-async def test_stop_is_refused_for_a_type_that_is_never_interrupted(
+@pytest.mark.parametrize("job_type", ["mal_push", SEARCH_RELEASE, "retention_sweep", POLL_QBIT])
+async def test_stop_is_refused_for_a_type_that_is_never_interrupted_but_is_recorded(
     admin: AsyncClient, api_factory: SessionFactory, job_type: str
 ) -> None:
+    """Refused (409, with the reason), never delivered — but kept, so the
+    release clock starts."""
     job_id = await running_row(api_factory, job_type)
 
     response = await admin.post(f"/api/jobs/{job_id}/stop")
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == POLICIES[job_type].stop_reason
+    assert response.json()["detail"] == (
+        f"{POLICIES[job_type].stop_reason} You may release it if it has not finished in 60 s."
+    )
     row = await reload(api_factory, job_id)
-    assert row.status is JobStatus.RUNNING and row.stop_requested_at is None
+    assert row.status is JobStatus.RUNNING and row.stop_requested_at is not None
 
 
 async def test_the_shutdown_drain_still_requeues_rather_than_cancels(
@@ -519,7 +560,7 @@ async def test_a_stop_that_loses_the_race_to_completion_changes_nothing(
     job = await claimed(api_factory)
     stops = StopRegistry()
     assert await run_job(job, api_factory, settings, stops) is JobStatus.DONE
-    assert not stops.request(job_id), "the handler had already returned"
+    assert not stops.request(job_id, job.started_at), "the handler had already returned"
 
     response = await admin.post(f"/api/jobs/{job_id}/stop")
 
@@ -688,8 +729,11 @@ async def test_a_recurring_run_is_deduplicated_with_the_scheduled_one(
     first = await admin.post(f"/api/jobs/recurring/{COMPUTE_WANTS}/run")
     second = await admin.post(f"/api/jobs/recurring/{COMPUTE_WANTS}/run")
 
-    assert first.status_code == second.status_code == 202, first.text
+    # Nothing new was queued: 200, and it says it was already waiting.
+    assert first.status_code == second.status_code == 200, first.text
     assert first.json()["id"] == second.json()["id"] == scheduled
+    assert first.json()["already_queued"] is True
+    assert first.json()["already_running"] is False
     assert first.json()["priority"] == 1
     async with api_factory() as session:
         rows = (await session.scalars(select(Job).where(Job.type == COMPUTE_WANTS))).all()
@@ -823,7 +867,8 @@ async def test_queueing_by_hand_refuses_a_type_not_on_the_allow_list(
 
 async def test_every_allow_listed_type_may_be_queued_by_hand(admin: AsyncClient) -> None:
     allowed = sorted(job_type for job_type, p in POLICIES.items() if p.manual_enqueue)
-    assert set(allowed) == recurring_types() | {"noop", "fail_once"} | {STOPPABLE, QUICK, CHATTY}
+    test_types = {STOPPABLE, QUICK, CHATTY, GATED, SWALLOWER}
+    assert set(allowed) == recurring_types() | {"noop", "fail_once"} | test_types
     for job_type in allowed:
         response = await admin.post("/api/jobs", json={"type": job_type})
         assert response.status_code in (200, 201), (job_type, response.text)
@@ -852,6 +897,7 @@ def test_the_policy_table_says_what_the_spec_says() -> None:
         "qbit_top_prio",
         "qbit_sequential",
         "qbit_apply_policy",
+        POLL_QBIT,
         "delete_episode_files",
         "retention_sweep",
         "trip_release",
@@ -865,10 +911,22 @@ def test_the_policy_table_says_what_the_spec_says() -> None:
         assert (policy.pause_refusal is not None) == (not policy.pausable), policy.type
         if policy.recurring is not None:
             assert policy.manual_enqueue, policy.type
-    assert POLICIES["poll_qbit"].pause_warning == "finished downloads are not ingested; trips stall"
-    assert POLICIES[COMPUTE_WANTS].pause_warning == (
-        "list changes are not acted on and nothing is released"
+    # Pausable, both (the owner asked for full control), with honest warnings.
+    assert POLICIES[POLL_QBIT].pausable and POLICIES[COMPUTE_WANTS].pausable
+    assert POLICIES[POLL_QBIT].pause_warning == (
+        "finished downloads are not picked up, stalled torrents are not given up, "
+        "and finished torrents may keep seeding"
     )
+    assert POLICIES[COMPUTE_WANTS].pause_warning == (
+        "downloads nobody wants any more keep downloading, and nothing new is asked for"
+    )
+    assert "pressing play on an episode not yet downloaded" in str(
+        POLICIES[SEARCH_RELEASE].pause_warning
+    )
+    assert POLICIES[REMUX_LIVE].stop_cleanup is not None
+    assert POLICIES[REMUX_LIVE].stop_cleanup.endswith("until someone presses play again.")
+    for policy in POLICIES.values():
+        assert (policy.release_warning is not None) == (policy.stop == NEVER), policy.type
     assert POLICIES["mal_push"].pause_warning == "MyAnimeList writes wait"
     for job_type in ("transcode", "remux", "remux_live"):
         assert POLICIES[job_type].pause_warning == "nothing new becomes playable"
@@ -1014,3 +1072,454 @@ async def test_the_worker_publishes_its_scheduler_next_runs(control_settings: Se
     schedule = read_schedule(control_settings)
     assert set(schedule) == {COMPUTE_WANTS}
     assert datetime.now(UTC) < schedule[COMPUTE_WANTS] <= datetime.now(UTC) + timedelta(minutes=16)
+
+
+# --- Fix round 1: one run, one identity (S1, N5) ----------------------------------
+
+
+async def test_a_released_and_reclaimed_rows_two_runs_never_touch_each_other(
+    api_factory: SessionFactory, settings: Settings
+) -> None:
+    """The old run's stop neither cleans up nor ends the new run's row, nor
+    drops the new run's registry entry or log tail; the new run's stop does."""
+    job_id = await queued(api_factory, STOPPABLE)
+    first = await claimed(api_factory)
+    stops = StopRegistry()
+    run_a = asyncio.create_task(run_job(first, api_factory, settings, stops))
+    await wait_until(lambda: run_key(first) in stops.handling, "the first run's handler")
+
+    # Released with requeue, and claimed again: a second run of the same row.
+    async with api_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(status=JobStatus.PENDING, locked_by=None, locked_at=None)
+        )
+        await session.commit()
+    second = await claimed(api_factory)
+    assert second.id == job_id and second.started_at != first.started_at
+    run_b = asyncio.create_task(run_job(second, api_factory, settings, stops))
+    await wait_until(lambda: run_key(second) in stops.handling, "the second run's handler")
+
+    assert stops.request(first.id, first.started_at)
+    assert await asyncio.wait_for(run_a, timeout=5) is JobStatus.CANCELLED
+    assert CLEANED == [], "the old run's cleanup must not touch the new run's row"
+    assert run_key(second) in stops.handling, "the old run removed the new run's entry"
+    row = await reload(api_factory, job_id)
+    assert row.status is JobStatus.RUNNING and row.started_at == second.started_at
+
+    async with api_factory() as session:
+        await session.execute(
+            update(Job).where(Job.id == job_id).values(stop_requested_at=datetime.now(UTC))
+        )
+        await session.commit()
+    assert await loop_module.deliver_stops(api_factory, stops) == 1
+    assert await asyncio.wait_for(run_b, timeout=5) is JobStatus.CANCELLED
+    assert CLEANED == [job_id]
+    row = await reload(api_factory, job_id)
+    assert row.status is JobStatus.CANCELLED
+    assert row.log_tail is not None and "job stopped by an admin" in row.log_tail
+
+
+async def test_a_stop_is_delivered_only_to_the_run_its_row_belongs_to(
+    api_factory: SessionFactory,
+) -> None:
+    earlier = datetime.now(UTC) - timedelta(minutes=5)
+    job_id = await running_row(api_factory, STOPPABLE, stop_requested_at=datetime.now(UTC))
+    row = await reload(api_factory, job_id)
+    stops = StopRegistry()
+    old_run = asyncio.create_task(asyncio.sleep(30))
+    stops.handling[(job_id, earlier)] = old_run
+    try:
+        assert await loop_module.deliver_stops(api_factory, stops) == 0
+        assert not old_run.cancelled() and not old_run.done()
+
+        this_run = asyncio.create_task(asyncio.sleep(30))
+        stops.handling[(job_id, row.started_at)] = this_run
+        assert await loop_module.deliver_stops(api_factory, stops) == 1
+        await asyncio.sleep(0)
+        assert this_run.cancelled() and not old_run.done()
+    finally:
+        old_run.cancel()
+
+
+# --- S3: a stop is never swallowed --------------------------------------------------
+
+
+async def test_stopping_the_warm_task_never_swallows_the_callers_own_cancellation() -> None:
+    wound_down = asyncio.Event()
+
+    async def slow_to_stop() -> None:
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.1)
+            wound_down.set()
+            raise
+
+    inner = asyncio.create_task(slow_to_stop())
+    await asyncio.sleep(0)
+
+    async def caller() -> str:
+        await media_jobs_module._stop(inner)
+        return "returned as if nothing happened"
+
+    outer = asyncio.create_task(caller())
+    await asyncio.sleep(0.02)
+    outer.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await outer
+    assert inner.done() and wound_down.is_set(), "the warm task was still waited for"
+
+
+async def test_a_stop_the_handler_swallows_is_logged_and_taken_back(
+    api_factory: SessionFactory, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    await queued(api_factory, SWALLOWER)
+    job = await claimed(api_factory)
+    stops = StopRegistry()
+
+    async def run_and_report() -> tuple[JobStatus, int]:
+        status = await run_job(job, api_factory, settings, stops)
+        task = asyncio.current_task()
+        assert task is not None
+        return status, task.cancelling()
+
+    running = asyncio.create_task(run_and_report())
+    await wait_until(lambda: run_key(job) in stops.handling, "the handler")
+    assert stops.request(job.id, job.started_at)
+
+    with caplog.at_level(logging.WARNING, logger="arc.jobs"):
+        status, cancelling = await asyncio.wait_for(running, timeout=5)
+
+    assert status is JobStatus.DONE, "the handler finished its work; it stands"
+    assert cancelling == 0, "the swallowed stop's cancel was taken back"
+    assert "a stop reached the job but its handler finished anyway" in caplog.text
+
+
+# --- S4: a cleanup merges into the payload the run wrote ---------------------------
+
+
+async def test_a_stop_cleanup_merges_into_the_payload_and_only_for_its_own_run(
+    api_factory: SessionFactory, tmp_path: Path
+) -> None:
+    settings = acquisition_settings(tmp_path)
+    episode_id = await a_source_episode(
+        api_factory, settings, anilist_id=982020, state=EpisodeState.PREPARING
+    )
+    job_id = await running_row(api_factory, "transcode", {"episode_id": episode_id})
+    job = await reload(api_factory, job_id)
+    # The run wrote progress to the row after it was claimed.
+    async with api_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(payload={"episode_id": episode_id, "stage": "encode", "progress": 0.5})
+        )
+        await session.commit()
+
+    async def clean_up(as_run: Job) -> None:
+        async with api_factory() as session:
+            context = JobContext(
+                job=as_run, session=session, settings=settings, log=logging.getLogger("t")
+            )
+            await media_jobs_module.on_prepare_stopped(context)
+            await session.commit()
+
+    # Another run's cleanup (a different claim time) changes nothing at all.
+    other = await reload(api_factory, job_id)
+    other.started_at = datetime.now(UTC) - timedelta(hours=1)
+    await clean_up(other)
+    assert "error_tail" not in (await reload(api_factory, job_id)).payload
+    async with api_factory() as session:
+        episode = await session.get(Episode, episode_id)
+        assert episode is not None and episode.state is EpisodeState.PREPARING
+
+    await clean_up(job)
+    payload = (await reload(api_factory, job_id)).payload
+    assert payload == {
+        "episode_id": episode_id,
+        "stage": "encode",
+        "progress": 0.5,
+        "error_tail": STOPPED_REASON,
+    }
+    async with api_factory() as session:
+        episode = await session.get(Episode, episode_id)
+        assert episode is not None and episode.state is EpisodeState.FAILED
+
+
+# --- S5 and N6: a cleanup that never ran is run by the worker ------------------------
+
+
+async def test_a_released_prepare_jobs_episode_becomes_retryable_without_a_restart(
+    admin: AsyncClient,
+    api_factory: SessionFactory,
+    control_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(loop_module, "STOP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(loop_module, "RELEASED_CLEANUP_SECONDS", 0.05)
+    episode_id = await a_source_episode(
+        api_factory, control_settings, anilist_id=982021, state=EpisodeState.PREPARING
+    )
+    beat(control_settings)
+    job_id = await running_row(
+        api_factory,
+        "transcode",
+        {"episode_id": episode_id},
+        locked_by="another-worker:1",
+        stop_requested_at=datetime.now(UTC) - timedelta(seconds=61),
+    )
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        loop_module.run_worker_loop(
+            api_factory, control_settings, stop, worker_id=WORKER, concurrency=1, poll_interval=0.05
+        )
+    )
+    try:
+        response = await admin.post(f"/api/jobs/{job_id}/release", json={"then": "cancel"})
+        assert response.status_code == 200, response.text
+
+        async def retryable() -> bool:
+            async with api_factory() as session:
+                episode = await session.get(Episode, episode_id)
+                return episode is not None and episode.state is EpisodeState.FAILED
+
+        await wait_until(retryable, "the released job's episode to be retryable")
+    finally:
+        stop.set()
+        await asyncio.wait_for(worker, timeout=5)
+
+    row = await reload(api_factory, job_id)
+    assert row.status is JobStatus.CANCELLED
+    assert row.payload["error_tail"] == STOPPED_REASON
+    assert "stop_cleanup_pending" not in row.payload
+
+
+async def test_a_restart_ends_a_stopped_row_cancelled_and_cleans_up_after_it_once(
+    api_factory: SessionFactory, settings: Settings
+) -> None:
+    job_id = await running_row(
+        api_factory, STOPPABLE, locked_by="dead-worker:1", stop_requested_at=datetime.now(UTC)
+    )
+    untouched = await running_row(api_factory, QUICK, locked_by="dead-worker:1")
+
+    async with api_factory() as session:
+        assert await requeue_orphans(session, WORKER) == 2
+
+    row = await reload(api_factory, job_id)
+    assert row.status is JobStatus.CANCELLED, "a stop is never undone by a dead worker"
+    assert row.last_error is not None and row.last_error.startswith("Stopped by an admin")
+    assert row.payload.get("stop_cleanup_pending") is True
+    assert (await reload(api_factory, untouched)).status is JobStatus.PENDING
+
+    assert await clean_up_released(api_factory, settings) == 1
+    assert CLEANED == [job_id]
+    assert "stop_cleanup_pending" not in (await reload(api_factory, job_id)).payload
+    assert await clean_up_released(api_factory, settings) == 0
+    assert CLEANED == [job_id], "idempotent: the cleanup runs once"
+
+
+async def test_the_drain_ends_a_job_an_admin_asked_to_stop_cancelled(
+    api_factory: SessionFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop is not delivered before shutdown; the drain still honours it."""
+    monkeypatch.setattr(loop_module, "STOP_POLL_SECONDS", 30.0)
+    job_id = await queued(api_factory, STOPPABLE)
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        loop_module.run_worker_loop(
+            api_factory,
+            settings.model_copy(update={"worker_drain_timeout": 0.1}),
+            stop,
+            worker_id=WORKER,
+            concurrency=1,
+            poll_interval=0.05,
+        )
+    )
+    await wait_for_status(api_factory, job_id, JobStatus.RUNNING)
+    async with api_factory() as session:
+        await session.execute(
+            update(Job).where(Job.id == job_id).values(stop_requested_at=datetime.now(UTC))
+        )
+        await session.commit()
+    stop.set()
+    await asyncio.wait_for(worker, timeout=5)
+
+    row = await reload(api_factory, job_id)
+    assert row.status is JobStatus.CANCELLED
+    assert row.last_error == loop_module.DRAINED_STOP_NOTE
+    assert row.payload.get("stop_cleanup_pending") is True
+
+
+async def test_the_stop_watcher_never_outlives_the_worker_loop(
+    api_factory: SessionFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*args: Any, **kwargs: Any) -> bool:
+        raise RuntimeError("the loop broke")
+
+    monkeypatch.setattr(loop_module, "_acquire_unless_stopped", broken)
+
+    with pytest.raises(RuntimeError):
+        await loop_module.run_worker_loop(
+            api_factory, settings, asyncio.Event(), worker_id=WORKER, concurrency=1
+        )
+
+    leaked = [
+        task for task in asyncio.all_tasks() if task.get_name() == "watch-stops" and not task.done()
+    ]
+    assert leaked == []
+
+
+# --- (a): a stop on a never job is recorded, and opens release ------------------------
+
+
+async def test_a_refused_stop_on_a_never_job_opens_release_after_60_seconds(
+    admin: AsyncClient, api_factory: SessionFactory, control_settings: Settings
+) -> None:
+    beat(control_settings)
+    job_id = await running_row(api_factory, SEARCH_RELEASE)
+    assert (await admin.post(f"/api/jobs/{job_id}/stop")).status_code == 409
+    assert (
+        await admin.post(f"/api/jobs/{job_id}/release", json={"then": "cancel"})
+    ).status_code == 409, "not before 60 s"
+
+    async with api_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(stop_requested_at=Job.stop_requested_at - timedelta(seconds=61))
+        )
+        await session.commit()
+    response = await admin.post(f"/api/jobs/{job_id}/release", json={"then": "cancel"})
+
+    assert response.status_code == 200, response.text
+    assert (await reload(api_factory, job_id)).status is JobStatus.CANCELLED
+    by_type = {row["type"]: row for row in (await admin.get("/api/jobs/types")).json()}
+    assert by_type[SEARCH_RELEASE]["release_warning"] == (
+        "The old run may still complete its step outside Arc; Cancel is the safe choice."
+    )
+    assert by_type["transcode"]["release_warning"] is None
+
+
+# --- Validator's two --------------------------------------------------------------------
+
+
+async def test_run_now_on_a_running_job_of_a_paused_type_says_only_a_pending_one_can(
+    admin: AsyncClient, api_factory: SessionFactory
+) -> None:
+    job_id = await running_row(api_factory, QUICK)
+    assert (await admin.put(f"/api/jobs/types/{QUICK}/pause")).status_code == 204
+
+    response = await admin.post(f"/api/jobs/{job_id}/run-now")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == ("a running job cannot be run now; only a pending one can.")
+
+
+async def test_a_stop_asked_while_running_that_the_handler_outruns_changes_nothing(
+    admin: AsyncClient, api_factory: SessionFactory, settings: Settings
+) -> None:
+    """Asked while running; the handler returns before the watcher's poll."""
+    job_id = await queued(api_factory, GATED)
+    job = await claimed(api_factory)
+    stops = StopRegistry()
+    running = asyncio.create_task(run_job(job, api_factory, settings, stops))
+    await wait_until(lambda: run_key(job) in stops.handling, "the handler")
+
+    assert (await admin.post(f"/api/jobs/{job_id}/stop")).status_code == 202
+    GATES[GATED].set()
+    assert await asyncio.wait_for(running, timeout=5) is JobStatus.DONE
+    assert await loop_module.deliver_stops(api_factory, stops) == 0
+
+    row = await reload(api_factory, job_id)
+    assert row.status is JobStatus.DONE and row.last_error is None
+
+
+# --- S7: the log tail -------------------------------------------------------------------
+
+
+async def test_an_ordinary_success_keeps_no_log_tail_but_a_failure_does(
+    api_factory: SessionFactory, settings: Settings
+) -> None:
+    await queued(api_factory, QUICK)
+    quick = await claimed(api_factory)
+    assert await run_job(quick, api_factory, settings) is JobStatus.DONE
+    assert (await reload(api_factory, quick.id)).log_tail is None
+
+    await queued(api_factory, "fail_once")
+    failing = await claimed(api_factory)
+    assert await run_job(failing, api_factory, settings) is JobStatus.PENDING
+    tail = (await reload(api_factory, failing.id)).log_tail
+    assert tail is not None and "job failed, retrying" in tail
+
+
+async def test_the_log_tail_is_in_a_jobs_detail_and_never_in_the_list(
+    admin: AsyncClient, api_factory: SessionFactory, settings: Settings
+) -> None:
+    await queued(api_factory, CHATTY)
+    job = await claimed(api_factory)
+    assert await run_job(job, api_factory, settings) is JobStatus.DONE
+
+    listed = (await admin.get("/api/jobs")).json()
+    assert listed and all("log_tail" not in row for row in listed)
+    detail = (await admin.get(f"/api/jobs/{job.id}")).json()
+    assert "talking to a service" in detail["log_tail"]
+
+
+# --- S8: redaction ----------------------------------------------------------------------
+
+
+def test_redaction_covers_query_names_json_pairs_nested_extras_and_reset_links() -> None:
+    record = logging.LogRecord("arc.jobs", logging.WARNING, __file__, 1, "%s", None, None)
+    record.msg = (
+        "GET https://s3.test/o?X-Amz-Signature=SIG-SECRET-1&X-Amz-Credential=CRED-SECRET-2"
+        '&client_secret=CS-SECRET-3&page=2 body={"refresh_token": "RT-SECRET-4"} '
+        "link https://arc.test/reset-password/RESET-SECRET-5"
+    )
+    record.args = ("ignored",)
+    record.msg = record.msg.replace("%", "%%")
+    record.response = {"data": [{"access_token": "AT-SECRET-6", "name": "kept"}], "n": 1}
+    record.headers = [("Authorization", "Bearer BEARER-SECRET-7")]
+
+    line = format_record(record)
+
+    assert "SECRET" not in line, line
+    assert "page=2" in line and "'kept'" in line
+    assert line.count(REDACTED) >= 6
+
+
+# --- N1, N2: recurring types dedupe, and say whether they queued ----------------------
+
+
+async def test_queueing_a_recurring_type_by_hand_twice_is_one_row(
+    admin: AsyncClient, api_factory: SessionFactory
+) -> None:
+    first = await admin.post("/api/jobs", json={"type": "catalog_refresh_all"})
+    second = await admin.post("/api/jobs", json={"type": "catalog_refresh_all"})
+
+    assert (first.status_code, second.status_code) == (201, 200)
+    assert first.json()["id"] == second.json()["id"]
+
+
+async def test_a_recurring_run_answers_202_only_when_it_queued_a_new_row(
+    admin: AsyncClient, api_factory: SessionFactory
+) -> None:
+    fresh = await admin.post(f"/api/jobs/recurring/{COMPUTE_WANTS}/run")
+    assert fresh.status_code == 202, fresh.text
+    assert (fresh.json()["already_queued"], fresh.json()["already_running"]) == (False, False)
+
+    async with api_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == fresh.json()["id"])
+            .values(status=JobStatus.RUNNING, priority=120)
+        )
+        await session.commit()
+    busy = await admin.post(f"/api/jobs/recurring/{COMPUTE_WANTS}/run")
+
+    assert busy.status_code == 200, busy.text
+    assert busy.json()["id"] == fresh.json()["id"]
+    assert (busy.json()["already_queued"], busy.json()["already_running"]) == (False, True)
+    assert (await reload(api_factory, fresh.json()["id"])).priority == 120, "left alone"
