@@ -279,9 +279,15 @@
  * opacity fades in, so no shadow is ever animated; only transform and
  * opacity move. Hover only on devices that really hover, so a tap on an iPad
  * does not leave a card stuck in the air.
+ *
+ * None of these utilities sets `position` (the house rule, `CONTAINING_BLOCK`
+ * in `components/ui/styles.ts`): `scale: 100% 100%` makes the host the
+ * containing block of its pseudo-element while drawing nothing, so a caller
+ * may still place the host with `absolute` (the shimmer inside a progress
+ * bar or a chip) without depending on Tailwind's class order.
  */
 @utility lift {
-  position: relative;
+  scale: 100% 100%;
   transition: transform var(--dur-2) var(--ease-arc);
   &::after {
     content: '';
@@ -308,7 +314,7 @@
  * on a pseudo-element. The host clips it.
  */
 @utility shimmer {
-  position: relative;
+  scale: 100% 100%;
   overflow: hidden;
   &::after {
     content: '';
@@ -328,7 +334,7 @@
 
 /** A skeleton block with a soft sweep of light across it. */
 @utility skeleton-sweep {
-  position: relative;
+  scale: 100% 100%;
   overflow: hidden;
   background-color: var(--arc-raised);
   &::after {
