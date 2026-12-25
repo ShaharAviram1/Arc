@@ -122,7 +122,15 @@ async def follow(factory: SessionFactory, user: User, anime_id: int, *, progress
     async with factory() as session:
         session.add(
             ListEntry(
-                user_id=user.id, anime_id=anime_id, status=ListStatus.WATCHING, progress=progress
+                user_id=user.id,
+                anime_id=anime_id,
+                status=ListStatus.WATCHING,
+                progress=progress,
+                # Pinned before the tests' NOW: left to the column default it is
+                # the real clock, and a replayed event stamped around NOW then
+                # reads as older than the entry (stale) once the calendar
+                # passes NOW.
+                updated_at=NOW - timedelta(days=7),
             )
         )
         await session.commit()
