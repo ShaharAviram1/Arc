@@ -24,7 +24,7 @@
 | Live updates | Postgres `LISTEN`/`NOTIFY` → server-sent events (`GET /api/events`) → `EventSource` | The write is in the worker and the tab is on the api, so the event has to cross a process boundary; the database is the one thing both already hold a connection to. No broker, no dependency. Polling stays as the fallback (§5.9). |
 | Player | hls.js (native HLS on Safari) | HLS playback in browser. |
 | Installable app | `vite-plugin-pwa` (Workbox `generateSW`) + a web app manifest (M18, owner 2026-10-04) | Add to Home Screen on an iPad or iPhone opens Arc full screen. The service worker holds the app shell only; it never touches `/api` or `/media` (§3, "Installable web app"). |
-| Styling | Tailwind CSS (v4); since M22 the redesign's tokens, self-hosted Inter and Sora (`@fontsource-variable` packages) served same-origin, and a motion layer built with the Motion library (`motion`, owner 2026-12-25) over CSS tokens (§3 "Client shell and design tokens (M22)") | Fast, consistent, dark-first UI. No animation library: everything the approved mock moves is transform and opacity (owner 2026-12-25, motion required; library-free is the orchestrator's call on the owner's delegation). |
+| Styling | Tailwind CSS (v4); since M22 the redesign's tokens, self-hosted Inter and Sora (`@fontsource-variable` packages) served same-origin, and a motion layer built with the Motion library (`motion`, owner 2026-12-25) over CSS tokens (§3 "Client shell and design tokens (M22)") | Fast, consistent, dark-first UI. Motion required (owner 2026-12-25); the Motion library replaced the first CSS-only call on the owner's later word the same day. |
 | Auth | Session cookies (HTTP-only, Secure, SameSite=Lax), Argon2 password hashes; since M22 password reset and change (§7) | Simple, robust for a small user base. Token (bearer) sign-in for the native app is deferred to M23 (owner 2026-12-25); the M22 reset and change code ends sessions by `user_id` and reads the cookie only through `resolve_session`, so it applies to any later session kind. |
 | Email (M22) | Python's own `smtplib` (`SMTP` / `SMTP_SSL`) called through `asyncio.to_thread`, from background jobs; SMTP configured only in env (§9) | Account email only (spec FR-E1): a handful of messages a month needs no async mail library and no new dependency. Relay or own server is open (spec §9) and invisible to the code. |
 | Deploy | Docker Compose: `api`, `worker`, `db`, `qbittorrent`, `caddy` | One-box deploy on any VPS that permits torrent traffic. Caddy terminates TLS and serves the built client. |
@@ -590,16 +590,29 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   muted about 7.9:1, accent about 10:1, on-accent on accent about 9:1. The
   old names stay as **aliases** while pages migrate (`--arc-bg` → ground,
   `--arc-action` → accent, `--arc-action-ink` → on-accent, `--arc-ember` →
-  amber, `--arc-focus` → accent, the progress gradient → teal); M22's
+  amber, `--arc-focus` → accent, the progress gradient → teal; as built
+  also `--arc-surface-raised` → `--arc-glass-raised` (white at 9 %, so
+  the glass pills, round arrows and chips that use it stay see-through
+  under their backdrop blur and their 13 % hover reads brighter than rest),
+  `--arc-border` → hairline-strong,
+  `--arc-text-muted` → soft, `--arc-text-faint` → muted, `--arc-spark` →
+  amber, `--arc-arc-cold` → deep, `--arc-accent-contrast` → on-accent,
+  playback progress fill → accent); M22's
   consistency pass (T15) deletes them. The M15 rule that the arc gradient
   marks only season progress goes with them.
 - **Fonts.** Inter and Sora are **self-hosted and served same-origin**
   from `/assets/` (no third-party request; Arc has no CSP, so none changes;
-  adding one is a separate follow-up). How the font files enter the build
-  is open (spec §9). Latin subset only, so the PWA precache (which already
-  matches `woff2`) stays small; `font-display: swap` with metric-compatible
-  fallback faces (`size-adjust`) against layout shift.
-- **Motion layer** (the Motion library, `motion/react`, loaded through `LazyMotion` with the `domAnimation` feature set so the cost stays small; owner 2026-12-25, overruling the first CSS-only call). Motion drives what CSS does poorly: the nav pill's shared-layout indicator (`layoutId`), the hero's cross-fade and staggered text (`AnimatePresence`), list entrances and exits, springs on press and lift, the player's controls sliding in and out, and the countdown ring; `MotionConfig reducedMotion="user"` turns it off for a viewer who asks. Simple hover and press states and the tokens below stay CSS. Duration tokens `--dur-1 120ms`,
+  adding one is a separate follow-up). The files come from the
+  `@fontsource-variable/inter` and `@fontsource-variable/sora` packages
+  (spec §9), but their stylesheets are not imported (each declares every
+  subset): `client/src/fonts.css` declares only the Latin variable face of
+  each, pointing at the package's woff2, so the build emits and the PWA
+  precache holds exactly two font files (about 48 KB and 34 KB) and
+  `pwa.ts` needs no change. `font-display: swap`, each family followed by
+  a metric-matched Arial fallback face (`size-adjust` and ascent/descent
+  overrides measured from the woff2 files) against layout shift. Headings
+  (`h1`–`h3`) take `--font-display` from the base layer.
+- **Motion layer** (the Motion library, `motion/react`, loaded through `LazyMotion` with the `domAnimation` feature set so the cost stays small; owner 2026-12-25, overruling the first CSS-only call). Motion drives what CSS does poorly: the nav pill's sliding indicator (a measured `x`/`scaleX`; `layoutId` would need `domMax`), the hero's cross-fade and staggered text (`AnimatePresence`), list entrances and exits, springs on press and lift, the player's controls sliding in and out, and the countdown ring; `MotionConfig reducedMotion="user"` turns it off for a viewer who asks. Simple hover and press states and the tokens below stay CSS. Duration tokens `--dur-1 120ms`,
   `--dur-2 200ms`, `--dur-3 320ms`, easings `--ease-arc` (exists) and
   `--ease-out-quint`. Keyframes and utilities: `animate-rise` (exists),
   `animate-fade`, `stagger` (a `--i` custom property, `animation-delay:
@@ -613,8 +626,37 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   that came from cache (the hero image shows at once and only its text
   staggers, all within 320 ms); the existing global `prefers-reduced-motion`
   rule stays, and JS-driven motion reads `useReducedMotion()` in the new
-  `client/src/lib/motion.ts` (a `matchMedia` wrapper, alongside
-  `navigateWithTransition` and `staggerStyle(i)`).
+  `client/src/lib/motion.ts` (the existing `matchMedia` subscription of
+  `lib/media.ts`, re-exported so there is one source; alongside the Motion
+  presets on the same tokens, `staggerStyle(i)`, `progressStyle(v)`,
+  `withViewTransition` and `navigateWithTransition`). The provider is
+  `MotionProvider` (`components/ui/motion.tsx`), mounted once in
+  `main.tsx`: `LazyMotion features={domAnimation} strict` (so components
+  use `m.*`) inside `MotionConfig reducedMotion="user"`; because the
+  library's "user" mode still fades opacity and the spec asks for no
+  motion at all, the provider also skips animations under reduced motion:
+  `MotionConfig skipAnimations` (read when an element mounts, so first
+  mount is covered) plus `MotionGlobalConfig.skipAnimations` (read when an
+  animation starts, for elements mounted before the setting changed); an
+  animation already running finishes on its own clock (no public API ends
+  it; entrances are ≤ 320 ms). `domAnimation` has no layout
+  animations (`layout`/`layoutId` need `domMax`), so a sliding indicator
+  animates a measured `x`/`scaleX` on the shared indicator spring instead
+  of `layoutId`. **Tests — the contract for every component test**
+  (`client/src/test/motionFrames.ts`): render inside `MotionProvider`, then
+  `await flushMotion()`; afterwards every Motion animation started so far
+  is at its end value and every exiting element has unmounted; flush again
+  after any interaction that starts one. How: `test/setup.ts` sets
+  `MotionGlobalConfig.skipAnimations = true`, and `motionFrames.ts`
+  (imported before `motion/react`) hands Motion's frame batcher a
+  `requestAnimationFrame` that runs each frame in a microtask (a
+  synchronous one strands jobs, because Motion wakes its loop before
+  queueing the job), then restores the real one so app code is untouched;
+  `flushMotion` waits inside `act` a turn at a time until no Motion frame
+  is pending (fake timers are advanced instead). Without `MotionProvider`,
+  `m.*` has no features and stays at its `initial` style.
+  `test/matchMedia.ts` installs a live `matchMedia` stub (every query
+  false until `setMediaQuery`/`setReducedMotion`).
 - **Page transitions.** The View Transitions API through React Router 7's
   `viewTransition` on the shell's `NavLink`/`Link`, guarded: with no
   `document.startViewTransition` (jsdom, older Safari; same-document
@@ -8500,4 +8542,6 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-11-04 — M21 T10 (integration): **pick reconcile order, two-pass "gone", `in_rewatch`** (§4 `pack_picks.absent_since`, §5.1 "Pack picks and the batch poll", §5b `GET /api/home`; spec FR-A4, FR-W7). The pick reconciliation reads the client's listing before `lock_wants` (the wants lock is no longer held across an HTTP call; the pick rows are still locked after it). A held pack counts as gone only when two passes at least `GONE_AFTER` apart both miss it: revision `1e9bbaa45bb6` adds nullable `pack_picks.absent_since` (the first miss; cleared on a sighting), replacing "older than an hour"; a pick opened after the listing was read is judged unknown (`reconcile`'s `listed_for` is required; `None` judges every pick). Fix round 1: a pack found gone dismisses every pending pick on it in that pass, and the job commits before listing the client. `PICKABLE_STATES` moves to `models/acquisition.py` beside `PACK_PICK_REASON`, so `api/anime_schemas.py` and `api/playback.py` stop importing the `pack_picks` service. Home episode rows carry `in_rewatch` and the 16:9 tiles a "Rewatch" label (the plan's optional item, built on the orchestrator's call). New `tests/slow/test_m21_flow.py`: demand on a completed show, a rewatch pass, the cap race. No new dependency.
 - 2026-12-25 (owner) — **M22: redesign with motion, subtitles above the bar, account email, full job control, keep one episode** (§1 Styling, Auth and the new Email row; §2 "Job control (M22)"; §3 layout and the new "Client shell and design tokens (M22)"; §4 `password_resets`, `invites.sent_at`, `jobs.stop_requested_at`/`stop_requested_by`/`log_tail`, `job_type_pauses`, `wants.kept_at`, setting `keep_max_open`; §5.1a "M22 kept episodes"; §5.4a subtitles above the controls; §5.4d keeping an episode the server lacks; §5b auth, users, admin email, jobs, offline and home rows; §7 reset tokens and redaction; §8 Caddy; §9 SMTP and reset env; spec FR-S11, FR-E1–FR-E4, FR-D6, FR-A17, FR-W1, FR-S5). The owner approved a redesign of every page from a mock (ground #0A0F0D, surface #111916, accent #2FD6C3, amber #F5C451, Sora and Inter self-hosted same-origin, floating glass top bar with a pill segmented nav, phone pill tab bar, banner hero, rails, chips, pill buttons) with required motion; subtitles always above the playbar while it shows; password reset with email; full job control; a single-episode download without a trip; and a native iPad/iPhone app as M23. Orchestrator's calls on the owner's delegation ("i trust you to make it awesome"), revertible: motion is CSS only, no library; the additive `arriving`/`demand`/`keep` fields on `GET /api/home`; email through stdlib `smtplib` in `asyncio.to_thread`, no new dependency, SMTP from env only; the job-control schema with `log_tail` and a stored pause table, in one revision; `POST /api/jobs` narrowed to an allow-list; the keep's own cap `keep_max_open` (default 5; offered to the owner, not objected to), a kept episode prepared for streaming as normal rather than through the trip-only path, and shelved `kept_on_device` once the device reports it; burned-in subtitles handled by fitting the picture above the bar; bearer-token sign-in deferred to M23. Three linear revisions, T4 → T5 → T6. New dependency: none decided — how the two font files are packaged is open (spec §9). Rejected: the Motion library (nothing in the mock needs springs, shared layout or drag); `aiosmtplib` (a dependency for a handful of messages a month); reusing the trip-only copy path for one episode (tied to trip rows); storing a raw token anywhere, the queue included (the job mints it). Small calls (orchestrator): a stopped job ends `cancelled` with "Stopped by an admin (<email>) at …" (no enum change); stop requests polled every 2 s; Release after 60 s unanswered or a stale heartbeat; Run now makes a job due now with priority ≤ 1 and never bypasses a pause; forgot-password limits 5 per IP and 3 per address an hour; email bodies plain text.
 - 2026-12-25 (owner, later) — **Motion library and font packages.** The motion layer uses the `motion` package (LazyMotion + `domAnimation`) instead of CSS only, and Inter and Sora come from `@fontsource-variable` packages; both are new client dependencies the owner approved (§1 Styling, §3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1a) — **Tokens, fonts and motion layer as built.** Latin-only `@font-face` in `client/src/fonts.css` instead of the packages' all-subset stylesheets; metric-matched Arial fallbacks; `MotionProvider` in `components/ui/motion.tsx` also skips Motion animations under reduced motion; sliding indicators animate measured `x`/`scaleX` because `domAnimation` has no `layoutId`; Vitest makes Motion's frame loop synchronous (`test/motionFrames.ts`) and stubs `matchMedia` (`test/matchMedia.ts`); the Styling row's leftover "no animation library" rationale corrected (§1, §3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1a fix) — **Motion test contract and glass alias.** The synchronous test frame loop stranded Motion's jobs; frames now run as microtasks and tests call `await flushMotion()` before asserting on motion. Reduced motion skips animations through `MotionConfig skipAnimations` plus the global flag. `--arc-surface-raised` aliases the new translucent `--arc-glass-raised`, not the solid raised surface (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
