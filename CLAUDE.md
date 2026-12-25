@@ -1,7 +1,7 @@
 # CLAUDE.md — Arc
 
-Arc is a multi-user, self-hosted anime server with a browser client. Read
-these before doing anything else, in this order:
+Arc is a multi-user, self-hosted anime server with a browser client and
+native iPad/iPhone app. Read these before doing anything else, in this order:
 
 1. `spec.md` — what the product does and the decisions behind it.
 2. `architecture.md` — the stack, layout, data model, and flows.
@@ -128,6 +128,17 @@ do not touch another project's files, images, containers or build cache.
   with type-checked rules; `no-explicit-any` and `no-floating-promises` are
   errors. Pages in
   `client/src/pages`, API hooks in `client/src/lib`. No `any`.
+- iOS (from M23; architecture §3 "iOS client (M23)"): Swift 6 language mode,
+  SwiftUI, minimum iOS 26.0, in `ios/`. **No third-party packages** except
+  Apple's `swift-openapi-generator` and `swift-openapi-runtime`, in
+  types-only mode, generating API types from `ios/openapi.json` (never
+  hand-edited; regenerate with `make ios-openapi`). All logic lives in the
+  local `ArcKit` package as testable code; the app and widget targets are
+  thin views over it. Tests use Swift Testing; a rule ported from the web
+  client ships with the web suite's cases translated. The non-negotiables
+  bind the app exactly as they bind the web client. No signing asset, team
+  id or App Store Connect key is committed or used in CI; TestFlight
+  uploads run from the build Mac on the owner's word.
 - Jobs: every background action is a job type registered in
   `arc/services/jobs`; handlers are idempotent and safe to retry.
 - Tests: pytest for server (`server/tests`), Vitest for client. New logic
@@ -157,6 +168,8 @@ make fmt          # ruff format + prettier --write
 make migrate      # alembic upgrade head against DATABASE_URL in .env
 make revision m="msg"   # alembic autogenerate revision
 make up / down    # production compose (always --env-file .env); logs, ps, clean also exist
+make ios-test     # (from M23 T2/T3) ArcKit tests + simulator build of the app
+make ios-openapi  # (from M23 T2/T3) export the server's OpenAPI schema to ios/openapi.json
 ```
 
 Keep this list in sync with the Makefile. Compose must be invoked with
