@@ -7,9 +7,11 @@ Three levels of access, used as annotations on a route or as a router-wide
 * :data:`CurrentUser` — 401 ``not authenticated`` if there is nobody.
 * :data:`AdminUser` — additionally 403 ``admin required`` for a non-admin.
 
-Every ``/api`` route except ``/api/health``, the login/logout pair, and the
-two public invite routes takes one of the latter two (spec §7: "all API and
-media routes require a session").
+Every ``/api`` route except ``/api/health``, the login/logout pair, the
+two public invite routes and, since M22, the public password routes
+(``/api/auth/options``, ``/api/auth/password/forgot`` and the two
+``/api/auth/password/reset/{token}`` routes) takes one of the latter two
+(spec §7: "all API and media routes require a session").
 
 It is also where the **row-id path parameters** live (:data:`AnimeId` and
 friends). Every id in Arc is a ``BIGSERIAL``, and a bare ``int`` in a path
