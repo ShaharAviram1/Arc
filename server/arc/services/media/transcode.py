@@ -309,6 +309,32 @@ async def _read_progress(
             await on_progress(stage, fraction)
 
 
+async def _cancel_and_wait(tasks: tuple[asyncio.Task[None], ...]) -> bool:
+    """Cancel ``tasks`` and wait until every one has really finished.
+
+    ``cancel()`` only schedules a cancellation, and a gather that has already
+    failed does not wait for its other children. A task already being
+    cancelled (the gather passes its own cancellation on) is not cancelled
+    again: a second cancel would cut short the unwinding of a commit, which is
+    exactly what is being waited for. Returns whether the *caller* was
+    cancelled meanwhile; the wait is finished anyway, and the caller raises
+    it. What the tasks themselves raised is already accounted for.
+    """
+    for task in tasks:
+        if not task.done() and not task.cancelling():
+            task.cancel()
+    interrupted = False
+    while not all(task.done() for task in tasks):
+        try:
+            await asyncio.wait(tasks)
+        except asyncio.CancelledError:
+            interrupted = True
+    for task in tasks:
+        if not task.cancelled():
+            task.exception()  # retrieved, so it is not reported as never retrieved
+    return interrupted
+
+
 def _kill_group(process: asyncio.subprocess.Process) -> None:
     """``SIGKILL`` the whole process group ffmpeg was started in.
 
@@ -370,25 +396,35 @@ async def run_ffmpeg(
     except OSError as exc:
         raise TranscodeError(f"could not start {binary}: {exc}") from exc
 
-    readers = asyncio.gather(
-        _read_progress(process.stdout, tracker, on_progress, stage),
-        _drain(process.stderr, tail),
+    tasks = (
+        asyncio.create_task(_read_progress(process.stdout, tracker, on_progress, stage)),
+        asyncio.create_task(_drain(process.stderr, tail)),
     )
     try:
-        await asyncio.wait_for(readers, timeout=timeout)
+        await asyncio.wait_for(asyncio.gather(*tasks), timeout=timeout)
         code = await asyncio.wait_for(process.wait(), timeout=KILL_GRACE)
-    except (TimeoutError, asyncio.CancelledError) as exc:
-        readers.cancel()
-        with_kill = "timed out" if isinstance(exc, TimeoutError) else "was cancelled"
+    except BaseException as exc:
+        # A timeout, the caller's cancellation (a stop, a drain), or a reader
+        # that failed (a progress write the database refused). In every case
+        # the readers are stopped *and waited for* before anything else: the
+        # progress reader writes through the caller's session, and one left
+        # mid-``commit()`` would meet the caller's rollback and close
+        # (``IllegalStateChangeError``, CI run 51744539192). ffmpeg is killed
+        # first, so a slow write never keeps it encoding.
         _kill_group(process)
+        interrupted = await _cancel_and_wait(tasks)
         try:
             await asyncio.wait_for(process.wait(), timeout=KILL_GRACE)
         except TimeoutError:  # pragma: no cover - an unkillable process
             pass
-        if isinstance(exc, asyncio.CancelledError):
+        except asyncio.CancelledError:
+            interrupted = True
+        if interrupted and not isinstance(exc, asyncio.CancelledError):
+            raise asyncio.CancelledError from exc
+        if not isinstance(exc, TimeoutError):
             raise
         raise TranscodeError(
-            f"{binary} {with_kill} after {timeout:.0f}s", error_tail=_tail(tail)
+            f"{binary} timed out after {timeout:.0f}s", error_tail=_tail(tail)
         ) from exc
 
     elapsed = perf_counter() - started

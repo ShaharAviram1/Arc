@@ -9,6 +9,8 @@ test that needs the actual binary is in ``test_transcode_slow``.
 from __future__ import annotations
 
 import asyncio
+import importlib
+import os
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,9 @@ from arc.services.media.transcode import (
     validate_output,
 )
 from tests.media_helpers import SOURCE_PROBE, install_fake_ffmpeg, write_script
+
+#: The module, not the function of the same name ``arc.services.media`` exports.
+transcode_module = importlib.import_module("arc.services.media.transcode")
 
 
 @pytest.fixture(autouse=True)
@@ -208,6 +213,104 @@ async def test_progress_reaches_the_callback_while_ffmpeg_runs(
     )
     assert [round(fraction, 2) for _, fraction in seen] == [0.2, 0.4, 0.6, 0.8, 1.0, 1.0]
     assert {stage for stage, _ in seen} == {"encode"}
+
+
+class SlowToUnwind:
+    """A progress callback that blocks on its first call and, once cancelled,
+    takes a moment to unwind — a progress write caught mid-``commit()``."""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+        self.unwound = False
+
+    async def __call__(self, stage: str, fraction: float) -> None:
+        if self.entered.is_set():
+            return
+        self.entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.3)
+            self.unwound = True
+            raise
+
+
+async def test_a_cancelled_run_waits_for_a_progress_write_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The callback writes through the caller's session: the caller must not
+    get its cancellation back (and roll back, and close) while it still runs."""
+    install_fake_ffmpeg(tmp_path / "bin", monkeypatch, segments=100, sleep=0.05)
+    callback = SlowToUnwind()
+    output = tmp_path / "out"
+    output.mkdir()
+    running = asyncio.create_task(
+        run_ffmpeg(
+            ["-f", "hls", "index.m3u8"],
+            binary="ffmpeg",
+            cwd=output,
+            timeout=30,
+            duration=10.0,
+            on_progress=callback,
+        )
+    )
+    await asyncio.wait_for(callback.entered.wait(), timeout=10)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert callback.unwound, "run_ffmpeg returned while the progress write was still running"
+
+
+async def test_a_timeout_waits_for_a_progress_write_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_ffmpeg(tmp_path / "bin", monkeypatch, segments=100, sleep=0.05)
+    callback = SlowToUnwind()
+    output = tmp_path / "out"
+    output.mkdir()
+    with pytest.raises(TranscodeError, match="timed out"):
+        await run_ffmpeg(
+            ["-f", "hls", "index.m3u8"],
+            binary="ffmpeg",
+            cwd=output,
+            timeout=1.0,
+            duration=10.0,
+            on_progress=callback,
+        )
+    assert callback.entered.is_set() and callback.unwound
+
+
+async def test_a_failed_progress_write_kills_ffmpeg_and_is_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not left running with nobody reading its output."""
+    install_fake_ffmpeg(tmp_path / "bin", monkeypatch, segments=100, sleep=0.05)
+    killed: list[int] = []
+    kill_group = transcode_module._kill_group
+
+    def spy(process: asyncio.subprocess.Process) -> None:
+        killed.append(process.pid)
+        kill_group(process)
+
+    monkeypatch.setattr(transcode_module, "_kill_group", spy)
+
+    async def refuse(stage: str, fraction: float) -> None:
+        raise RuntimeError("the database said no")
+
+    output = tmp_path / "out"
+    output.mkdir()
+    with pytest.raises(RuntimeError, match="the database said no"):
+        await run_ffmpeg(
+            ["-f", "hls", "index.m3u8"],
+            binary="ffmpeg",
+            cwd=output,
+            timeout=30,
+            duration=10.0,
+            on_progress=refuse,
+        )
+    assert len(killed) == 1
+    with pytest.raises(ProcessLookupError):
+        os.kill(killed[0], 0)
 
 
 # --- The concurrency cap ----------------------------------------------------
