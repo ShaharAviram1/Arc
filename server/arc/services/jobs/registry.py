@@ -67,16 +67,33 @@ class JobContext:
 
 type JobHandler = Callable[[JobContext], Awaitable[None]]
 
+#: What runs after an admin has stopped a running job of a type (M22, FR-D6).
+#: Given a :class:`JobContext` whose ``session`` is a **fresh** one — the
+#: handler's own was rolled back by the interruption — and committed by the
+#: runner when the hook returns. It puts the domain rows back into a state the
+#: next run (Retry) can start from: an episode ``preparing`` becomes
+#: ``failed``, a small copy becomes ``failed``, a live directory goes. It must
+#: be idempotent and quick; it is never itself interrupted by a stop.
+type StopHandler = Callable[[JobContext], Awaitable[None]]
+
 _HANDLERS: dict[str, JobHandler] = {}
+_STOP_HANDLERS: dict[str, StopHandler] = {}
 
 
-def register(job_type: str) -> Callable[[JobHandler], JobHandler]:
+def register(
+    job_type: str, *, on_stop: StopHandler | None = None
+) -> Callable[[JobHandler], JobHandler]:
     """Decorator registering ``job_type`` against the decorated coroutine.
 
     Registering the same type twice is a programming error (two handlers
     silently shadowing each other is the kind of bug that only shows up in
     production), so it raises rather than overwriting. Re-registering the
     *same* function is allowed: module reimport under pytest is harmless.
+
+    ``on_stop`` is the type's cleanup after an admin's stop
+    (:data:`StopHandler`); a type without one is simply rolled back. Whether a
+    type may be stopped at all is not decided here but in
+    :mod:`arc.services.jobs.policy`, which the API can read too.
     """
     if not job_type:
         raise ValueError("job type must not be empty")
@@ -86,9 +103,16 @@ def register(job_type: str) -> Callable[[JobHandler], JobHandler]:
         if existing is not None and existing is not handler:
             raise ValueError(f"job type {job_type!r} is already registered to {existing!r}")
         _HANDLERS[job_type] = handler
+        if on_stop is not None:
+            _STOP_HANDLERS[job_type] = on_stop
         return handler
 
     return decorator
+
+
+def get_stop_handler(job_type: str) -> StopHandler | None:
+    """The cleanup registered for ``job_type``'s stop, or ``None``."""
+    return _STOP_HANDLERS.get(job_type)
 
 
 def get_handler(job_type: str) -> JobHandler:
@@ -110,8 +134,10 @@ def registered_types() -> frozenset[str]:
 __all__ = [
     "JobContext",
     "JobHandler",
+    "StopHandler",
     "UnknownJobType",
     "get_handler",
+    "get_stop_handler",
     "register",
     "registered_types",
 ]

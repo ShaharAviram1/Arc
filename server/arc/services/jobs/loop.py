@@ -30,6 +30,14 @@ this runs. What covers the case none of it can cover — a worker killed
 outright — is
 :func:`arc.services.jobs.runner.requeue_orphans`, which the next worker runs
 at start-up and which does not wait for a lock to age.
+
+**An admin's stop** (M22, FR-D6) is the other way a running job ends early.
+:func:`_watch_stops` runs beside the claim loop and, every
+:data:`STOP_POLL_SECONDS` while anything is in flight, asks the table which of
+this worker's jobs have a stop requested; each new one is handed to the
+:class:`~arc.services.jobs.runner.StopRegistry`, which cancels its handler.
+The registry and the drain never share a set: a stopped job ends
+``cancelled``, a drained one goes back to ``pending``.
 """
 
 from __future__ import annotations
@@ -37,17 +45,24 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
+from contextlib import suppress
 from datetime import UTC, datetime
+from typing import Final
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from arc.config import Settings
 from arc.db import SessionFactory
 from arc.models import Job, JobStatus
-from arc.services.jobs.runner import claim_one, run_job
+from arc.services.jobs.runner import StopRegistry, claim_one, run_job
 from arc.services.media.names import ENCODE_TYPES, LIVE_TYPES, REMUX_TYPES
 
 log = logging.getLogger("arc.worker")
+
+#: How often the worker asks whether an admin has stopped one of its jobs
+#: (FR-D6: "notices within a few seconds"). One indexed lookup by primary key,
+#: and only while something is running.
+STOP_POLL_SECONDS: Final[float] = 2.0
 
 
 def process_caps(settings: Settings) -> dict[frozenset[str], int]:
@@ -125,10 +140,11 @@ async def _run_one(
     settings: Settings,
     semaphore: asyncio.Semaphore,
     running: Counter[str],
+    stops: StopRegistry,
 ) -> None:
     """Run one job and give the slot — and its type's cap — back, whatever happens."""
     try:
-        await run_job(job, factory, settings)
+        await run_job(job, factory, settings, stops)
     except Exception:  # pragma: no cover - run_job is written not to raise
         log.exception("job runner crashed", extra={"job_id": job.id, "type": job.type})
     finally:
@@ -179,6 +195,8 @@ async def run_worker_loop(
     # closes and when it opens, rather than on every poll.
     running: Counter[str] = Counter()
     at_cap: frozenset[str] = frozenset()
+    stops = StopRegistry()
+    watcher = asyncio.create_task(_watch_stops(factory, stops), name="watch-stops")
 
     while not stop.is_set():
         if not await _acquire_unless_stopped(semaphore, stop, poll_interval):
@@ -220,12 +238,51 @@ async def run_worker_loop(
 
         running[job.type] += 1
         task = asyncio.create_task(
-            _run_one(job, factory, settings, semaphore, running), name=f"job-{job.id}"
+            _run_one(job, factory, settings, semaphore, running, stops), name=f"job-{job.id}"
         )
         in_flight[task] = job.id
         task.add_done_callback(lambda finished: in_flight.pop(finished, None))
 
-    await _drain(in_flight, factory, settings.worker_drain_timeout)
+    try:
+        await _drain(in_flight, factory, settings.worker_drain_timeout)
+    finally:
+        watcher.cancel()
+        with suppress(asyncio.CancelledError):
+            await watcher
+
+
+async def _watch_stops(factory: SessionFactory, stops: StopRegistry) -> None:
+    """Deliver admins' stops to this worker's running handlers (FR-D6).
+
+    Runs until the worker loop ends (it keeps going through the drain, so a
+    stop asked while the worker shuts down still ends ``cancelled``). Asks
+    only about jobs whose handler is running here and interruptible — the
+    registry's ``handling`` — so a ``never`` type is never cancelled even if
+    its row somehow carries a request. Database trouble is logged and the
+    next poll tries again.
+    """
+    while True:
+        await asyncio.sleep(STOP_POLL_SECONDS)
+        candidates = [job_id for job_id in stops.handling if job_id not in stops.stopping]
+        if not candidates:
+            continue
+        try:
+            async with factory() as session:
+                asked = (
+                    await session.scalars(
+                        select(Job.id).where(
+                            Job.id.in_(candidates),
+                            Job.status == JobStatus.RUNNING,
+                            Job.stop_requested_at.is_not(None),
+                        )
+                    )
+                ).all()
+        except Exception:  # pragma: no cover - transient database trouble
+            log.exception("could not check for stop requests")
+            continue
+        for job_id in asked:
+            if stops.request(job_id):
+                log.info("stopping a job at an admin's request", extra={"job_id": job_id})
 
 
 async def _drain(
@@ -289,4 +346,4 @@ async def _requeue_cancelled(factory: SessionFactory, job_ids: list[int]) -> Non
     log.info("cancelled jobs returned to the queue", extra={"job_ids": job_ids})
 
 
-__all__ = ["full_types", "process_caps", "run_worker_loop"]
+__all__ = ["STOP_POLL_SECONDS", "full_types", "process_caps", "run_worker_loop"]

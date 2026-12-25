@@ -22,23 +22,42 @@ Sessions are deliberately short and separate:
 * the resulting status update is a third, short transaction — a job that
   fails must still be *recorded* as failed, which cannot happen inside the
   transaction that just blew up.
+
+**Stopping a running job** (M22, FR-D6). An admin's stop is a row update
+(``stop_requested_at``); the worker's ``loop._watch_stops`` notices it and asks
+the :class:`StopRegistry` to cancel the job's task — but only while the
+*handler* is running (:meth:`StopRegistry.enter` / :meth:`~StopRegistry.leave`
+bracket exactly the handler's ``await``), so a stop can never interrupt the
+handler's commit or the status update after it. :func:`run_job` tells the
+stop's ``CancelledError`` from the shutdown drain's by the registry's
+``stopping`` set: a stop is ``uncancel()``-ed once, the type's cleanup runs in
+a fresh session, and the row ends ``cancelled``; anything else is re-raised, so
+the drain still puts the job back to ``pending``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import traceback
 from collections.abc import Collection
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Final, cast
 
-from sqlalchemy import ColumnElement, Select, func, or_, select, update
+from sqlalchemy import ColumnElement, CursorResult, Select, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
 from arc.db import SessionFactory
-from arc.models import Job, JobStatus
-from arc.services.jobs.registry import JobContext, UnknownJobType, get_handler
+from arc.models import Job, JobStatus, JobTypePause, User
+from arc.services.jobs import logtail
+from arc.services.jobs.registry import (
+    JobContext,
+    UnknownJobType,
+    get_handler,
+    get_stop_handler,
+)
 
 log = logging.getLogger("arc.jobs")
 
@@ -62,6 +81,57 @@ MAX_ERROR_CHARS = 2000
 #: ``locked_by`` is ``String(64)``.
 WORKER_ID_MAX = 64
 
+#: The message the stop's ``task.cancel()`` carries, for whoever reads a
+#: traceback.
+STOP_MESSAGE: Final[str] = "stopped by an admin"
+
+#: ``last_error`` of a stopped job (FR-D6): who, and when (UTC, to the minute).
+STOPPED_NOTE: Final[str] = "Stopped by an admin ({email}) at {when}"
+
+
+def stopped_note(email: str | None, when: datetime) -> str:
+    """The sentence a stopped job is left with."""
+    return STOPPED_NOTE.format(
+        email=email or "unknown", when=when.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    )
+
+
+@dataclass(slots=True)
+class StopRegistry:
+    """Which jobs this worker may interrupt right now, and which it is stopping.
+
+    One per worker loop (:func:`arc.services.jobs.loop.run_worker_loop`).
+    ``handling`` maps a job id to its task for exactly as long as the job's
+    handler is being awaited; ``stopping`` is every id a stop has been
+    delivered to and not yet finished. The drain never touches either, which
+    is what keeps "stopped by an admin" and "worker shutting down" apart.
+    """
+
+    handling: dict[int, asyncio.Task[Any]] = field(default_factory=dict)
+    stopping: set[int] = field(default_factory=set)
+
+    def enter(self, job_id: int) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self.handling[job_id] = task
+
+    def leave(self, job_id: int) -> None:
+        self.handling.pop(job_id, None)
+
+    def request(self, job_id: int) -> bool:
+        """Interrupt ``job_id``'s handler, once. True when a cancel was sent.
+
+        Nothing happens for a job whose handler is not running here (finished,
+        not started, another worker's) or that is already being stopped: the
+        cancel is sent exactly once, so :func:`run_job` uncancels exactly once.
+        """
+        task = self.handling.get(job_id)
+        if task is None or job_id in self.stopping or task.done():
+            return False
+        self.stopping.add(job_id)
+        task.cancel(STOP_MESSAGE)
+        return True
+
 
 def claim_statement(exclude_types: Collection[str] = ()) -> Select[tuple[Job]]:
     """The claim SELECT, exactly as run by :func:`claim_one`.
@@ -76,10 +146,17 @@ def claim_statement(exclude_types: Collection[str] = ()) -> Select[tuple[Job]]:
     untouched, so an excluded type keeps its place in the queue and is claimed
     in the usual order as soon as the cap frees up. Empty by default, and the
     statement is then exactly the one it has always been.
+
+    **A paused type is never claimed** (M22, FR-D6): ``job_type_pauses`` is
+    read inside this same statement (``NOT EXISTS``), so a pause is as fresh
+    as the claim and costs no round trip of its own. ``NOT EXISTS`` rather
+    than ``NOT IN (SELECT …)``: the same rows, and it leaves the ``NOT IN``
+    above meaning only the per-process cap.
     """
     where: list[ColumnElement[bool]] = [
         Job.status == JobStatus.PENDING,
         Job.run_after <= func.now(),
+        ~exists().where(JobTypePause.type == Job.type),
     ]
     if exclude_types:
         where.append(Job.type.not_in(tuple(exclude_types)))
@@ -145,16 +222,43 @@ async def claim_one(
     job.locked_at = now
     job.started_at = now
     job.attempts += 1
+    # A stop asked of an earlier run of this row (it finished first, or was
+    # released) is not a stop of this one.
+    job.stop_requested_at = None
+    job.stop_requested_by = None
     await session.commit()
     return job
 
 
-async def run_job(job: Job, factory: SessionFactory, settings: Settings) -> JobStatus:
+async def run_job(
+    job: Job,
+    factory: SessionFactory,
+    settings: Settings,
+    stops: StopRegistry | None = None,
+) -> JobStatus:
     """Run a claimed job and write down how it went. Never raises.
 
     Returns the status the job ended in: ``done``, ``pending`` (a retry is
-    scheduled) or ``failed``.
+    scheduled), ``failed``, or ``cancelled`` (an admin stopped it). Raises
+    ``CancelledError`` only for a cancellation that is not a stop — the
+    worker's drain — so the drain's requeue is untouched.
+
+    ``stops`` is the worker loop's :class:`StopRegistry`; without one (a test,
+    a script) the job simply cannot be stopped.
     """
+    registry = StopRegistry() if stops is None else stops
+    token = logtail.begin(job.id)
+    try:
+        return await _run(job, factory, settings, registry)
+    finally:
+        registry.leave(job.id)
+        registry.stopping.discard(job.id)
+        logtail.end(job.id, token)
+
+
+async def _run(
+    job: Job, factory: SessionFactory, settings: Settings, stops: StopRegistry
+) -> JobStatus:
     try:
         handler = get_handler(job.type)
     except UnknownJobType as exc:
@@ -163,17 +267,44 @@ async def run_job(job: Job, factory: SessionFactory, settings: Settings) -> JobS
         await _finish(job, factory, JobStatus.FAILED, last_error=format_error(exc))
         return JobStatus.FAILED
 
+    # Imported here, not at the top: the policy reads every feature's
+    # ``names`` module, several of which import this package to enqueue, and a
+    # module-level import would be a cycle.
+    from arc.services.jobs.policy import interruptible
+
     started = datetime.now(UTC)
     try:
         async with factory() as session:
             context = JobContext(job=job, session=session, settings=settings, log=log)
+            # Interruptible for exactly the length of the handler: not the
+            # commit below, not the status update after it. Only a type whose
+            # policy allows it is ever registered.
+            if interruptible(job.type):
+                stops.enter(job.id)
             try:
                 await handler(context)
             except BaseException:
+                stops.leave(job.id)
                 await session.rollback()
                 raise
+            stops.leave(job.id)
             await session.commit()
+    except asyncio.CancelledError:
+        if job.id not in stops.stopping:
+            raise
+        task = asyncio.current_task()
+        if task is not None:
+            # Exactly once, for the one cancel the registry sent.
+            task.uncancel()
+        return await _stopped(job, factory, settings)
     except Exception as exc:
+        if job.id in stops.stopping:
+            # The handler turned the stop's cancellation into an error of its
+            # own; it is still a stop, not a failure to retry.
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                task.uncancel()
+            return await _stopped(job, factory, settings)
         return await _handle_failure(job, factory, exc)
 
     log.info(
@@ -187,6 +318,47 @@ async def run_job(job: Job, factory: SessionFactory, settings: Settings) -> JobS
     )
     await _finish(job, factory, JobStatus.DONE, last_error=None)
     return JobStatus.DONE
+
+
+async def _stopped(job: Job, factory: SessionFactory, settings: Settings) -> JobStatus:
+    """Clean up after an admin's stop and end the row ``cancelled`` (FR-D6).
+
+    The cleanup (``register(..., on_stop=...)``) gets a fresh session — the
+    handler's was rolled back — and is committed here. A cleanup that fails is
+    logged and the row is still ended: the stop happened either way, and Retry
+    starts the work again from what is on disk and in the rows.
+    """
+    cleanup = get_stop_handler(job.type)
+    if cleanup is not None:
+        try:
+            async with factory() as session:
+                await cleanup(JobContext(job=job, session=session, settings=settings, log=log))
+                await session.commit()
+        except Exception:
+            log.exception("cleanup after a stop failed", extra={"job_id": job.id, "type": job.type})
+
+    email: str | None = None
+    asked_at: datetime | None = None
+    try:
+        async with factory() as session:
+            row = (
+                await session.execute(
+                    select(Job.stop_requested_at, User.email)
+                    .outerjoin(User, User.id == Job.stop_requested_by)
+                    .where(Job.id == job.id)
+                )
+            ).first()
+        if row is not None:
+            asked_at, email = row
+    except Exception:  # pragma: no cover - the note is best effort
+        log.exception("could not read who stopped a job", extra={"job_id": job.id})
+    note = stopped_note(email, asked_at or datetime.now(UTC))
+    log.warning(
+        "job stopped by an admin",
+        extra={"job_id": job.id, "type": job.type, "by": email},
+    )
+    await _finish(job, factory, JobStatus.CANCELLED, last_error=note)
+    return JobStatus.CANCELLED
 
 
 async def _handle_failure(job: Job, factory: SessionFactory, exc: Exception) -> JobStatus:
@@ -243,6 +415,12 @@ async def _finish(
     Written as an UPDATE by id rather than through the ORM object: ``job``
     was loaded by the claim session, which is long closed, and the row must
     be updated even when the handler's session is in an unusable state.
+
+    **Only while the row is still this run's** (M22): ``status = 'running'``
+    and, when the claim stamped one, the same ``started_at``. An admin who
+    released the row (FR-D6) has already decided what became of it — back on
+    the queue, perhaps claimed again by now — and this run's outcome must not
+    overwrite that. The run's log tail (≤ 4 KB) is written with the outcome.
     """
     now = datetime.now(UTC)
     values: dict[str, Any] = {
@@ -251,18 +429,31 @@ async def _finish(
         "locked_at": None,
         "last_error": last_error,
         "finished_at": None if status is JobStatus.PENDING else now,
+        "log_tail": logtail.TAIL.text(job.id),
     }
     if run_after is not None:
         values["run_after"] = run_after
 
+    guard: list[ColumnElement[bool]] = [Job.id == job.id, Job.status == JobStatus.RUNNING]
+    if job.started_at is not None:
+        guard.append(Job.started_at == job.started_at)
     async with factory() as session:
-        await session.execute(update(Job).where(Job.id == job.id).values(**values))
+        result = cast(
+            CursorResult[Any],
+            await session.execute(update(Job).where(*guard).values(**values)),
+        )
         await session.commit()
+    if not result.rowcount:
+        log.warning(
+            "job outcome not recorded: the row is no longer this run's",
+            extra={"job_id": job.id, "type": job.type, "outcome": status.value},
+        )
+        return
 
     # Keep the in-memory row in step, so callers (and tests) can read the
     # outcome off the object they passed in.
-    for field, value in values.items():
-        setattr(job, field, value)
+    for name, value in values.items():
+        setattr(job, name, value)
 
 
 #: What a job reclaimed by :func:`requeue_orphans` is left saying. Read by a
@@ -399,6 +590,9 @@ __all__ = [
     "MAX_BACKOFF_STEPS",
     "MAX_ERROR_CHARS",
     "ORPHAN_NOTE",
+    "STOPPED_NOTE",
+    "STOP_MESSAGE",
+    "StopRegistry",
     "backoff",
     "claim_one",
     "claim_statement",
@@ -406,4 +600,5 @@ __all__ = [
     "requeue_orphans",
     "requeue_stale",
     "run_job",
+    "stopped_note",
 ]
