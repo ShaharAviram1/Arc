@@ -1251,6 +1251,7 @@ def _password_reset_state(url: str) -> tuple[Any, ...]:
     return (
         _column_types(url, "password_resets"),
         _column(url, "invites", "sent_at"),
+        _column(url, "invites", "emailed"),
         _index_definition(url, "password_resets", "ix_password_resets_user_id"),
         _index_definition(url, "password_resets", "ix_password_resets_created_by"),
         _index_definition(url, "password_resets", "uq_password_resets_token_hash"),
@@ -1260,8 +1261,9 @@ def _password_reset_state(url: str) -> tuple[Any, ...]:
 def test_the_password_reset_revision_goes_up_and_down(
     pg_engine: AsyncEngine, test_database_url: str
 ) -> None:
-    """``password_resets`` (nullable unique ``token_hash``) and
-    ``invites.sent_at``; reversible, and the models agree with the result."""
+    """``password_resets`` (nullable unique ``token_hash``, ``revoked_at``),
+    ``invites.sent_at`` and ``invites.emailed``; reversible, and the models
+    agree with the result."""
     config = alembic_config(test_database_url)
     up = (
         {
@@ -1271,11 +1273,13 @@ def test_the_password_reset_revision_goes_up_and_down(
             "created_at": ("timestamp with time zone", "NO"),
             "expires_at": ("timestamp with time zone", "NO"),
             "used_at": ("timestamp with time zone", "YES"),
+            "revoked_at": ("timestamp with time zone", "YES"),
             "sent_at": ("timestamp with time zone", "YES"),
             "created_by": ("bigint", "YES"),
             "delivery": ("character varying", "NO"),
         },
         ("timestamp with time zone", "YES"),
+        ("boolean", "NO"),
         "CREATE INDEX ix_password_resets_user_id ON public.password_resets USING btree (user_id)",
         "CREATE INDEX ix_password_resets_created_by ON public.password_resets "
         "USING btree (created_by)",
@@ -1285,7 +1289,7 @@ def test_the_password_reset_revision_goes_up_and_down(
     assert _password_reset_state(test_database_url) == up
     try:
         command.downgrade(config, M22_JOB_CONTROL)
-        assert _password_reset_state(test_database_url) == ({}, None, None, None, None)
+        assert _password_reset_state(test_database_url) == ({}, None, None, None, None, None)
         command.upgrade(config, M22_PASSWORD_RESETS)
         assert _password_reset_state(test_database_url) == up
         assert _diff(test_database_url) == []

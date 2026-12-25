@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, column, func, true
+from sqlalchemy import ForeignKey, Index, String, column, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from arc.db import Base
@@ -73,6 +73,10 @@ class Invite(Base):
     #: emailed invite is created with an unusable placeholder ``token_hash``
     #: and the job mints the real token (architecture.md §7).
     sent_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: M22: true when the admin asked for the invite to be emailed. With
+    #: ``sent_at`` null it reads "not sent (yet)" — a job that failed for good
+    #: leaves exactly that for the admin to see.
+    emailed: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
 
 
 class PasswordReset(Base):
@@ -95,6 +99,12 @@ class PasswordReset(Base):
     created_at: Mapped[datetime] = created_at()
     expires_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: When the link was made dead by something else: a newer link, a use of
+    #: another one, a password change, or the account being deactivated. Kept
+    #: apart from ``expires_at`` so an unsent emailed link whose lifetime ran
+    #: out while its job waited to retry can still be re-minted with a full
+    #: lifetime, while a superseded one never is.
+    revoked_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     #: When the email carrying the link went out; null for a copied link.
     sent_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     #: The admin who made it; null for a self-service "forgot password".
