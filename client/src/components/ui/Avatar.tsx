@@ -31,8 +31,9 @@ function initialOf(name: string): string {
 
 /** A person as a deep-teal circle with their initial, or their picture. */
 export function Avatar({ name, src, size = 'md', labelled = false, className }: AvatarProps) {
-  const [failed, setFailed] = useState(false)
-  const showImage = typeof src === 'string' && src !== '' && !failed
+  // The picture that failed, not a flag: a new `src` gets its own chance.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const showImage = typeof src === 'string' && src !== '' && src !== failedSrc
   return (
     <span
       {...(labelled ? { role: 'img', 'aria-label': name } : { 'aria-hidden': true })}
@@ -48,7 +49,7 @@ export function Avatar({ name, src, size = 'md', labelled = false, className }: 
           alt=""
           className="h-full w-full object-cover"
           onError={() => {
-            setFailed(true)
+            setFailedSrc(src)
           }}
         />
       ) : (
