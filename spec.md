@@ -2356,8 +2356,12 @@ about a third of a second, and content shown from a cached answer appears
 at once rather than animating in on first paint; and a viewer whose system
 asks for **reduced motion** gets none of it — every animation and
 transition is off and anything driven by a timer does not start. It is
-CSS only: no animation library (the orchestrator's call on the owner's
-delegation, revertible).
+built with the **Motion library** (owner, 2026-12-25: "regarding motion-use
+library", overruling the orchestrator's first CSS-only call) for what
+benefits from it — shared-layout moves such as the navigation pill's
+sliding indicator and the hero's cross-fade, springs, entrances and exits,
+gestures — with plain CSS transitions kept for simple hover and press
+states.
 
 - FR-U1 **Installable web app** (M18, owner 2026-10-04). On an iPad or an
   iPhone, Arc can be added to the Home Screen from Safari or Chrome and then
@@ -2469,7 +2473,7 @@ through the same edge, without the grace period.
 | Retention defaults G=7, D=21 | Provisional | Admin-configurable; revisit after use. |
 | Subtitle language default | Provisional: English | Configurable. |
 | Mail provider for account email (FR-E1) | **Open** (2026-12-25) | Arc speaks SMTP from env only (STARTTLS, implicit TLS or none), so the choice changes no code. Recommended: a **relay on port 587** — Hetzner Cloud blocks outbound ports 25 and 465 by default on new projects (to be checked against its current policy), and a mail server of Arc's own also needs rDNS, SPF, DKIM and DMARC to stay out of the spam folder. Needed before the M22 deploy sends a real reset email. |
-| Webfont packaging (M22) | **Open** (2026-12-25) | Decided: Inter and Sora, self-hosted, served same-origin, no third-party requests. How the font files come into the build is still the owner's to settle (M22 T1a). |
+| Webfont packaging (M22) | **Decided** (owner 2026-12-25: "use as many fonts as you want") | Inter and Sora, self-hosted, served same-origin, no third-party requests, brought in as `@fontsource-variable` packages (Latin subset); further families may be added the same way where the design calls for one. |
 | Native iPad/iPhone app | **Decided 2026-12-25** (owner) | A full native app for iPad and iPhone as **M23**, replacing the installed web app on those devices; the web app stays for the Mac and admin; Audiosey is not part of it. Token sign-in for it is deferred to M23. Designed in M23. |
 | Hardware transcoding | Open | Depends on host. Software x264 assumed, `fast` preset / CRF 19 / `-tune animation` since 2026-09-11 (~1.5–2× real time on 2 vCPU). |
 
@@ -3865,7 +3869,7 @@ through the same edge, without the grace period.
   amber #F5C451, Sora headings and Inter body (self-hosted, same origin,
   no third-party request), a floating glass top bar with a pill segmented
   nav, a phone bottom pill tab bar, a banner hero for the next episode,
-  rails, chips and pill buttons (§5); motion required, CSS only, honouring
+  rails, chips and pill buttons (§5); motion required (built with the Motion library, owner's later word the same day), honouring
   reduced motion (§5 Motion); subtitles above the bar in both the WebVTT
   and the burned-in case (FR-S11); reset with email, self-service and by
   an admin, invites by email (FR-E1–FR-E3); full job control (FR-D6);
@@ -3910,5 +3914,6 @@ through the same edge, without the grace period.
   (FR-D6, FR-E1, FR-E2).
 - 2026-12-25 — Mail provider for account email recorded as open in §9
   (relay on 587 recommended); webfont packaging recorded as open in §9.
+- 2026-12-25 (owner, later) — **Motion uses a library; fonts are free.** "use as many fonts as you want. regarding motion-use library": the motion layer is built with the Motion library instead of CSS only (§5 "Motion"), and the webfonts come in as `@fontsource-variable` packages, more families allowed (§9).
   Roadmap M15's design-pass and layout items and M17's email item moved
   into M22.

@@ -90,8 +90,9 @@ directly. Anything with logic goes through a Writer.
   kept episode do not count).
 - **Media routes** require a session. Paths are derived from ids, never from
   user input.
-- **Hosting is undecided.** Do not assume a provider; keep everything to a
-  single Docker Compose host.
+- **Hosting is a single Hetzner Cloud server** (owner, 2026-12-25; Arc has
+  run there since 2026-09). Keep everything to one Docker Compose host, and
+  keep provider-specific code out of the app: configuration by env only.
 
 ## Conventions
 
