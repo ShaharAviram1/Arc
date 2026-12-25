@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, column, false, func, true
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, column, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from arc.db import Base
 from arc.models._columns import TZDateTime, bigint_pk, created_at
-from arc.models.enums import ResetDelivery, UserRole, enum_column
+from arc.models.enums import ResetDelivery, SessionKind, UserRole, enum_column
 
 
 class User(Base):
@@ -115,14 +116,42 @@ class PasswordReset(Base):
     delivery: Mapped[ResetDelivery] = mapped_column(enum_column(ResetDelivery), nullable=False)
 
 
-class Session(Base):
-    """A logged-in browser session.
+#: Length of ``sessions.ref``: 16 random bytes as lowercase hex.
+SESSION_REF_LENGTH = 32
 
-    The primary key *is* the hash of the cookie value: the raw token is only
-    ever in the user's cookie, and a lookup hashes what arrives.
+#: Longest device label kept (``sessions.label``), e.g. "Shahar's iPad".
+SESSION_LABEL_LENGTH = 64
+
+
+def new_session_ref() -> str:
+    """A fresh public handle for a session: 128 random bits, lowercase hex."""
+    return secrets.token_hex(SESSION_REF_LENGTH // 2)
+
+
+class Session(Base):
+    """A signed-in session: a browser's cookie or, since M23, a device's token.
+
+    The primary key *is* the hash of the token: the raw token is only ever in
+    the user's cookie (browser) or the app's Keychain (device), and a lookup
+    hashes what arrives. Because the id is a credential's hash it is never
+    shown to anybody; ``ref`` is the public handle the "signed-in devices"
+    list and the revoke routes use instead.
     """
 
     __tablename__ = "sessions"
+    __table_args__ = (
+        # A device row always names its device and a browser row never does,
+        # so "the device session of (user, device)" is well defined.
+        CheckConstraint(
+            "(kind = 'device') = (device_id IS NOT NULL)",
+            name="device_id_iff_device",
+        ),
+        # One device session per (user, device): signing in again on the same
+        # device replaces the row (``create_device_session``), and this is the
+        # backstop. NULLs are distinct, so browser rows never collide. Also
+        # serves every "this user's sessions" lookup (list, password reset).
+        Index("uq_sessions_user_id_device_id", "user_id", "device_id", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -131,3 +160,22 @@ class Session(Base):
     #: rows is a sequential scan of every live session every hour.
     expires_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False, index=True)
     user_agent: Mapped[str | None] = mapped_column(String(512))
+    kind: Mapped[SessionKind] = mapped_column(
+        enum_column(SessionKind),
+        nullable=False,
+        default=SessionKind.BROWSER,
+        server_default=SessionKind.BROWSER.value,
+    )
+    #: The device's own version-4 UUID, canonical text; ``kind='device'`` only.
+    device_id: Mapped[str | None] = mapped_column(String(36))
+    #: What the device calls itself ("iPad"); shown in the sessions list.
+    label: Mapped[str | None] = mapped_column(String(SESSION_LABEL_LENGTH))
+    created_at: Mapped[datetime] = created_at()
+    #: Written when the session slides forward, so at most once a day.
+    last_seen_at: Mapped[datetime] = mapped_column(
+        TZDateTime, nullable=False, server_default=func.now()
+    )
+    #: Public random handle (never derived from the token).
+    ref: Mapped[str] = mapped_column(
+        String(SESSION_REF_LENGTH), nullable=False, unique=True, default=new_session_ref
+    )

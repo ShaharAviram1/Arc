@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     #: after the last extension pushes it out again, so the value is "days of
     #: inactivity before you are logged out", not "days before you are".
     session_ttl_days: int = Field(default=30, ge=1)
+    #: Lifetime of a device session (M23: the native app's sign-in, ``POST
+    #: /api/auth/token``). Slides exactly like a browser session; longer
+    #: because an app signed out after a month away is a worse failure than a
+    #: browser tab, and every device session can be revoked from the list.
+    device_session_ttl_days: int = Field(default=180, ge=1)
     #: Login attempts allowed per client IP inside the window below.
     login_rate_limit_per_ip: int = Field(default=10, ge=1)
     #: Login attempts allowed per email address. Tighter than the IP budget:
@@ -640,6 +645,11 @@ class Settings(BaseSettings):
     def session_ttl(self) -> timedelta:
         """``SESSION_TTL_DAYS`` as a ``timedelta``."""
         return timedelta(days=self.session_ttl_days)
+
+    @property
+    def device_session_ttl(self) -> timedelta:
+        """``DEVICE_SESSION_TTL_DAYS`` as a ``timedelta``."""
+        return timedelta(days=self.device_session_ttl_days)
 
     @property
     def downloads_dir(self) -> Path:

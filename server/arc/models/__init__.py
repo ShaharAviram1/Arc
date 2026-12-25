@@ -39,6 +39,7 @@ from arc.models.enums import (
     OfflineCopyState,
     ResetDelivery,
     ReviewState,
+    SessionKind,
     TorrentKind,
     TripEpisodeState,
     TripState,
@@ -83,7 +84,7 @@ from arc.models.tracking import (
     WatchProgress,
 )
 from arc.models.trips import ONE_ACTIVE_TRIP_INDEX, TRIP_EPISODE_INDEX, Trip, TripEpisode
-from arc.models.user import Invite, PasswordReset, Session, User
+from arc.models.user import SESSION_REF_LENGTH, Invite, PasswordReset, Session, User
 
 __all__ = [
     "DEFAULT_MAX_ATTEMPTS",
@@ -142,7 +143,9 @@ __all__ = [
     "ResetDelivery",
     "ReviewState",
     "Rewatch",
+    "SESSION_REF_LENGTH",
     "Session",
+    "SessionKind",
     "Setting",
     "ShowPin",
     "Torrent",
