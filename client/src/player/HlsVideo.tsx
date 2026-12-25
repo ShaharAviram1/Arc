@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type HlsJs from 'hls.js'
 import type { ErrorData } from 'hls.js'
 import { buttonClass } from '@/components/ui/styles'
-import { applyHlsSubtitles, showTextTracks } from '@/player/subtitles'
+import { IDENTITY_FIT, fitAbove, fitTransform } from '@/player/pictureFit'
+import { SubtitleOverlay } from '@/player/SubtitleOverlay'
+import { applyHlsSubtitles, showTextTracks, type CuePainter } from '@/player/subtitles'
+import { SUBTITLE_GAP_PX, useBarClearance } from '@/player/useBarClearance'
 
 /**
  * A `<video>` fed by HLS (spec §4.5 FR-S1, §5.4).
@@ -37,6 +40,15 @@ import { applyHlsSubtitles, showTextTracks } from '@/player/subtitles'
  *   `TextTrack`'s `mode` on the native one (see `player/subtitles.ts`). It is
  *   applied after `loadedmetadata`, whenever hls.js updates or switches its
  *   subtitle tracks, whenever Safari adds one, and whenever the prop changes.
+ *
+ * - **Where the subtitles are drawn** (M22 T3, FR-S11): a track that is on is
+ *   `hidden`, and `SubtitleOverlay` — mounted here, so inside the page's
+ *   fullscreen element — draws its cues above the control bar (`barRef`)
+ *   while the chrome shows (`chromeShown`). Only while the element is in
+ *   picture-in-picture or Safari's own fullscreen player, where nothing of
+ *   the page is drawn, is the track `showing` and painted by the browser
+ *   (`::cue`). A picture with burned-in subtitles (`burnedIn`) is instead
+ *   fitted above the bar itself (`player/pictureFit.ts`).
  *
  * And, for a stream still being cut from a download (`live`, M20 T7,
  * architecture §5.4a), **that the edge is never chased**: hls.js is told its
@@ -122,7 +134,43 @@ export interface HlsVideoProps {
    * becomes whole keeps its instance (and its URLs) with no reload.
    */
   live?: boolean
+  /**
+   * The page's control bar (FR-S11): the subtitles, or a burned-in picture,
+   * are kept above its top edge while `chromeShown`. Without one nothing is
+   * lifted.
+   */
+  barRef?: RefObject<HTMLElement | null>
+  /** Whether the page's controls are showing now. */
+  chromeShown?: boolean
+  /**
+   * The subtitles are in the picture (a device copy, or the burn-in
+   * transcode): the picture is fitted above the bar while the chrome shows.
+   */
+  burnedIn?: boolean
 }
+
+/** Picture-in-picture or Safari's native fullscreen player: only the browser draws there. */
+function browserPresents(video: HTMLVideoElement): boolean {
+  if (typeof document !== 'undefined' && document.pictureInPictureElement === video) return true
+  const webkit = video as HTMLVideoElement & {
+    webkitPresentationMode?: string
+    webkitDisplayingFullscreen?: boolean
+  }
+  return (
+    webkit.webkitPresentationMode === 'picture-in-picture' ||
+    webkit.webkitPresentationMode === 'fullscreen' ||
+    webkit.webkitDisplayingFullscreen === true
+  )
+}
+
+/** The element events after which `browserPresents` may answer differently. */
+const PRESENTATION_EVENTS = [
+  'enterpictureinpicture',
+  'leavepictureinpicture',
+  'webkitpresentationmodechanged',
+  'webkitbeginfullscreen',
+  'webkitendfullscreen',
+] as const
 
 export function HlsVideo({
   src,
@@ -143,6 +191,9 @@ export function HlsVideo({
   startPosition = 0,
   subtitles,
   live = false,
+  barRef,
+  chromeShown = true,
+  burnedIn = false,
 }: HlsVideoProps) {
   const [mode, setMode] = useState<Loading>('loading')
   const [fatal, setFatal] = useState<string | null>(null)
@@ -167,6 +218,13 @@ export function HlsVideo({
    * the viewer back to where they started.
    */
   const nativeStartedRef = useRef(false)
+  /** Who paints the cues of a track that is on (FR-S11): Arc, unless only the browser can. */
+  const [painter, setPainter] = useState<CuePainter>('arc')
+  const painterRef = useRef<CuePainter>('arc')
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const box = useBarClearance(rootRef, barRef)
+  /** The picture's shape, for fitting a burned-in picture above the bar. */
+  const [aspect, setAspect] = useState(Number.NaN)
 
   /**
    * The CC switch (FR-S10). hls.js owns the track's mode on its path, so it
@@ -177,10 +235,10 @@ export function HlsVideo({
     (on: boolean) => {
       const hls = hlsRef.current
       if (hls !== null) {
-        applyHlsSubtitles(hls, on)
+        applyHlsSubtitles(hls, on, painterRef.current)
         return
       }
-      showTextTracks(videoRef.current?.textTracks, on)
+      showTextTracks(videoRef.current?.textTracks, on, painterRef.current)
     },
     [videoRef],
   )
@@ -194,6 +252,43 @@ export function HlsVideo({
   useEffect(() => {
     if (subtitles !== undefined) setSubtitles(subtitles)
   }, [subtitles, setSubtitles])
+
+  // Picture-in-picture and the native fullscreen player draw nothing of the
+  // page, so the browser paints the cues there (`::cue`), and Arc again once
+  // the element is back (FR-S11).
+  useEffect(() => {
+    const video = videoRef.current
+    if (video === null) return
+    const update = () => {
+      const next: CuePainter = browserPresents(video) ? 'browser' : 'arc'
+      if (next === painterRef.current) return
+      painterRef.current = next
+      setPainter(next)
+      applySubtitles()
+    }
+    for (const name of PRESENTATION_EVENTS) video.addEventListener(name, update)
+    return () => {
+      for (const name of PRESENTATION_EVENTS) video.removeEventListener(name, update)
+    }
+  }, [videoRef, applySubtitles])
+
+  // The picture's shape, for a burned-in fit: known at the metadata, and it
+  // may change mid-stream (`resize`).
+  useEffect(() => {
+    const video = videoRef.current
+    if (video === null || !burnedIn) return
+    const read = () => {
+      const { videoWidth, videoHeight } = video
+      setAspect(videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : Number.NaN)
+    }
+    read()
+    video.addEventListener('loadedmetadata', read)
+    video.addEventListener('resize', read)
+    return () => {
+      video.removeEventListener('loadedmetadata', read)
+      video.removeEventListener('resize', read)
+    }
+  }, [videoRef, burnedIn, src])
 
   useEffect(() => {
     const video = videoRef.current
@@ -229,9 +324,18 @@ export function HlsVideo({
         tracks !== undefined &&
         typeof tracks.addEventListener === 'function' &&
         typeof tracks.removeEventListener === 'function'
-      if (listens) tracks.addEventListener?.('addtrack', applySubtitles)
+      // Safari may also switch a DEFAULT=YES track to `showing` by itself;
+      // the choice (and who paints it) is put back. A change this makes is
+      // the last one: the modes then already match.
+      if (listens) {
+        tracks.addEventListener?.('addtrack', applySubtitles)
+        tracks.addEventListener?.('change', applySubtitles)
+      }
       return () => {
-        if (listens) tracks.removeEventListener?.('addtrack', applySubtitles)
+        if (listens) {
+          tracks.removeEventListener?.('addtrack', applySubtitles)
+          tracks.removeEventListener?.('change', applySubtitles)
+        }
         video.removeAttribute('src')
       }
     }
@@ -264,14 +368,16 @@ export function HlsVideo({
                 maxLiveSyncPlaybackRate: 1,
               }
             : {}),
-          // The remux's WebVTT track, drawn by the browser as a TextTrack so
-          // `::cue` styles it (FR-S10).
+          // The remux's WebVTT track as a native TextTrack: Arc reads its cues
+          // from it (FR-S11), and the browser paints it (`::cue`) only where
+          // Arc cannot.
           renderTextTracksNatively: true,
         })
-        // On by default. hls.js 1.7 has no `subtitleDisplay` config option —
-        // it is a property of the instance (true by default) — so it is set
-        // here, explicitly, rather than left to the library's default.
-        hls.subtitleDisplay = true
+        // hls.js 1.7 has no `subtitleDisplay` config option — it is a
+        // property of the instance (true by default, i.e. `showing`). Arc
+        // draws the cues, so the selected track is `hidden`: still loaded,
+        // still firing `cuechange`, not painted.
+        hls.subtitleDisplay = painterRef.current === 'browser'
         hlsRef.current = hls
         // hls.js picks the playlist's DEFAULT track itself; a viewer who
         // switched subtitles off has that undone as soon as it happens.
@@ -311,11 +417,27 @@ export function HlsVideo({
     [positionOf],
   )
 
+  /** What the lowest subtitle line, or a burned-in picture, clears (FR-S11). */
+  const reservedBottom =
+    chromeShown && barRef !== undefined && box.clearance > 0 ? box.clearance + SUBTITLE_GAP_PX : 0
+  /**
+   * A burned-in picture fitted above the bar while the chrome shows, and back
+   * to full size (a transition, not a jump) when it hides. No transform at all
+   * for a stream whose subtitles Arc draws.
+   */
+  const pictureStyle: CSSProperties | undefined = burnedIn
+    ? {
+        transform: fitTransform(
+          reservedBottom > 0 ? fitAbove(box, aspect, reservedBottom) : IDENTITY_FIT,
+        ),
+      }
+    : undefined
+
   return (
     // Fills the positioned parent the page gives it, rather than taking a
     // height from the element: the video *is* the page (M15), and a `<video>`
     // left to itself is 300×150.
-    <div className={`absolute inset-0 bg-black ${className}`}>
+    <div ref={rootRef} className={`absolute inset-0 bg-black ${className}`}>
       {/*
         No `controls`: the page draws its own (M15). The element keeps every
         media event it ever emitted, so the reporter and the shortcuts are
@@ -325,7 +447,10 @@ export function HlsVideo({
         ref={videoRef}
         playsInline
         aria-label={label}
-        className="h-full w-full bg-black object-contain"
+        className={`h-full w-full bg-black object-contain${
+          burnedIn ? ' transition-transform duration-200 ease-out' : ''
+        }`}
+        style={pictureStyle}
         onClick={onVideoClick}
         onError={() => {
           if (kind === 'file') onSourceError?.()
@@ -355,6 +480,12 @@ export function HlsVideo({
         onRateChange={() => {
           onRateChange?.(videoRef.current?.playbackRate ?? 1)
         }}
+      />
+
+      <SubtitleOverlay
+        videoRef={videoRef}
+        enabled={kind === 'hls' && subtitles === true && painter === 'arc'}
+        reservedBottom={reservedBottom}
       />
 
       {mode === 'unsupported' ? (

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
-import { createRef } from 'react'
+import { createRef, useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { HlsVideo, LIVE_SYNC_DURATION_S } from '@/player/HlsVideo'
 import { Events, instances, resetHls } from '@/test/hlsMock'
@@ -75,8 +75,9 @@ describe('HlsVideo — hls.js configuration (M20 T3)', () => {
     const hls = await hlsInstance()
     expect(hls.config.startPosition).toBe(754)
     expect(hls.config.renderTextTracksNatively).toBe(true)
-    // Not a config option in hls.js 1.7: a property of the instance, set on.
-    expect(hls.subtitleDisplay).toBe(true)
+    // Not a config option in hls.js 1.7: a property of the instance. False
+    // since M22 (FR-S11): the selected track is `hidden` and Arc draws it.
+    expect(hls.subtitleDisplay).toBe(false)
     // The credentials hook is kept.
     const xhr = { withCredentials: false } as XMLHttpRequest
     hls.config.xhrSetup?.(xhr, SRC)
@@ -102,7 +103,8 @@ describe('HlsVideo — the subtitle switch on hls.js (FR-S10)', () => {
     })
 
     expect(hls.subtitleTrack).toBe(0)
-    expect(hls.subtitleDisplay).toBe(true)
+    // Selected (loading, firing cuechange) but hidden: Arc paints it (FR-S11).
+    expect(hls.subtitleDisplay).toBe(false)
   })
 
   it('disables the track hls.js selects when the viewer turned subtitles off', async () => {
@@ -134,7 +136,7 @@ describe('HlsVideo — the subtitle switch on hls.js (FR-S10)', () => {
 
     rerenderWith({ subtitles: true, startPosition: 99 })
     expect(hls.subtitleTrack).toBe(1)
-    expect(hls.subtitleDisplay).toBe(true)
+    expect(hls.subtitleDisplay).toBe(false)
     expect(instances).toHaveLength(1)
   })
 })
@@ -152,7 +154,8 @@ describe('HlsVideo — the subtitle switch on native HLS (FR-S10)', () => {
     equipTextTracks(video, [subs, chapters])
     fireEvent.loadedMetadata(video)
 
-    expect(subs.mode).toBe('showing')
+    // On is `hidden` since M22: Arc draws the cues (FR-S11).
+    expect(subs.mode).toBe('hidden')
     expect(chapters.mode).toBe('disabled')
     expect(instances).toHaveLength(0)
   })
@@ -178,13 +181,13 @@ describe('HlsVideo — the subtitle switch on native HLS (FR-S10)', () => {
     const subs = fakeTrack('subtitles')
     equipTextTracks(video, [subs])
     fireEvent.loadedMetadata(video)
-    expect(subs.mode).toBe('showing')
+    expect(subs.mode).toBe('hidden')
 
     rerenderWith({ subtitles: false })
     expect(subs.mode).toBe('disabled')
 
     rerenderWith({ subtitles: true })
-    expect(subs.mode).toBe('showing')
+    expect(subs.mode).toBe('hidden')
   })
 
   it('applies the choice to a track Safari adds after the metadata', () => {
@@ -324,5 +327,241 @@ describe('HlsVideo — a live stream (M20 T7)', () => {
     fireEvent.loadedMetadata(video)
 
     expect(video.currentTime).toBe(299)
+  })
+})
+
+/**
+ * Subtitles above the control bar (M22 T3, FR-S11): the overlay mounted in
+ * the player draws the hidden track's cues, lifted over the measured bar while
+ * the chrome shows; the browser paints them only in picture-in-picture; a
+ * burned-in picture is fitted above the bar instead.
+ */
+describe('HlsVideo — subtitles above the bar (FR-S11)', () => {
+  /** A `TextTrack` that is an event target, as the browser's is. */
+  class EventTrack extends EventTarget {
+    activeCues: TextTrackCueList | null = null
+    readonly kind: TextTrackKind
+    mode: TextTrackMode
+    constructor(kind: TextTrackKind, mode: TextTrackMode) {
+      super()
+      this.kind = kind
+      this.mode = mode
+    }
+  }
+
+  /**
+   * The list on the prototype, so it is there before the element mounts (a
+   * real element always has one; jsdom has none).
+   */
+  function withTrackList(tracks: EventTrack[], run: (list: EventTarget) => void): void {
+    const list = Object.assign(new EventTarget(), {
+      get length() {
+        return tracks.length
+      },
+      [Symbol.iterator]: () => tracks[Symbol.iterator](),
+    })
+    const descriptor = Object.getOwnPropertyDescriptor(
+      window.HTMLMediaElement.prototype,
+      'textTracks',
+    )
+    Object.defineProperty(window.HTMLMediaElement.prototype, 'textTracks', {
+      configurable: true,
+      get: () => list,
+    })
+    try {
+      run(list)
+    } finally {
+      if (descriptor === undefined) {
+        Reflect.deleteProperty(window.HTMLMediaElement.prototype, 'textTracks')
+      } else {
+        Object.defineProperty(window.HTMLMediaElement.prototype, 'textTracks', descriptor)
+      }
+    }
+  }
+
+  interface FramedProps {
+    subtitles?: boolean
+    chromeShown?: boolean
+    burnedIn?: boolean
+    kind?: 'hls' | 'file'
+  }
+
+  /** The player as the page lays it out: the video, and a bar beside it. */
+  function Framed({ subtitles, chromeShown = true, burnedIn = false, kind = 'hls' }: FramedProps) {
+    const videoRef = useRef<HTMLVideoElement | null>(null)
+    const barRef = useRef<HTMLDivElement | null>(null)
+    return (
+      <div>
+        <HlsVideo
+          src={SRC}
+          kind={kind}
+          videoRef={videoRef}
+          label="Episode 1"
+          subtitles={subtitles}
+          barRef={barRef}
+          chromeShown={chromeShown}
+          burnedIn={burnedIn}
+        />
+        <div ref={barRef} data-testid="bar" />
+      </div>
+    )
+  }
+
+  /**
+   * Lays the player out by hand (jsdom has no layout): a `width`×`height`
+   * player whose bar's top edge is `clearance` px above its bottom edge.
+   */
+  function layOut(container: HTMLElement, width: number, height: number, clearance: number) {
+    const root = container.querySelector('video')?.parentElement
+    const bar = container.querySelector('[data-testid="bar"]')
+    if (!(root instanceof HTMLElement) || !(bar instanceof HTMLElement))
+      throw new Error('no layout')
+    const fixed = (element: HTMLElement, values: Record<string, number>) => {
+      for (const [name, value] of Object.entries(values)) {
+        Object.defineProperty(element, name, { configurable: true, get: () => value })
+      }
+    }
+    fixed(root, { clientWidth: width, clientHeight: height, offsetHeight: height, offsetTop: 0 })
+    fixed(bar, { offsetTop: height - clearance })
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+  }
+
+  function bottomStack(container: HTMLElement): HTMLElement {
+    const stack = container.querySelector('[data-testid="subtitles-bottom"]')
+    if (!(stack instanceof HTMLElement)) throw new Error('no subtitle overlay')
+    return stack
+  }
+
+  it('draws the native track’s cues itself, above the bar while the chrome shows', () => {
+    stubNativeHls()
+    const subs = new EventTrack('subtitles', 'disabled')
+    withTrackList([subs], (list) => {
+      const { container, rerender } = render(<Framed subtitles />)
+      const video = container.querySelector('video')
+      if (video === null) throw new Error('no video')
+      fireEvent.loadedMetadata(video)
+      expect(subs.mode).toBe('hidden')
+      act(() => {
+        list.dispatchEvent(new Event('change'))
+        subs.activeCues = [{ text: 'Hello there' }] as unknown as TextTrackCueList
+        subs.dispatchEvent(new Event('cuechange'))
+      })
+      layOut(container, 1440, 900, 84)
+
+      const stack = bottomStack(container)
+      expect(stack).toHaveTextContent('Hello there')
+      // The bar's 84 px plus the 12 px gap.
+      expect(stack.style.transform).toBe('translateY(-96px)')
+
+      rerender(<Framed subtitles chromeShown={false} />)
+      expect(bottomStack(container).style.transform).toBe('translateY(0px)')
+
+      rerender(<Framed subtitles={false} chromeShown={false} />)
+      expect(subs.mode).toBe('disabled')
+      expect(container.querySelector('[data-testid="subtitle-overlay"]')).toBeNull()
+    })
+  })
+
+  it('hands the cues to the browser in picture-in-picture, and takes them back', () => {
+    stubNativeHls()
+    const subs = new EventTrack('subtitles', 'disabled')
+    withTrackList([subs], () => {
+      const { container } = render(<Framed subtitles />)
+      const video = container.querySelector('video')
+      if (video === null) throw new Error('no video')
+      fireEvent.loadedMetadata(video)
+      expect(subs.mode).toBe('hidden')
+
+      Object.defineProperty(document, 'pictureInPictureElement', {
+        configurable: true,
+        get: () => video,
+      })
+      try {
+        act(() => {
+          video.dispatchEvent(new Event('enterpictureinpicture'))
+        })
+        expect(subs.mode).toBe('showing')
+        expect(container.querySelector('[data-testid="subtitle-overlay"]')).toBeNull()
+      } finally {
+        Reflect.deleteProperty(document, 'pictureInPictureElement')
+      }
+
+      act(() => {
+        video.dispatchEvent(new Event('leavepictureinpicture'))
+      })
+      expect(subs.mode).toBe('hidden')
+      expect(container.querySelector('[data-testid="subtitle-overlay"]')).not.toBeNull()
+    })
+  })
+
+  it('lets hls.js display the track only while Safari’s own fullscreen player shows', async () => {
+    const { container } = render(<Framed subtitles />)
+    const hls = await hlsInstance()
+    hls.subtitleTracks = [{ default: true }]
+    act(() => {
+      hls.emit(Events.SUBTITLE_TRACKS_UPDATED, {})
+    })
+    expect(hls.subtitleDisplay).toBe(false)
+
+    const video = container.querySelector('video')
+    if (video === null) throw new Error('no video')
+    let presentation = 'fullscreen'
+    Object.defineProperty(video, 'webkitPresentationMode', {
+      configurable: true,
+      get: () => presentation,
+    })
+    act(() => {
+      video.dispatchEvent(new Event('webkitpresentationmodechanged'))
+    })
+    expect(hls.subtitleDisplay).toBe(true)
+    expect(hls.subtitleTrack).toBe(0)
+
+    presentation = 'inline'
+    act(() => {
+      video.dispatchEvent(new Event('webkitpresentationmodechanged'))
+    })
+    expect(hls.subtitleDisplay).toBe(false)
+  })
+
+  it('fits a burned-in picture above the bar while the chrome shows', () => {
+    const { container, rerender } = render(<Framed kind="file" burnedIn />)
+    const video = container.querySelector('video')
+    if (video === null) throw new Error('no video')
+    Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => 1920 })
+    Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => 1080 })
+    fireEvent.loadedMetadata(video)
+    // An iPhone held sideways: 844×390, the bar 68 px tall with its inset.
+    layOut(container, 844, 390, 68)
+
+    // 80 px reserved: the picture scales to the 310 px above it, top at 0.
+    const scale = 310 / 390
+    const translate = 310 - 195 - (scale * 390) / 2
+    expect(video.style.transform).toBe(`translateY(${String(translate)}px) scale(${String(scale)})`)
+    // Burned-in: there is nothing for Arc to draw.
+    expect(container.querySelector('[data-testid="subtitle-overlay"]')).toBeNull()
+
+    rerender(<Framed kind="file" burnedIn chromeShown={false} />)
+    expect(video.style.transform).toBe('translateY(0px) scale(1)')
+  })
+
+  it('leaves a picture alone when its letterbox already clears the bar', () => {
+    const { container } = render(<Framed kind="file" burnedIn />)
+    const video = container.querySelector('video')
+    if (video === null) throw new Error('no video')
+    Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => 1920 })
+    Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => 1080 })
+    fireEvent.loadedMetadata(video)
+    // A 4:3 iPad: a 96 px band under a 16:9 picture; the bar needs 84 + 12.
+    layOut(container, 1024, 768, 84)
+
+    expect(video.style.transform).toBe('translateY(0px) scale(1)')
+  })
+
+  it('puts no transform on a stream whose subtitles Arc draws', () => {
+    const { container } = render(<Framed subtitles />)
+    layOut(container, 1440, 900, 84)
+    expect(container.querySelector('video')?.style.transform).toBe('')
   })
 })
