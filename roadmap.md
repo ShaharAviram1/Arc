@@ -2524,7 +2524,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       clause (e) and the K sentence. DoD: every decision traces to a spec
       line; `grep -n "Watch Now" spec.md` only in history; no FR id collides.
 - [x] **T1a — Tokens, fonts, motion layer** (M, Validator). Verified by the orchestrator 2026-12-25: Validator failed round 1 on the test harness (a synchronous frame shim stranded Motion's jobs), fixed with an awaited `flushMotion()` contract; fonts self-hosted (two Latin woff2, no third-party request, seen in a browser); contrast table all above 4.5:1; my own run: client 1547 passed in 72 files, `make lint` clean; Motion costs +32 KB gzip, loaded up front (orchestrator's call).
-- [ ] **T1b — Primitives in the new look** (M–L, Validator).
+- [x] **T1b — Primitives in the new look** (M–L, Validator). Verified by the orchestrator 2026-12-25: Validator failed round 1 (a shared hover class forced `position: relative`, so the rail arrows left their edges), fixed at the root (no class builder sets position) with the pill reworked to slide on `x` only in 240 ms; my own run: client 1618 passed in 73 files twice, `make lint` clean; seen in Chrome on a throwaway page (arrows absolute at the rail edge, pill slides, card lift, chip tones).
 - [ ] **T2 — Shell and navigation** (M, Validator).
 - [ ] **T3 — Subtitles above the controls** (M, Validator; the owner's iPad
       check) (FR-S11).
