@@ -3,8 +3,10 @@ import { Layout } from '@/components/Layout'
 import { RequireAdmin } from '@/components/RequireAdmin'
 import { RequireAuth } from '@/components/RequireAuth'
 import { RouteError } from '@/components/RouteError'
+import { Account } from '@/pages/Account'
 import { Admin } from '@/pages/Admin'
 import { Downloads } from '@/pages/Downloads'
+import { ForgotPassword } from '@/pages/ForgotPassword'
 import { Home } from '@/pages/Home'
 import { Invite } from '@/pages/Invite'
 import { List } from '@/pages/List'
@@ -13,6 +15,7 @@ import { Mal } from '@/pages/Mal'
 import { NotFound } from '@/pages/NotFound'
 import { Player } from '@/pages/Player'
 import { Recs } from '@/pages/Recs'
+import { ResetPassword } from '@/pages/ResetPassword'
 import { Review } from '@/pages/Review'
 import { Schedule } from '@/pages/Schedule'
 import { Search } from '@/pages/Search'
@@ -25,6 +28,12 @@ export const routes = [
   // a throw here escapes to the router's blank default page.
   { path: '/login', element: <Login />, errorElement: <RouteError /> },
   { path: '/invite/:token', element: <Invite />, errorElement: <RouteError /> },
+  // Password reset (M22, spec FR-E2). The bare `/reset-password` is where the
+  // page leaves the address bar once it has read the token, so a reload lands
+  // on a page that says to open the link again rather than on a 404.
+  { path: '/forgot-password', element: <ForgotPassword />, errorElement: <RouteError /> },
+  { path: '/reset-password/:token', element: <ResetPassword />, errorElement: <RouteError /> },
+  { path: '/reset-password', element: <ResetPassword />, errorElement: <RouteError /> },
   {
     // Everything below needs a session (spec §7: all API routes are behind
     // auth, so an unauthenticated app shell would only render errors).
@@ -52,6 +61,8 @@ export const routes = [
           // Review is per-user in phase 1 (spec §2: users resolve review items
           // for their own shows); only /admin is role-gated.
           { path: '/review', element: <Review /> },
+          // Change password (M22, FR-E4), from the account sheet.
+          { path: '/account', element: <Account /> },
           {
             element: <RequireAdmin />,
             children: [{ path: '/admin', element: <Admin /> }],
