@@ -2274,8 +2274,12 @@ is its only user, and uses it daily.
   the work and the timing are the same either way, so the page reveals
   nothing. It is rate-limited per address and per network address. For an
   active account an email carries a link to `/reset-password/<token>`,
-  valid for **60 minutes** (`PASSWORD_RESET_TTL_MINUTES`); asking again makes
-  every earlier unused link dead. The page shows the account's address and
+  valid for **60 minutes** (`PASSWORD_RESET_TTL_MINUTES`, counted from
+  when the email is sent); asking again makes every earlier unused
+  **self-service** link dead — never a link an admin made (FR-E3) — and
+  asking again within 10 minutes of a link being emailed sends nothing and
+  leaves that link alone. While email is not configured nothing is queued
+  (the answer is still the same). The page shows the account's address and
   asks for a new password under the invite's password rule. On success the
   link is used up (single use, even under two presses at once), **every
   session of that user ends** (every device is signed out), this device is
@@ -3942,3 +3946,13 @@ through the same edge, without the grace period.
   pause warnings for `poll_qbit` and `compute_wants` (both stay pausable).
   Item 7: the log tail is kept only for a run that did not end `done` or
   that warned, and is in the job detail only.
+- 2026-12-25 (orchestrator, on the T5 Reviewer's findings) — FR-E2 amended:
+  "Forgot password?" must not be a weapon against the account it names. A
+  self-service request kills only earlier self-service links, never one an
+  admin made; a request within 10 minutes of a link being emailed to that
+  account sends nothing and kills nothing; nothing is queued while email is
+  not configured; a link's lifetime counts from when its email is sent (a
+  retried send gets the full lifetime). The answer stays the same for every
+  address, and the 5-per-network / 3-per-address hourly limits stand. An
+  admin making a link, a reset and a password change still kill every
+  earlier link, and so does deactivating the account.
