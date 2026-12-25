@@ -12,6 +12,7 @@ import { Row } from '@/components/ui/Row'
 import { Segmented } from '@/components/ui/Segmented'
 import { Shelf } from '@/components/ui/Shelf'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { setReducedMotion } from '@/test/matchMedia'
 
 /** The progress strip, found by the element that actually draws the fill. */
 function progressWidth(container: HTMLElement): string | undefined {
@@ -232,7 +233,7 @@ describe('HeroFrame', () => {
 
   /*
    * The wash is the last resort, not the first frame (owner, 2026-09-13, in
-   * Safari on production): every slide of Watch Now's carousel started as the
+   * Safari on production): every slide of Home's carousel started as the
    * blurred poster and swapped to the backdrop a moment later, on a season
    * where every show has one.
    */
@@ -284,7 +285,7 @@ describe('HeroFrame', () => {
     first.unmount()
 
     // A second mount of the same art — the carousel coming round again, or a
-    // show page opening on what Watch Now already measured.
+    // show page opening on what Home already measured.
     const { container } = render(<HeroFrame banner={BANNER} poster={POSTER} />)
 
     expect(container.querySelector('[data-aspect-probe]')).toBeNull()
@@ -447,6 +448,18 @@ describe('Skeleton', () => {
     expect(container.querySelectorAll('[data-skeleton-block]')).toHaveLength(1)
   })
 
+  it('draws a grid in the poster grid’s own columns, not a rail', () => {
+    const { container } = render(<Skeleton shape="grid" count={6} />)
+
+    const grid = container.querySelector('[data-skeleton-grid]')
+    expect(grid).not.toBeNull()
+    expect(grid?.className).toContain('grid')
+    expect(grid?.className).not.toContain('overflow-hidden')
+    // Each card: the poster, the title line, the status pill.
+    expect(grid?.children).toHaveLength(6)
+    expect(container.querySelectorAll('[data-skeleton-block]')).toHaveLength(18)
+  })
+
   it('says nothing when the page already has a live region', () => {
     render(<Skeleton shape="row" count={2} label={null} />)
 
@@ -588,6 +601,22 @@ describe('Shelf', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Scroll left' }))
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -540, behavior: 'smooth' })
+  })
+
+  it('jumps instead of gliding under reduced motion', async () => {
+    setReducedMotion(true)
+    try {
+      plantGeometry({ scrollWidth: 2000, clientWidth: 600, scrollLeft: 700 })
+      const container = renderShelf()
+      const scroller = scrollerIn(container)
+      const scrollBy = vi.fn()
+      scroller.scrollBy = scrollBy
+
+      await userEvent.click(screen.getByRole('button', { name: 'Scroll right' }))
+      expect(scrollBy).toHaveBeenLastCalledWith({ left: 540, behavior: 'auto' })
+    } finally {
+      setReducedMotion(false)
+    }
   })
 
   it('drags the strip with a mouse and swallows the click that ends the drag', () => {

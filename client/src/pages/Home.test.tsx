@@ -431,7 +431,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Watch Now hero', () => {
+describe('Home hero', () => {
   it('leads with the run’s in-season picks, then ranks the season by genre overlap', async () => {
     renderHome({
       'GET /api/home': { body: EMPTY_HOME },
@@ -802,7 +802,7 @@ describe('Watch Now hero', () => {
     expect(hero().querySelector('img')).toHaveAttribute('src', bannerOf(slide(1)))
   })
 
-  it('warms the next slide’s pixels an interval ahead, and only the next', async () => {
+  it('warms the next slide’s pixels one step ahead, and only the next', async () => {
     const warmed: string[] = []
     class CountedImage {
       set src(url: string) {
@@ -834,25 +834,40 @@ describe('Watch Now hero', () => {
     // One slide ahead, not the whole season.
     expect(warmed).toEqual([paints[slide(1)]])
 
+    // M22 T15: the season hero no longer advances itself, so the step is a
+    // press of ›, not the eight seconds it used to wait.
+    fireEvent.click(screen.getByRole('button', { name: 'Next recommendation' }))
+    expect(heroTitle()).toBe(slide(1))
+    // The slide that just arrived was already fetched; the one after it is
+    // what is being fetched now.
+    expect(warmed).toEqual([paints[slide(1)], paints[slide(2)]])
+  })
+
+  it('never moves by itself: only ‹ › and the dots change the slide', async () => {
+    renderHome({
+      'GET /api/home': { body: EMPTY_HOME },
+      'GET /api/schedule': { body: seasonSchedule(BOTH_KINDS_OF_ART, KAIJU, POSTER_ONLY) },
+      'GET /api/list': { body: [] },
+    })
+
+    await screen.findByText('Recommended this season')
+    const order = heroSlides()
+    expect(heroTitle()).toBe(order[0])
+
     vi.useFakeTimers()
     try {
-      // Re-arm the rotation under the fake clock: the interval the hero is
-      // already waiting on was scheduled before the clock was swapped, and
-      // the carousel restarts it whenever a pointer leaves the card.
-      fireEvent.mouseEnter(hero())
-      fireEvent.mouseLeave(hero())
-
-      // The hero's own eight seconds (HERO_INTERVAL_MS).
+      // The new hero never rotates by itself, and the fallback now matches it
+      // (M22 T15): what used to be several eight-second turns changes nothing.
       act(() => {
-        vi.advanceTimersByTime(8000)
+        vi.advanceTimersByTime(60_000)
       })
-      expect(heroTitle()).toBe(slide(1))
-      // The slide that just arrived was already fetched; the one after it is
-      // what is being fetched now.
-      expect(warmed).toEqual([paints[slide(1)], paints[slide(2)]])
+      expect(heroTitle()).toBe(order[0])
     } finally {
       vi.useRealTimers()
     }
+
+    fireEvent.click(screen.getByRole('button', { name: order[2] as string }))
+    expect(heroTitle()).toBe(order[2])
   })
 
   it('never stretches a poster across the frame when a show has no banner', async () => {
@@ -895,7 +910,7 @@ describe('Watch Now hero', () => {
   it('heads the page instead of framing nothing when the season offers none', async () => {
     renderHome({ 'GET /api/home': { body: HOME_PAGE } })
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Watch Now' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(screen.queryByText('Recommended this season')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('region', { name: 'Recommended this season' }),
@@ -1004,7 +1019,7 @@ describe('the episode card’s art (owner, 2026-09-12)', () => {
   })
 })
 
-describe('Watch Now shelves', () => {
+describe('Home shelves', () => {
   it('opens with what the viewer stopped in the middle of (FR-W1)', async () => {
     renderHome({ 'GET /api/home': { body: HOME_PAGE_CONTINUE } })
 
@@ -1152,7 +1167,7 @@ describe('Watch Now shelves', () => {
 
   it('offers a ready episode of a show that stopped airing weeks ago', async () => {
     // The owner's case: One-Room TA aired 2026-08-27, two episodes ready, and
-    // nothing on Watch Now mentioned either of them.
+    // nothing on Home mentioned either of them.
     renderHome({ 'GET /api/home': { body: READY_ONLY } })
 
     await screen.findByRole('heading', { level: 2, name: 'Ready to watch' })
@@ -1200,7 +1215,7 @@ describe('Watch Now shelves', () => {
       'href',
       '/search',
     )
-    expect(screen.getByRole('heading', { level: 1, name: 'Watch Now' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
   })
 
@@ -1416,7 +1431,7 @@ describe('Watch Now shelves', () => {
   })
 })
 
-describe('Watch Now failures', () => {
+describe('Home failures', () => {
   it('reports a failure to build the page', async () => {
     renderHome({ 'GET /api/home': { status: 500, body: { detail: 'boom' } } })
 
@@ -1476,7 +1491,7 @@ describe('Watch Now failures', () => {
 })
 
 /** The demo account's first-visit strip went with the demo (M21). */
-describe('Watch Now — no first-visit strip', () => {
+describe('Home — no first-visit strip', () => {
   it('says nothing about a tour to any account', async () => {
     renderHome({ 'GET /api/home': { body: EMPTY_HOME } })
 
@@ -1493,7 +1508,7 @@ describe('Watch Now — no first-visit strip', () => {
  * *new* failure on the same episode comes back — which is the one property the
  * whole `key` scheme exists for, since FR-A6 retries daily.
  */
-describe('Watch Now — my own failures', () => {
+describe('Home — my own failures', () => {
   const KEY_PREFIX = `arc:failure-dismissed:${String(TEST_USER.id)}:`
 
   afterEach(() => {

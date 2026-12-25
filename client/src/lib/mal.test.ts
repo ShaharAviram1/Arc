@@ -6,7 +6,6 @@ import { animeQueryKey } from '@/lib/anime'
 import {
   formatMalDate,
   formatMalValue,
-  MAL_WRITE_STATUS_CLASSES,
   MAL_WRITE_STATUS_LABELS,
   malErrorMessage,
   malLinkErrorMessage,
@@ -65,9 +64,6 @@ describe('MAL_WRITE_STATUS_LABELS', () => {
       'skipped',
     ])
     expect(MAL_WRITE_STATUS_LABELS.ok).toBe('Synced')
-    expect(Object.keys(MAL_WRITE_STATUS_CLASSES).sort()).toEqual(
-      Object.keys(MAL_WRITE_STATUS_LABELS).sort(),
-    )
   })
 })
 

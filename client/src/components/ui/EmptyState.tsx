@@ -22,16 +22,14 @@ export function EmptyState({ message, title, action, className }: EmptyStateProp
   return (
     <div
       className={cx(
-        'rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-7 py-10 text-center',
+        'rounded-card border-[0.5px] border-hairline-strong bg-surface px-7 py-10 text-center',
         className,
       )}
     >
-      {title === undefined ? null : (
-        <p className="text-[16px] font-medium text-[var(--arc-text)]">{title}</p>
-      )}
+      {title === undefined ? null : <p className="text-[16px] font-medium text-text">{title}</p>}
       <p
         className={cx(
-          'mx-auto max-w-[46ch] text-[14px] leading-relaxed text-[var(--arc-text-muted)]',
+          'mx-auto max-w-[46ch] text-[14px] leading-relaxed text-soft',
           title === undefined ? '' : 'mt-2',
         )}
       >

@@ -51,20 +51,19 @@ function TypeRow({ info }: { info: JobTypeInfo }) {
   const keepRef = useRef<HTMLButtonElement>(null)
 
   return (
-    <li className="flex flex-col gap-2 border-t-[0.5px] border-[var(--arc-border)] py-3 first:border-t-0 sm:flex-row sm:items-start sm:justify-between">
+    <li className="flex flex-col gap-2 border-t-[0.5px] border-hairline-strong py-3 first:border-t-0 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <p className="text-[14px] text-[var(--arc-text)]">
-          {info.label}{' '}
-          <span className="font-mono text-[12px] text-[var(--arc-text-muted)]">{info.type}</span>
+        <p className="text-[14px] text-text">
+          {info.label} <span className="font-mono text-[12px] text-soft">{info.type}</span>
         </p>
-        <p className="mt-0.5 text-[12px] text-[var(--arc-text-muted)] tabular-nums">
+        <p className="mt-0.5 text-[12px] text-soft tabular-nums">
           {String(info.pending)} waiting · {String(info.running)} running
           {info.paused && info.paused_at !== null
             ? ` · paused ${formatRelativeTime(info.paused_at)}`
             : ''}
         </p>
         {info.pausable ? null : (
-          <p className="mt-1 max-w-[60ch] text-[12px] leading-[1.45] text-[var(--arc-text-muted)]">
+          <p className="mt-1 max-w-[60ch] text-[12px] leading-[1.45] text-soft">
             {info.pause_refusal}
           </p>
         )}
@@ -111,14 +110,14 @@ function TypeRow({ info }: { info: JobTypeInfo }) {
         }}
         title={`Pause ${info.label}?`}
       >
-        <div className="flex flex-col gap-3 text-[14px] leading-[1.55] text-[var(--arc-text)]">
+        <div className="flex flex-col gap-3 text-[14px] leading-[1.55] text-text">
           {info.pause_warning === null ? null : (
             <p>
-              <span className="text-[var(--arc-text-muted)]">While it is paused: </span>
+              <span className="text-soft">While it is paused: </span>
               {info.pause_warning}.
             </p>
           )}
-          <p className="text-[var(--arc-text-muted)]">
+          <p className="text-soft">
             No new {info.type} job starts until you resume it; one already running finishes. The
             pause survives a restart.
           </p>
@@ -162,7 +161,7 @@ export function TypesPanel({ types }: { types: readonly JobTypeInfo[] }) {
     <div className="mt-4 flex flex-col gap-4">
       {groupJobTypes(types).map(([group, members]) => (
         <section key={group} className={panelClass} aria-label={group}>
-          <h4 className="text-[12px] font-semibold tracking-[0.08em] text-[var(--arc-text-muted)] uppercase">
+          <h4 className="text-[12px] font-semibold tracking-[0.08em] text-soft uppercase">
             {group}
           </h4>
           <ul className="mt-1">

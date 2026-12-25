@@ -19,7 +19,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { dangerButtonClass, subtleButtonClass } from '@/components/admin/styles'
-import { CARD_CLASS, chipToneClass, cx, type ChipTone } from '@/components/ui'
+import { CARD_CLASS, Chip, cx, type ChipTone, SECTION_TITLE } from '@/components/ui'
 
 /** `CARD_CLASS` (the surface, a hairline, 20px corners) with the panel's padding. */
 export const panelClass = 'rounded-[20px] border-[0.5px] border-hairline bg-surface p-[18px] sm:p-5'
@@ -32,11 +32,7 @@ export const tdClass = 'px-3.5 py-3 align-top text-[14px] text-text'
 
 /** A section heading, so every tab's headings are the same size and weight. */
 export function SectionHeading({ children }: { children: ReactNode }) {
-  return (
-    <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em] text-text sm:text-[24px]">
-      {children}
-    </h2>
-  )
+  return <h2 className={SECTION_TITLE}>{children}</h2>
 }
 
 /**
@@ -69,7 +65,7 @@ const TONE_CHIPS: Record<Tone, ChipTone> = {
 
 /** A small coloured label: a status, a count, a state. */
 export function Pill({ tone = 'muted', children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={chipToneClass(TONE_CHIPS[tone])}>{children}</span>
+  return <Chip tone={TONE_CHIPS[tone]}>{children}</Chip>
 }
 
 /** One failed action, said next to the control that caused it. */

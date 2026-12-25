@@ -27,16 +27,13 @@ function RecurringRow({ info }: { info: JobTypeInfo }) {
   const reasonId = useId()
 
   return (
-    <li className="flex flex-col gap-2 border-t-[0.5px] border-[var(--arc-border)] py-3 first:border-t-0 md:flex-row md:items-start md:justify-between">
+    <li className="flex flex-col gap-2 border-t-[0.5px] border-hairline-strong py-3 first:border-t-0 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0">
-        <p className="text-[14px] text-[var(--arc-text)]">
-          {info.label}{' '}
-          <span className="font-mono text-[12px] text-[var(--arc-text-muted)]">{info.type}</span>
+        <p className="text-[14px] text-text">
+          {info.label} <span className="font-mono text-[12px] text-soft">{info.type}</span>
         </p>
-        <p className="mt-0.5 text-[12px] text-[var(--arc-text-muted)]">
-          {info.recurring?.schedule}
-        </p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--arc-text-muted)]">
+        <p className="mt-0.5 text-[12px] text-soft">{info.recurring?.schedule}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-soft">
           <span className="inline-flex items-center gap-1.5">
             Last run:{' '}
             {info.last_run === null ? (
@@ -64,7 +61,7 @@ function RecurringRow({ info }: { info: JobTypeInfo }) {
           <InlineError className="mt-1" message={adminErrorMessage(run.error)} />
         ) : null}
         {info.paused ? (
-          <p id={reasonId} className="mt-1 text-[12px] text-[var(--arc-text-muted)]">
+          <p id={reasonId} className="mt-1 text-[12px] text-soft">
             {info.type} is paused; unpause it to run this task.
           </p>
         ) : null}

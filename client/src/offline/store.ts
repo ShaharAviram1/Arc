@@ -52,7 +52,7 @@ export const STORE_NAMES = [
   'downloads',
   /** v2 (FR-S9): the last position watched on this device, per (user, episode), for an offline resume. */
   'player',
-  /** v2 (FR-S9): the last good Watch Now and show-page payloads, for a launch with no network. */
+  /** v2 (FR-S9): the last good Home and show-page payloads, for a launch with no network. */
   'payloads',
   /** v2 (FR-S9): poster blobs for shows with a downloaded episode (the art is on another origin). */
   'covers',

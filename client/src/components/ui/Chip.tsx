@@ -29,6 +29,8 @@ export interface StateChipProps {
   className?: string
   /** Read by a screen reader instead of the visible words, when those are terse. */
   'aria-label'?: string
+  /** A tooltip with the longer reason behind the state (a MAL write's note). */
+  title?: string
 }
 
 export type ChipProps = FilterChipProps | StateChipProps
@@ -48,10 +50,11 @@ export type ChipProps = FilterChipProps | StateChipProps
  */
 export function Chip(props: ChipProps) {
   if (props.tone !== undefined) {
-    const { tone, children, icon, size = 'sm', className, 'aria-label': ariaLabel } = props
+    const { tone, children, icon, size = 'sm', className, 'aria-label': ariaLabel, title } = props
     return (
       <span
         data-tone={tone}
+        title={title}
         aria-label={ariaLabel}
         role={ariaLabel === undefined ? undefined : 'img'}
         className={chipToneClass(tone, size, className)}

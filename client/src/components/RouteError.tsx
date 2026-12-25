@@ -1,5 +1,5 @@
 import { Link, useRouteError } from 'react-router-dom'
-import { buttonClass } from '@/components/ui'
+import { buttonClass, cx, PAGE_TITLE } from '@/components/ui'
 
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
@@ -19,9 +19,7 @@ export function RouteError() {
 
   return (
     <section className="mx-auto flex min-h-[52vh] max-w-[52ch] flex-col items-center justify-center text-center">
-      <h1 className="animate-rise font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
-        Something went wrong
-      </h1>
+      <h1 className={cx('animate-rise', PAGE_TITLE)}>Something went wrong</h1>
       <p className="mt-3 text-[15px] leading-[1.6] break-words text-soft">{messageOf(error)}</p>
       <Link className={buttonClass('primary', 'mt-8')} to="/">
         Back to home

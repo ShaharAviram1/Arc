@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Stagger } from '@/components/ui/Stagger'
-import { cx, FOCUS_RING, GLASS_CIRCLE } from '@/components/ui/styles'
+import { cx, FOCUS_RING, GLASS_CIRCLE, SECTION_TITLE } from '@/components/ui/styles'
+import { prefersReducedMotion } from '@/lib/motion'
 
 export interface RailProps {
   /** The section heading, e.g. "Continue watching". */
@@ -169,7 +170,9 @@ export function Rail({
   const step = (direction: -1 | 1) => {
     const el = scroller.current
     if (el === null) return
-    el.scrollBy?.({ left: direction * el.clientWidth * ARROW_STEP, behavior: 'smooth' })
+    // A jump rather than a glide for a viewer who asked for reduced motion.
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth'
+    el.scrollBy?.({ left: direction * el.clientWidth * ARROW_STEP, behavior })
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -188,7 +191,7 @@ export function Rail({
     // Deliberately NO pointer capture here. Capturing on the press retargets
     // the release to the strip, and a browser then dispatches the click to
     // the common ancestor of press and release — the strip — so a plain
-    // click on a tile never reached its link (Watch Now's Catch up shelf
+    // click on a tile never reached its link (Home's Catch up shelf
     // opened nothing on production, 2026-09-13). Capture is taken the moment
     // the drag threshold is crossed, in `onPointerMove`.
   }
@@ -236,9 +239,7 @@ export function Rail({
     <section className={cx('min-w-0', className)}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
-            {title}
-          </h2>
+          <h2 className={SECTION_TITLE}>{title}</h2>
           {lede === undefined ? null : (
             <p className="mt-1.5 max-w-[66ch] text-[14px] text-soft">{lede}</p>
           )}

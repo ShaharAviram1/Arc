@@ -8,7 +8,7 @@
  *
  * - `session` — the signed-in user, so that a request that fails for want of a
  *   network is not mistaken for a sign-out, and whose data this device holds.
- * - `payloads` — the last good Watch Now payload and every show page opened.
+ * - `payloads` — the last good Home payload and every show page opened.
  * - `player` — the last position watched on this device, per (user, episode),
  *   which is what an offline resume seeks to and what an online one prefers
  *   when it is newer; and the position this device last knew the server to

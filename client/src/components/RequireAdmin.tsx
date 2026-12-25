@@ -1,6 +1,7 @@
 import { Link, Navigate, Outlet } from 'react-router-dom'
 import { AuthPending } from '@/components/RequireAuth'
 import { useMe } from '@/lib/auth'
+import { PAGE_TITLE } from '@/components/ui'
 
 /**
  * Admin-only gate. A signed-in non-admin gets a 403-style page rather than a
@@ -15,14 +16,12 @@ export function RequireAdmin() {
 
   if (me.role !== 'admin') {
     return (
-      <section className="mx-auto max-w-3xl">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--arc-text)]">
-          Admins only
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-[var(--arc-text-muted)]">
+      <section>
+        <h1 className={PAGE_TITLE}>Admins only</h1>
+        <p className="mt-2 text-sm leading-relaxed text-soft">
           This page is limited to administrators. Ask an admin if you need access.
         </p>
-        <Link className="mt-6 inline-block text-sm text-[var(--arc-accent)] hover:underline" to="/">
+        <Link className="mt-6 inline-block text-sm text-accent hover:underline" to="/">
           Back to home
         </Link>
       </section>

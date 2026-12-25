@@ -6,7 +6,7 @@
 # iOS ignores transparency on a Home Screen icon — it paints the transparent
 # parts black, or worse, white — and applies its own rounded-corner mask, so
 # every icon here is an OPAQUE, full-bleed square: the mark composited onto
-# Arc's page background (#080b11). The browser-tab favicons (icon-32/64) keep
+# Arc's ground (#0a0f0d, `--arc-ground`). The browser-tab favicons (icon-32/64) keep
 # their alpha; a tab draws them on whatever the tab strip is.
 #
 # ffmpeg rather than Pillow: it is already on every machine that runs Arc (the
@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../client/public"
 
 SOURCE=icon-512.png
-BACKGROUND=0x080b11
+BACKGROUND=0x0a0f0d
 
 # render <out> <canvas px> <mark px>
 render() {

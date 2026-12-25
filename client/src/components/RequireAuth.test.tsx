@@ -80,9 +80,9 @@ describe('RequireAuth', () => {
 
     renderApp('/')
 
-    // The home route is Watch Now since M15; its <h1> is the hero's title, or
+    // The home route is Home (Watch Now until M22); its <h1> is the hero's title, or
     // this visually hidden one when there is no hero to show.
-    expect(await screen.findByRole('heading', { name: 'Watch Now' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
     expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 
@@ -193,7 +193,7 @@ describe('RequireAdmin', () => {
 
     renderApp('/')
 
-    await screen.findByRole('heading', { name: 'Watch Now' })
+    await screen.findByRole('heading', { name: 'Home' })
     await openAccountMenu()
     expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
   })

@@ -554,7 +554,7 @@ describe('Schedule', () => {
     // A quiet left rule over a 7% tint — "a little highlight" (owner,
     // 2026-09-17), not a badge; teal since M22 (ember before).
     expect(followed[0]?.className).toContain('border-l-2')
-    expect(followed[0]?.className).toContain('var(--arc-accent)')
+    expect(followed[0]?.className).toContain('bg-accent/7')
     expect(followed[0]?.textContent).toContain(FRIEREN.title.preferred)
 
     // And it says so in words as well as in colour. The text sits outside the

@@ -277,7 +277,7 @@ function OnDeviceGlyph() {
       <circle cx="12" cy="12" r="10" className="fill-current" />
       <path
         d="M7.5 12.4 10.6 15.5 16.5 9"
-        className="fill-none stroke-[var(--arc-bg)]"
+        className="fill-none stroke-ground"
         strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -290,7 +290,7 @@ function WarningMark() {
   return (
     <span
       aria-hidden="true"
-      className="absolute top-[5px] right-[5px] flex h-[13px] w-[13px] items-center justify-center rounded-full bg-[var(--arc-error)] text-[9px] leading-none font-bold text-[var(--arc-bg)]"
+      className="absolute top-[5px] right-[5px] flex h-[13px] w-[13px] items-center justify-center rounded-full bg-error text-[9px] leading-none font-bold text-ground"
     >
       !
     </span>
@@ -348,8 +348,8 @@ function Ring({
           className={cx(
             'fill-none transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none',
             kind === 'paused' || kind === 'preparing' || kind === 'server' || kind === 'fetching'
-              ? 'stroke-[var(--arc-text-muted)]'
-              : 'stroke-[var(--arc-text)]',
+              ? 'stroke-soft'
+              : 'stroke-text',
           )}
           strokeWidth="2.25"
           strokeLinecap="round"
@@ -381,7 +381,7 @@ const ROW_REST = 'bg-[rgba(255,255,255,0.05)] text-text'
  */
 const PLAYER_BUTTON = cx(
   'h-11 min-w-11 transition-colors duration-200 md:h-12 md:min-w-12',
-  'border-transparent bg-[rgba(255,255,255,0.12)] text-[var(--arc-text)] backdrop-blur-[12px] hover:bg-[rgba(255,255,255,0.2)]',
+  'border-transparent bg-[rgba(255,255,255,0.12)] text-text backdrop-blur-[12px] hover:bg-[rgba(255,255,255,0.2)]',
 )
 
 const PLAYER_ICON_BOX = 'h-11 w-11 md:h-12 md:w-12'
@@ -621,7 +621,7 @@ export function OfflineButton({
       className={cx(
         'relative inline-flex shrink-0 items-center justify-center',
         player ? PLAYER_ICON_BOX : 'h-11 w-11',
-        view === 'paused' && 'text-[var(--arc-text-muted)]',
+        view === 'paused' && 'text-soft',
         (view === 'queued' || view === 'preparing' || view === 'server' || view === 'fetching') &&
           'opacity-80',
       )}
@@ -658,7 +658,7 @@ export function OfflineButton({
             player ? PLAYER_BUTTON : ROW_BUTTON,
             view === 'downloaded' && player && 'border-hairline-strong',
             !player && (view === 'downloaded' ? BUTTON_PRESSED : ROW_REST),
-            warned && 'text-[var(--arc-text)]',
+            warned && 'text-text',
             inert && 'cursor-default',
             inert && player && 'hover:bg-[rgba(255,255,255,0.05)]',
             inert && !player && 'before:hidden',
@@ -719,7 +719,7 @@ export function OfflineButton({
           data-keep-refusal=""
           className={cx(
             'absolute top-full right-0 z-30 mt-2 w-[17.5rem] rounded-card border-[0.5px] p-3 text-left text-[13px] leading-snug shadow-bar',
-            'border-hairline-strong bg-[rgba(17,25,22,0.98)] text-[var(--arc-text)]',
+            'border-hairline-strong bg-surface text-text',
           )}
         >
           <p>{refused.message}</p>
@@ -750,7 +750,7 @@ export function OfflineButton({
               setRefused(null)
             }}
             className={cx(
-              'mt-1 inline-flex min-h-11 items-center rounded-[10px] px-2 text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+              'mt-1 inline-flex min-h-11 items-center rounded-[10px] px-2 text-soft hover:text-text',
               FOCUS_RING,
             )}
           >
@@ -775,18 +775,16 @@ export function OfflineButton({
           className={cx(
             // Opaque, so no second blur over the video (M22).
             'absolute top-full right-0 z-30 mt-2 w-[16.5rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar',
-            'border-hairline-strong bg-[rgba(17,25,22,0.98)]',
+            'border-hairline-strong bg-surface',
           )}
         >
-          <p className="flex items-center gap-2 px-3 pt-2 pb-1.5 text-[13px] text-[var(--arc-text)]">
-            <span className="text-[var(--arc-ok)]">
+          <p className="flex items-center gap-2 px-3 pt-2 pb-1.5 text-[13px] text-text">
+            <span className="text-ok">
               <OnDeviceGlyph />
             </span>
             <span>
               {COPY_LABEL[record.variant]}
-              <span className="text-[var(--arc-text-muted)] tabular-nums">
-                {` · ${formatSize(record.bytes)}`}
-              </span>
+              <span className="text-soft tabular-nums">{` · ${formatSize(record.bytes)}`}</span>
             </span>
           </p>
           <button
@@ -798,24 +796,21 @@ export function OfflineButton({
               void downloads().remove(episode.id)
             }}
             className={cx(
-              'flex min-h-11 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--arc-error)]',
+              'flex min-h-11 w-full items-center rounded-[10px] px-3 text-[14px] text-error',
               'hover:bg-[rgba(255,255,255,0.07)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent',
               FOCUS_RING,
             )}
           >
             Remove from this device
           </button>
-          <p
-            id={`${menuId}-why`}
-            className="px-3 pb-1.5 text-[12px] leading-snug text-[var(--arc-text-muted)]"
-          >
+          <p id={`${menuId}-why`} className="px-3 pb-1.5 text-[12px] leading-snug text-soft">
             {playingFromDevice ? PLAYING_THIS_COPY : SHOW_EPISODE_NOTE}
           </p>
-          <div className="mx-3 my-1 h-[0.5px] bg-[var(--arc-border)]" />
+          <div className="mx-3 my-1 h-[0.5px] bg-hairline-strong" />
           <Link
             to="/downloads"
             className={cx(
-              'flex min-h-11 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--arc-text)]',
+              'flex min-h-11 w-full items-center rounded-[10px] px-3 text-[14px] text-text',
               'hover:bg-[rgba(255,255,255,0.07)]',
               FOCUS_RING,
             )}
@@ -837,7 +832,7 @@ export function OfflineReason({ episodeId, className }: { episodeId: number; cla
   if (fetching !== null) {
     const line = record.message === null || record.reason === 'network' ? fetching : record.message
     return (
-      <span title={line} className={cx('text-[var(--arc-text-muted)]', className)}>
+      <span title={line} className={cx('text-soft', className)}>
         {line}
       </span>
     )
@@ -848,10 +843,7 @@ export function OfflineReason({ episodeId, className }: { episodeId: number; cla
     <span
       role={record.state === 'failed' ? 'alert' : undefined}
       title={record.message}
-      className={cx(
-        record.state === 'failed' ? 'text-[var(--arc-error)]' : 'text-[var(--arc-text-muted)]',
-        className,
-      )}
+      className={cx(record.state === 'failed' ? 'text-error' : 'text-soft', className)}
     >
       {record.message}
     </span>

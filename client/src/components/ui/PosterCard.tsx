@@ -8,15 +8,20 @@ export type PosterBadgeTone = 'accent' | 'dark' | 'amber'
 
 const BADGE_TONE: Record<PosterBadgeTone, string> = {
   accent: 'bg-accent text-on-accent',
-  dark: 'bg-[rgba(10,15,13,0.78)] text-text backdrop-blur-chip',
+  // A solid fill, not glass: nothing on a poster blurs.
+  dark: 'bg-[rgba(10,15,13,0.78)] text-text',
   amber: 'bg-amber text-[#2a1d00]',
 }
 
 export interface PosterCardProps {
-  /** Where the card goes — a show page. The whole card is the link. */
+  /** Where the card goes — a show page, or the player. The whole card is the link. */
   to: string
-  /** The show's title, drawn over the foot of the poster. Names the link. */
+  /** Router state for the destination (the player's demand on Home's Ready card). */
+  state?: unknown
+  /** The show's title, drawn over the foot of the poster. Names the link unless `aria-label` does. */
   title: string
+  /** The link's name when it is an action ("Play Frieren episode 7"), not the card's text. */
+  'aria-label'?: string
   /** One line under the poster: "Season 2 · 3 episodes ready". */
   sub?: ReactNode
   /** The 2:3 poster; `null` keeps the shape with the placeholder. */
@@ -43,7 +48,9 @@ export interface PosterCardProps {
  */
 export function PosterCard({
   to,
+  state,
   title,
+  'aria-label': ariaLabel,
   sub,
   image,
   badge,
@@ -55,6 +62,8 @@ export function PosterCard({
   return (
     <Link
       to={to}
+      state={state}
+      aria-label={ariaLabel}
       className={cx('group flex flex-col gap-2.5 rounded-card', width, FOCUS_RING, className)}
     >
       <div className="lift rounded-card">
@@ -69,13 +78,13 @@ export function PosterCard({
               {badge}
             </span>
           )}
-          <span className="absolute inset-x-3 bottom-3 font-display text-[17px] leading-[1.15] font-bold text-[#f4f8f6]">
+          <span className="absolute inset-x-3 bottom-3 line-clamp-3 font-display text-[17px] leading-[1.15] font-bold text-[#f4f8f6]">
             {title}
           </span>
         </Artwork>
       </div>
       {sub === undefined || sub === null ? null : (
-        <span className="px-0.5 text-[13px] text-muted">{sub}</span>
+        <span className="truncate px-0.5 text-[13px] text-muted">{sub}</span>
       )}
     </Link>
   )

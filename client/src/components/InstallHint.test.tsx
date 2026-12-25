@@ -98,7 +98,7 @@ describe('InstallHint in the shell', () => {
     )
   }
 
-  it('sits above Watch Now on an iPad in Safari', async () => {
+  it('sits above Home on an iPad in Safari', async () => {
     stubDevice({ ua: UA.ipadSafari, touchPoints: 5 })
     renderAt('/')
 

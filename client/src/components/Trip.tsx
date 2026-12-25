@@ -206,9 +206,7 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
         >
           <div>
             <h3 className="font-display text-[17px] font-semibold text-text">{TRIP_LABEL}</h3>
-            <p className="mt-1 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">
-              {TRIP_LEDE}
-            </p>
+            <p className="mt-1 text-[13px] leading-[1.5] text-soft">{TRIP_LEDE}</p>
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -218,10 +216,10 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
               </label>
               <Stepper value={chosen} max={cap} onChange={setCount} />
             </div>
-            <p className="text-right text-[14px] leading-[1.45] text-[var(--arc-text)] tabular-nums">
+            <p className="text-right text-[14px] leading-[1.45] text-text tabular-nums">
               <span data-testid="trip-range">{tripRangeLabel(candidates, chosen)}</span>
               <br />
-              <span className="text-[13px] text-[var(--arc-text-muted)]">
+              <span className="text-[13px] text-soft">
                 {`About ${tripEstimateLabel(chosen, perEpisode)} (estimate)`}
                 {room === undefined || room === null || roomFor === null
                   ? null
@@ -231,7 +229,7 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
           </div>
 
           {room !== undefined && room !== null && roomFor !== null && roomFor < max ? (
-            <p data-testid="trip-room" className="text-[13px] leading-[1.5] text-[var(--arc-text)]">
+            <p data-testid="trip-room" className="text-[13px] leading-[1.5] text-text">
               {roomSentence(roomFor, room, reserved)}
             </p>
           ) : null}
@@ -421,11 +419,11 @@ export function TripPanel({ trip }: { trip: Trip }) {
             {`Trip · ${range}`}
           </h2>
           {elsewhere ? (
-            <p className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
+            <p className="mt-1 text-[13px] text-soft">
               {`${KEPT_ELSEWHERE} · this trip downloads to the device that started it`}
             </p>
           ) : !mine ? null : (
-            <p className="mt-1 text-[13px] text-[var(--arc-text-muted)] tabular-nums">
+            <p className="mt-1 text-[13px] text-soft tabular-nums">
               {`${String(held)} of ${String(trip.count)} on this device`}
               {dateOf(trip.deadline_at) === ''
                 ? null
@@ -458,7 +456,7 @@ export function TripPanel({ trip }: { trip: Trip }) {
           {MESSAGES.quota}{' '}
           <Link
             to="/downloads"
-            className={cx('text-[var(--arc-text)] underline underline-offset-2', FOCUS_RING)}
+            className={cx('text-text underline underline-offset-2', FOCUS_RING)}
           >
             Go to Downloads
           </Link>
@@ -471,10 +469,8 @@ export function TripPanel({ trip }: { trip: Trip }) {
           aria-label="Cancel this trip?"
           className="mt-3 rounded-card border-[0.5px] border-hairline-strong bg-ground p-4"
         >
-          <p className="text-[14px] text-[var(--arc-text)]">Cancel this trip?</p>
-          <p className="mt-1 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">
-            {CANCEL_NOTE}
-          </p>
+          <p className="text-[14px] text-text">Cancel this trip?</p>
+          <p className="mt-1 text-[13px] leading-[1.5] text-soft">{CANCEL_NOTE}</p>
           <div className="mt-3 flex flex-wrap gap-2.5">
             <button
               type="button"
@@ -528,9 +524,7 @@ export function TripPanel({ trip }: { trip: Trip }) {
         ))}
       </ul>
 
-      {mine ? (
-        <p className="mt-3 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">{OPEN_NOTE}</p>
-      ) : null}
+      {mine ? <p className="mt-3 text-[13px] leading-[1.5] text-soft">{OPEN_NOTE}</p> : null}
     </section>
   )
 }

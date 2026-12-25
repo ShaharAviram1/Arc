@@ -4,7 +4,7 @@
  * Everything a viewer is waiting for happens in the worker — an episode
  * reaching `ready`, a still landing — and until this existed the only way a
  * page found out was by asking again. Which it does: the show page polls while
- * acquisition is in flight (`ACQUISITION_POLL_MS`) and Watch Now does not poll
+ * acquisition is in flight (`ACQUISITION_POLL_MS`) and Home does not poll
  * at all, so a "Ready to watch" tile appeared when you navigated somewhere and
  * came back. This closes that gap without turning the app into a poller: the
  * server publishes what changed (`arc/services/events.py`), `GET /api/events`
@@ -19,7 +19,7 @@
  *   own session, and the server decides what this viewer may see. A patch built
  *   from an event would be this client guessing at an answer only the server
  *   can give (whether *this* user is behind, whether the tile belongs on *this*
- *   Watch Now).
+ *   Home).
  *
  * - **Bursts coalesce.** A transcode finishing writes one state change, but a
  *   `compute_wants` tick writes a dozen, and a nightly enrichment hundreds. One
@@ -122,7 +122,7 @@ export function parseEvent(data: unknown): ArcEvent | null {
  * The queries an event makes stale. Pure, so the mapping is testable without
  * a DOM, and the whole of what this feature decides.
  *
- * An episode state change is visible in three places: the Watch Now shelves
+ * An episode state change is visible in three places: the Home shelves
  * (a new "Ready to watch" tile, a "New this week" row), the show's own page
  * (the row that flips to Ready or Downloading), and — for an admin, who is the
  * only one who can see it — the acquisition status line in the account menu.

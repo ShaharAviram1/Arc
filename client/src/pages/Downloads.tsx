@@ -12,6 +12,7 @@ import {
   ProgressBar,
   Stagger,
   type ChipTone,
+  PAGE_TITLE,
 } from '@/components/ui'
 import { useMe } from '@/lib/auth'
 import { formatSize } from '@/lib/review'
@@ -120,8 +121,7 @@ const STATE_TONE: Record<DownloadRecord['state'], ChipTone> = {
 }
 
 /** The page title, in the redesign's display type (as on My List and Browse). */
-const TITLE_CLASS =
-  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+const TITLE_CLASS = PAGE_TITLE
 
 /** The quiet surface every block on this page sits on. */
 const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'
@@ -147,7 +147,7 @@ function RemoveWatchedSwitch() {
         role="switch"
         checked={on}
         aria-describedby="remove-watched-help"
-        className={cx('mt-0.5 h-5 w-5 shrink-0 accent-[var(--arc-accent)]', FOCUS_RING)}
+        className={cx('mt-0.5 h-5 w-5 shrink-0 accent-accent', FOCUS_RING)}
         onChange={(event) => {
           downloads().setRemoveWatched(event.target.checked)
         }}
@@ -690,7 +690,7 @@ export function Downloads() {
       <h1 className={TITLE_CLASS}>Downloads</h1>
       <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{LEDE}</p>
 
-      <div className="mt-8 flex max-w-[1080px] flex-col gap-6">
+      <div className="mt-8 flex flex-col gap-6">
         {items.length === 0 ? null : <RemoveWatchedSwitch />}
         {groups.map(([tripId, group]) => (
           <TripGroup
@@ -712,7 +712,7 @@ export function Downloads() {
             }
             action={
               <Link to="/" className={buttonClass('secondary')}>
-                Go to Watch Now
+                Go to Home
               </Link>
             }
           />

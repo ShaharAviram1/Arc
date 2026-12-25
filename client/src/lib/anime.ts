@@ -138,7 +138,7 @@ export interface AnimeSummary {
    * as soon as a search returns it.
    *
    * It is a ranking key, never a number to render: "47,318 people" is a
-   * different claim from "popular", and Arc makes neither. Watch Now's hero
+   * different claim from "popular", and Arc makes neither. Home's hero
    * sorts the season by it (`rankSeason`).
    */
   popularity?: number | null
@@ -747,7 +747,7 @@ export interface HeroArt {
  * The ratio travels with the url because the column is the only place that
  * knowledge exists: by the time a frame holds the string, "16:9 backdrop" and
  * "4.75:1 strip" are two urls that look alike, and measuring is what made
- * every rotation of Watch Now's carousel flash the wash first (owner,
+ * every rotation of Home's carousel flash the wash first (owner,
  * 2026-09-13, Safari, production).
  */
 export function heroArt(anime: Pick<AnimeSummary, 'banner_url' | 'backdrop_url'>): HeroArt {
@@ -846,12 +846,11 @@ export function episodeStateLabel(state: string): string {
   return EPISODE_STATE_LABELS[state] ?? state.replace(/_/g, ' ')
 }
 
-const READY = 'text-[var(--arc-ok)] border-[var(--arc-ok)]/40 bg-[var(--arc-ok)]/10'
-const BUSY = 'text-[var(--arc-focus)] border-[var(--arc-focus)]/40 bg-[var(--arc-focus)]/10'
-const BAD = 'text-[var(--arc-error)] border-[var(--arc-error)]/40 bg-[var(--arc-error)]/10'
-const ATTENTION = 'text-[var(--arc-warn)] border-[var(--arc-warn)]/40 bg-[var(--arc-warn)]/10'
-const MUTED =
-  'text-[var(--arc-text-muted)] border-[var(--arc-border)] bg-[var(--arc-surface-raised)]'
+const READY = 'text-ok border-ok/40 bg-ok/10'
+const BUSY = 'text-accent border-accent/40 bg-accent/10'
+const BAD = 'text-error border-error/40 bg-error/10'
+const ATTENTION = 'text-warn border-warn/40 bg-warn/10'
+const MUTED = 'text-soft border-hairline-strong bg-glass-raised'
 
 const EPISODE_STATE_CLASSES: Record<string, string> = {
   ready: READY,

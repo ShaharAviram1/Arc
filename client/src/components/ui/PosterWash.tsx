@@ -10,7 +10,7 @@ import { cx } from '@/components/ui/styles'
  * Two frames need it, for the same reason. The hero (`HeroFrame`) is 21:9 and
  * a record filled from MyAnimeList carries a 230–425 px picture and no banner
  * at all, so there is nothing to fill it with honestly. The 16:9 episode card
- * on Watch Now is the same problem one size down: an episode with no still of
+ * on Home is the same problem one size down: an episode with no still of
  * its own, on a show whose only wide art is an AniList banner — 1900 × 400,
  * which `object-cover` in a 280 px card crops to a 3× zoom of a sliver of it
  * (owner, 2026-09-12, "continue watching posters need adjustment").

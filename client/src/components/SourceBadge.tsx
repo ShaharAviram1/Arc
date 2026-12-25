@@ -32,7 +32,7 @@ export function SourceBadge({ source }: { source: CatalogSource | null }) {
   // look like a fault. The caveat still travels with the card; it just stops
   // shouting.
   return (
-    <p title={caveat.title} className="mt-1 text-[11px] text-[var(--arc-text-muted)]">
+    <p title={caveat.title} className="mt-1 text-[11px] text-soft">
       {caveat.text}
     </p>
   )

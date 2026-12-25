@@ -121,7 +121,9 @@ export function Segmented<T extends string>({
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/segmented:bg-transparent'
                   : 'font-medium text-soft hover:text-text',
                 // Inset: the scrolling group would clip a ring drawn outside.
-                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--arc-focus)]',
+                'focus-visible:outline-2 focus-visible:-outline-offset-2',
+                // Teal on the light pill is 1.5:1; the deep teal is 5.1:1 there.
+                active ? 'focus-visible:outline-deep' : 'focus-visible:outline-accent',
               )}
             >
               {option.label}

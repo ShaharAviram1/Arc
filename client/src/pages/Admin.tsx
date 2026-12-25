@@ -32,7 +32,7 @@ import { PausedTypesChip } from '@/components/admin/jobs/TypesPanel'
 import { RulesTab } from '@/components/admin/RulesTab'
 import { StorageTab } from '@/components/admin/StorageTab'
 import { UsersTab } from '@/components/admin/UsersTab'
-import { cx, FOCUS_RING, Segmented } from '@/components/ui'
+import { cx, FOCUS_RING, Segmented, PAGE_TITLE } from '@/components/ui'
 import {
   ADMIN_TABS,
   ADMIN_TAB_LABELS,
@@ -96,11 +96,9 @@ export function Admin() {
   }
 
   return (
-    <section className="mx-auto max-w-6xl">
+    <section>
       <header>
-        <h1 className="font-display text-[32px] leading-[1.08] font-semibold tracking-[-0.028em] text-text sm:text-[40px]">
-          Admin
-        </h1>
+        <h1 className={PAGE_TITLE}>Admin</h1>
         <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft sm:text-[16px]">
           {EXPLANATION}
         </p>

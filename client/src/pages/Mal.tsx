@@ -4,7 +4,7 @@ import { ErrorState } from '@/components/ErrorState'
 import {
   Button,
   buttonClass,
-  chipToneClass,
+  Chip,
   cx,
   EmptyState,
   Eyebrow,
@@ -13,6 +13,8 @@ import {
   inputClass,
   Skeleton,
   type ChipTone,
+  PAGE_TITLE,
+  SECTION_TITLE,
 } from '@/components/ui'
 import {
   formatMalDate,
@@ -60,8 +62,7 @@ const glassButtonClass = buttonClass('secondary', undefined, { size: 'md' })
 const connectButtonClass = buttonClass('primary')
 
 /** The page title, in the redesign's display type (as on My List and Browse). */
-const TITLE_CLASS =
-  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+const TITLE_CLASS = PAGE_TITLE
 
 /** The quiet surface the account panel and the log sit on. */
 const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'
@@ -137,9 +138,7 @@ function NoticeBanner({ notice }: { notice: Notice }) {
       role={isError ? 'alert' : 'status'}
       className={cx(
         'mt-6 flex items-start gap-3 rounded-card border-[0.5px] bg-surface px-4 py-3.5 text-[14px] text-text',
-        isError
-          ? 'border-[color-mix(in_srgb,var(--arc-error)_28%,transparent)]'
-          : 'border-[rgba(47,214,195,0.32)]',
+        isError ? 'border-error/28' : 'border-[rgba(47,214,195,0.32)]',
       )}
     >
       <span
@@ -397,10 +396,9 @@ function WriteRow({ write }: { write: MalWrite }) {
       </td>
       <td className="px-4 py-3.5 text-muted">{MAL_CAUSE_LABELS[write.cause]}</td>
       <td className="px-4 py-3">
-        {/* The chip's classes on a plain span, so the note rides on it as a tooltip. */}
-        <span title={note ?? undefined} className={chipToneClass(WRITE_STATUS_TONE[write.status])}>
+        <Chip tone={WRITE_STATUS_TONE[write.status]} title={note ?? undefined}>
           {MAL_WRITE_STATUS_LABELS[write.status]}
-        </span>
+        </Chip>
         {note === null ? null : (
           <span className={cx('mt-1.5 block max-w-[32ch] text-[13px] leading-[1.45]', noteClass)}>
             {note}
@@ -423,9 +421,7 @@ function WriteLog() {
   return (
     <section className="mt-14">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
-          Write log
-        </h2>
+        <h2 className={SECTION_TITLE}>Write log</h2>
         <select
           aria-label="Filter writes"
           value={filter}
@@ -501,7 +497,7 @@ export function Mal() {
   const { data: status, isPending, isError, isFetching, error, refetch } = useMalStatus()
 
   return (
-    <section className="mx-auto max-w-5xl">
+    <section>
       <h1 className={TITLE_CLASS}>MyAnimeList</h1>
 
       {notice === null ? null : <NoticeBanner notice={notice} />}

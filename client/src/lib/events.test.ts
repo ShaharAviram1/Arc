@@ -126,7 +126,7 @@ describe('parseEvent', () => {
 })
 
 describe('staleKeys', () => {
-  it('makes Watch Now and the show page stale on a state change', () => {
+  it('makes Home and the show page stale on a state change', () => {
     expect(staleKeys(event(), { isAdmin: false })).toEqual([[HOME_QUERY_KEY], animeQueryKey(11)])
   })
 
@@ -179,7 +179,7 @@ describe('useLiveEvents', () => {
     expect(source.closed).toBe(true)
   })
 
-  it('invalidates Watch Now and the show on an episode state change', () => {
+  it('invalidates Home and the show on an episode state change', () => {
     vi.useFakeTimers()
     const client = signedIn()
     const invalidate = vi.spyOn(client, 'invalidateQueries')
@@ -281,7 +281,7 @@ describe('useLiveEvents', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     setVisibility('visible')
 
-    // A fresh stream, and exactly one catch-up: Watch Now and the show
+    // A fresh stream, and exactly one catch-up: Home and the show
     // details, never the searches that share the `anime` prefix.
     expect(FakeEventSource.live().closed).toBe(false)
     expect(invalidate).toHaveBeenCalledTimes(2)

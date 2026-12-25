@@ -24,7 +24,7 @@ export function Eyebrow({ children, tone = 'muted', className }: EyebrowProps) {
     <p
       className={cx(
         'text-[12px] font-semibold tracking-[0.1em] uppercase',
-        tone === 'ember' ? 'text-[var(--arc-ember)]' : 'text-[var(--arc-text-muted)]',
+        tone === 'ember' ? 'text-amber' : 'text-soft',
         className,
       )}
     >

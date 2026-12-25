@@ -61,7 +61,7 @@ function SummaryStrip({ summary }: { summary: JobsSummary }) {
   // The summary is the tab's headline, so it sits on a card of its own rather
   // than floating as a loose row of pills above the filters.
   return (
-    <div className="mt-5 flex flex-col gap-3 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px]">
+    <div className="mt-5 flex flex-col gap-3 rounded-card border-[0.5px] border-hairline-strong bg-surface p-[18px]">
       <div className="flex flex-wrap items-center gap-2">
         {JOB_STATUSES.map((status) => (
           <Chip key={status} tone={JOB_STATUS_TONES[status]}>
@@ -71,14 +71,14 @@ function SummaryStrip({ summary }: { summary: JobsSummary }) {
         <Chip tone={summary.worker.alive ? 'ready' : 'failed'}>
           {summary.worker.alive ? 'worker alive' : 'worker not responding'}
         </Chip>
-        <span className="text-[13px] text-[var(--arc-text-muted)]">
+        <span className="text-[13px] text-soft">
           {summary.worker.heartbeat_at === null
             ? 'no heartbeat yet'
             : `last heartbeat ${formatRelativeTime(summary.worker.heartbeat_at)}`}
         </span>
       </div>
       {backlog.length === 0 ? null : (
-        <p className="text-[13px] text-[var(--arc-text-muted)]">
+        <p className="text-[13px] text-soft">
           Pending by type:{' '}
           {backlog.map(([type, count]) => `${type} (${String(count)})`).join(' · ')}
         </p>
@@ -96,7 +96,7 @@ function Timings({ job }: { job: JobRow }) {
   ]
 
   return (
-    <div className="flex flex-col gap-0.5 text-[13px] whitespace-nowrap text-[var(--arc-text-muted)]">
+    <div className="flex flex-col gap-0.5 text-[13px] whitespace-nowrap text-soft">
       {rows.map(([label, at]) =>
         at === null ? null : (
           <span key={label}>
@@ -114,20 +114,20 @@ function LastError({ job }: { job: JobRow }) {
   const text = job.last_error
 
   if (text === null || text === '') {
-    return <span className="text-[13px] text-[var(--arc-text-muted)]">—</span>
+    return <span className="text-[13px] text-soft">—</span>
   }
 
   const long = text.length > ERROR_PREVIEW
 
   return (
     <div className="min-w-0">
-      <p className="max-w-md text-[13px] break-words text-[var(--arc-error)]">
+      <p className="max-w-md text-[13px] break-words text-error">
         {open || !long ? text : `${text.slice(0, ERROR_PREVIEW)}…`}
       </p>
       {long ? (
         <button
           type="button"
-          className="mt-1.5 text-[13px] text-[var(--arc-focus)] underline-offset-2 hover:underline"
+          className="mt-1.5 text-[13px] text-accent underline-offset-2 hover:underline"
           onClick={() => {
             setOpen((current) => !current)
           }}
@@ -167,16 +167,12 @@ function JobsTable({
           {jobs.map((job) => {
             const info = types.get(job.type)
             return (
-              <tr key={job.id} className="border-t border-[var(--arc-border)]">
-                <td className={`${tdClass} text-[var(--arc-text-muted)]`}>{job.id}</td>
+              <tr key={job.id} className="border-t border-hairline-strong">
+                <td className={`${tdClass} text-soft`}>{job.id}</td>
                 <td className={`${tdClass} whitespace-nowrap`}>
                   {info === undefined ? null : <span className="block">{info.label}</span>}
                   <span
-                    className={
-                      info === undefined
-                        ? undefined
-                        : 'font-mono text-[12px] text-[var(--arc-text-muted)]'
-                    }
+                    className={info === undefined ? undefined : 'font-mono text-[12px] text-soft'}
                   >
                     {job.type}
                   </span>
@@ -217,9 +213,7 @@ function JobsTable({
 /** A sub-heading inside the tab, under the tab's own. */
 function SubHeading({ children }: { children: string }) {
   return (
-    <h3 className="mt-10 text-[18px] font-semibold tracking-[-0.01em] text-[var(--arc-text)]">
-      {children}
-    </h3>
+    <h3 className="mt-10 text-[18px] font-semibold tracking-[-0.01em] text-text">{children}</h3>
   )
 }
 
@@ -269,9 +263,7 @@ export function JobsTab() {
   return (
     <div>
       <SectionHeading>Jobs</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{EXPLANATION}</p>
 
       {/* The paused-types chip is in the Admin header, on every tab (T12b). */}
       {summary.isError ? (
@@ -346,14 +338,14 @@ export function JobsTab() {
         </div>
       </div>
       {filter.stuck ? (
-        <p className="mt-2 max-w-[66ch] text-[13px] text-[var(--arc-text-muted)]">
+        <p className="mt-2 max-w-[66ch] text-[13px] text-soft">
           Running jobs with a stop pending, or holding their lock for over 30 minutes while the
           worker is not responding.
         </p>
       ) : null}
 
       {jobs.isPending ? (
-        <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p role="status" className="mt-4 text-[14px] text-soft">
           Loading jobs…
         </p>
       ) : jobs.isError ? (
@@ -366,7 +358,7 @@ export function JobsTab() {
           }}
         />
       ) : rows.length === 0 ? (
-        <p className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p className="mt-4 text-[14px] text-soft">
           No jobs match that filter{filter.offset > 0 ? ' on this page' : ''}.
         </p>
       ) : (
@@ -406,7 +398,7 @@ export function JobsTab() {
           >
             Older
           </button>
-          <span className="text-[13px] tabular-nums text-[var(--arc-text-muted)]">
+          <span className="text-[13px] tabular-nums text-soft">
             Showing {filter.offset + 1}–{filter.offset + rows.length}
           </span>
         </div>
@@ -415,14 +407,14 @@ export function JobsTab() {
       {typeList.length === 0 ? null : (
         <>
           <SubHeading>Recurring tasks</SubHeading>
-          <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+          <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
             The sweeps the worker runs on a timer. Run now queues one at once, or makes a waiting
             one due; it changes when a sweep runs, never what it does.
           </p>
           <RecurringPanel types={typeList} />
 
           <SubHeading>Job types</SubHeading>
-          <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+          <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
             A paused type starts no new job until it is resumed; one already running finishes.
           </p>
           <TypesPanel types={typeList} />

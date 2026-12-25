@@ -495,7 +495,7 @@ function AccountControl({ account, isPhone }: { account: Account; isPhone: boole
       onKeyDown={onPanelKeyDown}
       {...POPOVER_MOTION}
       style={{ transformOrigin: 'top right' }}
-      className="absolute top-[calc(100%+12px)] right-0 z-40 w-72 rounded-[20px] border-[0.5px] border-hairline-strong bg-[rgba(17,25,22,0.98)] p-2 shadow-bar"
+      className="absolute top-[calc(100%+12px)] right-0 z-40 w-72 rounded-[20px] border-[0.5px] border-hairline-strong bg-surface p-2 shadow-bar"
     >
       {items}
     </m.div>
@@ -656,7 +656,7 @@ function SearchField({
       <label
         className={cx(
           'flex h-11 items-center gap-2.5 rounded-full border-[0.5px] border-[rgba(255,255,255,0.09)] bg-[rgba(255,255,255,0.07)] px-4 text-muted',
-          'focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-[var(--arc-focus)]',
+          'focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-accent',
         )}
       >
         <SearchGlyph />
@@ -738,7 +738,9 @@ function SegmentedNav() {
                 current
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/nav:bg-transparent'
                   : 'font-medium text-soft hover:text-text',
-                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--arc-focus)]',
+                'focus-visible:outline-2 focus-visible:-outline-offset-2',
+                // Teal on the light pill is 1.5:1; the deep teal is 5.1:1 there.
+                current ? 'focus-visible:outline-deep' : 'focus-visible:outline-accent',
               )}
             >
               {tab.label}
@@ -802,7 +804,8 @@ const SAFE_GUTTER = cx(
   'md:pr-[max(24px,env(safe-area-inset-right))] md:pl-[max(24px,env(safe-area-inset-left))]',
   'lg:pr-[max(40px,env(safe-area-inset-right))] lg:pl-[max(40px,env(safe-area-inset-left))]',
 )
-const SHELL_WIDTH = 'mx-auto w-full max-w-[1180px]'
+/** Every page's width: the one `--container-page` token (index.css). */
+const SHELL_WIDTH = 'mx-auto w-full max-w-page'
 
 /**
  * The floating bar's frame: sticky, clear of the notch, and transparent to

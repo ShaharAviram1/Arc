@@ -16,6 +16,7 @@ import {
   PosterCard,
   Rail,
   Skeleton,
+  PAGE_TITLE,
 } from '@/components/ui'
 import {
   catalogErrorMessage,
@@ -33,7 +34,6 @@ import { useEntrance } from '@/lib/entrance'
 import { OutboxProblemRows } from '@/offline/OutboxProblems'
 import { outboxRowCount, useOutboxProblems } from '@/offline/useOutbox'
 import { useHealth } from '@/lib/health'
-import { usePrefersReducedMotion } from '@/lib/media'
 import { useRecs, type RecsPage } from '@/lib/recs'
 import {
   seasonLabel,
@@ -96,15 +96,15 @@ function HealthBadge() {
   const { data, isPending, isError } = useHealth()
 
   if (isPending) {
-    return <span className="text-[var(--arc-text-muted)]">API: checking…</span>
+    return <span className="text-soft">API: checking…</span>
   }
   if (isError || !data) {
-    return <span className="text-[var(--arc-error)]">API: unreachable</span>
+    return <span className="text-error">API: unreachable</span>
   }
   return (
     <>
-      <span className="text-[var(--arc-ok)]">API: {data.status}</span>
-      <span className="ml-2 text-[var(--arc-text-muted)]">
+      <span className="text-ok">API: {data.status}</span>
+      <span className="ml-2 text-soft">
         {data.version} · {data.env}
       </span>
     </>
@@ -133,9 +133,6 @@ const TOP_GENRE_COUNT = 3
  * filtered, so it can always fill the rest.
  */
 const HERO_PICK_LIMIT = 2
-
-/** How long a hero slide holds. Long enough to read the meta line twice. */
-const HERO_INTERVAL_MS = 8000
 
 /** An entry with no score still says something; it says it from the middle. */
 const NEUTRAL_SCORE = 5
@@ -444,43 +441,30 @@ function HeroArtProbes({ items }: { items: AnimeSummary[] }) {
  * one at a time. With an episode to watch the next-episode hero takes the
  * frame and these shows are the Picked for you rail.
  *
- * It advances itself every eight seconds and stops the moment a pointer or the
- * keyboard is anywhere inside it — a card that moves out from under the button
- * you were about to press is worse than one that never moved. Under
- * `prefers-reduced-motion` it never starts: the chevrons and dots are then the
- * only way through, which is the whole carousel, just hand-driven.
+ * It never advances by itself (M22 T15), like the next-episode hero above it:
+ * a card that moves out from under the button you were about to press is
+ * worse than one that never moved. The chevrons and the dots are the way
+ * through; the next slide's pixels are fetched one step ahead.
  */
 function SeasonHero({ items }: { items: AnimeSummary[] }) {
   const [index, setIndex] = useState(0)
-  const [paused, setPaused] = useState(false)
   // What this hero has put on the list in this session. The caches it reads
   // are refetched after a write, and until that lands the button would say
   // "Add to list" over a show that is already planned.
   const [added, setAdded] = useState<number[]>([])
-  const reduced = usePrefersReducedMotion()
   const setEntry = useSetListEntry()
 
   const count = items.length
   const position = count === 0 ? 0 : Math.min(index, count - 1)
   const anime = items[position]
 
-  useEffect(() => {
-    if (count < 2 || paused || reduced) return
-    const timer = setTimeout(() => {
-      setIndex((current) => (current + 1) % count)
-    }, HERO_INTERVAL_MS)
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [count, paused, reduced, position])
-
-  // The next slide's pixels, fetched an interval before the frame swaps to
+  // The next slide's pixels, fetched a step before the frame swaps to
   // them. Knowing a picture's shape is not having it: the swap itself was
   // still a moment of empty frame while the network answered. A probe brings
   // its own copy, so what this really covers is the art no probe touches —
   // the backdrops, which is most of a season. One slide ahead and no further:
   // warming all six on load is the season's whole artwork for the sake of a
-  // carousel the viewer may not sit through.
+  // carousel the viewer may not step through.
   const upcoming = count < 2 ? undefined : items[(position + 1) % count]
   const warm = upcoming === undefined ? null : heroPixels(upcoming)
   useEffect(() => {
@@ -513,21 +497,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
   }
 
   return (
-    <section
-      aria-label={HERO_EYEBROW}
-      onMouseEnter={() => {
-        setPaused(true)
-      }}
-      onMouseLeave={() => {
-        setPaused(false)
-      }}
-      onFocus={() => {
-        setPaused(true)
-      }}
-      onBlur={() => {
-        setPaused(false)
-      }}
-    >
+    <section aria-label={HERO_EYEBROW}>
       {/* The shape travels with the url: a backdrop fills the frame on the
           first render rather than after a measurement. */}
       <HeroFrame banner={wide.url} bannerAspect={wide.aspect} poster={keyVisual(anime)}>
@@ -586,7 +556,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
                     className={cx(
                       'h-2 w-2 rounded-full transition-colors duration-200',
                       slide === position
-                        ? 'bg-[var(--arc-text)]'
+                        ? 'bg-text'
                         : 'bg-[rgba(255,255,255,0.3)] hover:bg-[rgba(255,255,255,0.55)]',
                     )}
                   />
@@ -609,7 +579,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
       </div>
 
       {setEntry.error === null ? null : (
-        <p role="alert" className="mt-2.5 text-[13px] text-[var(--arc-error)]">
+        <p role="alert" className="mt-2.5 text-[13px] text-error">
           {listErrorMessage(setEntry.error)}
         </p>
       )}
@@ -774,17 +744,17 @@ function FailureRow({ failure, onDismiss }: { failure: FailureEntry; onDismiss: 
   const linkText = failure.kind === 'mal' ? 'Sync log' : 'Show page'
 
   return (
-    <li className="flex items-baseline gap-2.5 border-t-[0.5px] border-[var(--arc-border)] px-3.5 py-2.5 text-[14px] first:border-t-0">
-      <span className="shrink-0 font-semibold text-[var(--arc-text)]">{label}</span>
-      <span className="min-w-0 flex-1 text-[var(--arc-text-muted)]">
-        <span className="text-[var(--arc-text)]">{subject}</span>
+    <li className="flex items-baseline gap-2.5 border-t-[0.5px] border-hairline-strong px-3.5 py-2.5 text-[14px] first:border-t-0">
+      <span className="shrink-0 font-semibold text-text">{label}</span>
+      <span className="min-w-0 flex-1 text-soft">
+        <span className="text-text">{subject}</span>
         {' — '}
         {failure.reason}
       </span>
       <Link
         to={to}
         className={cx(
-          'shrink-0 rounded-nav text-[13px] font-semibold text-[var(--arc-text)] underline decoration-[var(--arc-border-strong)] decoration-1 underline-offset-4 hover:decoration-[var(--arc-text)]',
+          'shrink-0 rounded-nav text-[13px] font-semibold text-text underline decoration-white/18 decoration-1 underline-offset-4 hover:decoration-text',
           FOCUS_RING,
         )}
       >
@@ -795,7 +765,7 @@ function FailureRow({ failure, onDismiss }: { failure: FailureEntry; onDismiss: 
         aria-label={`Dismiss ${label}: ${subject}`}
         onClick={onDismiss}
         className={cx(
-          'shrink-0 rounded-full px-2 py-1 text-[14px] leading-none text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+          'shrink-0 rounded-full px-2 py-1 text-[14px] leading-none text-soft hover:text-text',
           FOCUS_RING,
         )}
       >
@@ -829,7 +799,7 @@ function FailureBanner({ userId, failures }: { userId: number; failures: Failure
   return (
     <section
       aria-label={FAILURE_REGION}
-      className="mb-5 rounded-nav border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)]"
+      className="mb-5 rounded-nav border-[0.5px] border-hairline-strong bg-surface"
     >
       <ul>
         {shown.map((failure) => (
@@ -849,7 +819,7 @@ function FailureBanner({ userId, failures }: { userId: number; failures: Failure
           type="button"
           onClick={() => setExpanded(true)}
           className={cx(
-            'w-full rounded-b-nav border-t-[0.5px] border-[var(--arc-border)] px-3.5 py-2 text-left text-[13px] text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+            'w-full rounded-b-nav border-t-[0.5px] border-hairline-strong px-3.5 py-2 text-left text-[13px] text-soft hover:text-text',
             FOCUS_RING,
           )}
         >
@@ -975,7 +945,7 @@ export function Home() {
   if (home.isError) {
     return (
       <section>
-        <h1 className="sr-only">Watch Now</h1>
+        <h1 className="sr-only">Home</h1>
         <ErrorState
           message={catalogErrorMessage(home.error, HOME_ERROR)}
           pending={home.isFetching}
@@ -991,7 +961,7 @@ export function Home() {
   if (data === undefined) {
     return (
       <section>
-        <h1 className="sr-only">Watch Now</h1>
+        <h1 className="sr-only">Home</h1>
         <HomeSkeleton />
         <Footer />
       </section>
@@ -1142,9 +1112,7 @@ export function Home() {
       ) : (
         // With no hero the page has to start with something, and a frame's
         // worth of blank space is not it.
-        <h1 className="font-display text-[clamp(26px,4.5vw,34px)] leading-tight font-bold tracking-[-0.02em] text-text">
-          Watch Now
-        </h1>
+        <h1 className={PAGE_TITLE}>Home</h1>
       )}
 
       {blocks.length === 0 && !hasHero ? (
@@ -1184,7 +1152,7 @@ function Footer() {
   const { data } = useHealth()
 
   return (
-    <footer className="mt-[72px] text-[13px] text-[var(--arc-text-muted)]">
+    <footer className="mt-[72px] text-[13px] text-soft">
       <p>
         <HealthBadge />
       </p>

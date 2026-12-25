@@ -30,7 +30,24 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
  * and over the ground.
  */
 export const FOCUS_RING =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--arc-focus)]'
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+/**
+ * The one heading scale (Sora): a page's title, then a section's. A hero's
+ * title is the only larger type; dialogs and cards use their own smaller
+ * line. Callers add margins, never another size.
+ */
+export const PAGE_TITLE =
+  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+export const SECTION_TITLE =
+  'font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text'
+
+/**
+ * The poster grid (Search's results, and `Skeleton`'s `grid` shape while they
+ * load): as many 150px-or-wider columns as fit, 172px from `sm`.
+ */
+export const POSTER_GRID =
+  'grid gap-x-5 gap-y-8 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(172px,1fr))]'
 
 /**
  * A containing block (and a stacking context) for a host's own absolutely
@@ -116,8 +133,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
   secondary: 'border-[0.5px] border-hairline-strong bg-glass-raised text-text backdrop-blur-glass',
   ghost: 'bg-transparent font-medium text-soft hover:text-text',
   chip: 'border-[0.5px] border-hairline-strong bg-[rgba(255,255,255,0.05)] font-medium text-soft hover:text-text',
-  danger:
-    'border-[0.5px] border-[color-mix(in_srgb,var(--arc-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--arc-error)_12%,transparent)] text-error',
+  danger: 'border-[0.5px] border-error/40 bg-error/12 text-error',
 }
 
 /**
@@ -238,7 +254,7 @@ const CHIP_TONE: Record<ChipTone, string> = {
   airing: 'bg-amber-wash text-amber',
   soon: 'bg-[rgba(255,255,255,0.05)] text-muted',
   watched: 'bg-[rgba(255,255,255,0.08)] text-soft',
-  failed: 'bg-[color-mix(in_srgb,var(--arc-error)_16%,transparent)] text-error',
+  failed: 'bg-error/16 text-error',
   'on-device': 'bg-[rgba(47,214,195,0.18)] text-accent-bright',
   demand: 'border-[0.5px] border-[rgba(245,196,81,0.55)] text-amber',
   rewatch: 'bg-amber text-[#2a1d00]',
@@ -275,9 +291,9 @@ export function chipToneClass(tone: ChipTone, size: ChipSize = 'sm', className?:
  */
 export function inputClass(className?: string): string {
   return cx(
-    'h-11 rounded-[12px] border-[0.5px] border-hairline-strong bg-[var(--arc-surface-input)] px-3.5 text-[15px] text-text',
+    'h-11 rounded-[12px] border-[0.5px] border-hairline-strong bg-white/6 px-3.5 text-[15px] text-text',
     'placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-60 read-only:text-soft',
-    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--arc-focus)]',
+    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent',
     className,
   )
 }
@@ -294,7 +310,7 @@ export const FIELD_ERROR_CLASS = 'text-[13px] text-error'
  */
 export function rowClass(className?: string): string {
   return cx(
-    'flex w-full items-center gap-5 rounded-row px-[14px] py-3 text-left transition-colors duration-200 hover:bg-[var(--arc-surface-hover)]',
+    'flex w-full items-center gap-5 rounded-row px-[14px] py-3 text-left transition-colors duration-200 hover:bg-white/6',
     FOCUS_RING,
     className,
   )

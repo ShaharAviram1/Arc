@@ -1,14 +1,18 @@
-import { cx } from '@/components/ui/styles'
+import { cx, POSTER_GRID } from '@/components/ui/styles'
 
 /**
  * The shapes a page can be waiting for. A skeleton is the shape of the thing
  * that is coming, not a spinner: it tells you the page is a shelf of tiles
  * before the tiles arrive, and it does not move the layout when they do.
  */
-export type SkeletonShape = 'hero' | 'tile' | 'key' | 'row' | 'text'
+export type SkeletonShape = 'hero' | 'tile' | 'key' | 'grid' | 'row' | 'text'
 
 export interface SkeletonProps {
-  /** `key` (a 2:3 card) by default. */
+  /**
+   * `key` (a rail of 2:3 cards) by default; `tile` a rail of 16:9 cards;
+   * `grid` the poster grid (`POSTER_GRID`: poster, title, the status pill);
+   * `row` a list; `hero` the 21:9 frame; `text` lines.
+   */
   shape?: SkeletonShape
   /** How many to draw. Ignored by `hero`, which is always one. */
   count?: number
@@ -73,6 +77,16 @@ export function Skeleton({
       <div className="flex flex-col gap-0.5">
         {items.map((i) => (
           <Block key={i} className="h-[72px] w-full rounded-row" />
+        ))}
+      </div>
+    ) : shape === 'grid' ? (
+      <div data-skeleton-grid className={POSTER_GRID}>
+        {items.map((i) => (
+          <div key={i}>
+            <Block className="aspect-[2/3] w-full rounded-card" />
+            <Block className="mt-2.5 h-3 w-1/2 rounded-thumb" />
+            <Block className="mt-2.5 h-11 w-full rounded-full" />
+          </div>
         ))}
       </div>
     ) : shape === 'tile' ? (

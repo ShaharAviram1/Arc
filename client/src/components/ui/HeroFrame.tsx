@@ -6,7 +6,7 @@ import { PosterWash } from '@/components/ui/PosterWash'
 import { cx } from '@/components/ui/styles'
 
 /**
- * The 21:9 frame at the top of Watch Now and of a show page (M15).
+ * The 21:9 frame at the top of Home and of a show page (M15).
  *
  * It exists because the two heroes have to answer the same awkward question:
  * anime's native artwork is a 2:3 poster, and only AniList's banner is
@@ -40,7 +40,7 @@ import { cx } from '@/components/ui/styles'
  *
  * **The frame itself is always 21:9** (owner, 2026-09-12: "all heroes in the
  * homepage need to be in the same size"). It used to take the banner's own
- * ratio, clamped to between 21:9 and 3.6:1, which meant Watch Now's carousel
+ * ratio, clamped to between 21:9 and 3.6:1, which meant Home's carousel
  * changed height between slides — a 16:9 backdrop landing on 21:9 and an
  * AniList strip on 3.6:1. One fixed frame, and the choice of treatment inside
  * it is what absorbs the difference.
@@ -107,14 +107,16 @@ export function HeroFrame({
   className,
 }: HeroFrameProps) {
   const art = banner === null || banner === '' ? null : banner
-  // Keyed by the url: Watch Now cycles a single frame through several shows,
+  // Keyed by the url: Home cycles a single frame through several shows,
   // and the previous slide's banner says nothing about this one's.
   const known = useKnownAspect(art)
 
   // What the caller told us, then what anybody has measured. Null is "not
   // known yet", which is the wash.
   const aspect = bannerAspect ?? known
-  const frame = cx('w-full shadow-hero', className)
+  // 21:9 on a phone is ~150px, shorter than the title block, which the frame
+  // clips; under `sm` the frame is 4:5, about the next-episode hero's height.
+  const frame = cx('w-full shadow-hero max-sm:aspect-[4/5]', className)
 
   if (art !== null && aspect !== null && aspect <= MAX_BANNER_ASPECT) {
     return (

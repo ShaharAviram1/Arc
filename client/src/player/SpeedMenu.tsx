@@ -157,7 +157,7 @@ export function SpeedMenu({
           className={cx(
             'absolute right-0 bottom-full z-30 mb-2 flex w-36 flex-col rounded-card border-[0.5px] p-1.5',
             // Opaque, no second blur over the video (architecture §3).
-            'border-hairline-strong bg-[rgba(17,25,22,0.96)] shadow-bar',
+            'border-hairline-strong bg-surface shadow-bar',
           )}
         >
           {PLAYBACK_RATES.map((value, index) => (
@@ -175,8 +175,8 @@ export function SpeedMenu({
               }}
               className={cx(
                 'flex min-h-11 w-full items-center justify-between rounded-[10px] px-3 text-[14px] tabular-nums',
-                'text-[var(--arc-text)] hover:bg-[rgba(255,255,255,0.08)]',
-                value === rate && 'font-semibold text-[var(--arc-accent)]',
+                'text-text hover:bg-[rgba(255,255,255,0.08)]',
+                value === rate && 'font-semibold text-accent',
                 FOCUS_RING,
               )}
             >

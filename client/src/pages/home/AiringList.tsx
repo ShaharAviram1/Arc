@@ -1,6 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Artwork, CARD_CLASS, Chip, cx, FOCUS_RING, Stagger, type ChipTone } from '@/components/ui'
+import {
+  Artwork,
+  CARD_CLASS,
+  Chip,
+  cx,
+  FOCUS_RING,
+  Stagger,
+  type ChipTone,
+  SECTION_TITLE,
+} from '@/components/ui'
 import { keyVisual } from '@/lib/anime'
 import { WEEKDAY_LABELS } from '@/lib/schedule'
 import {
@@ -42,7 +51,7 @@ function AiringRow({ row, held }: { row: Appointment; held: Holdings }) {
       className={cx(
         // A grid, so a phone can give the chip a line of its own under the
         // episode while the day and the poster span both lines.
-        'grid min-h-16 grid-cols-[72px_36px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 transition-colors duration-200 hover:bg-surface-hover',
+        'grid min-h-16 grid-cols-[72px_36px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 transition-colors duration-200 hover:bg-white/6',
         'sm:grid-cols-[92px_36px_minmax(0,1fr)_auto] sm:gap-x-4 sm:px-5',
         FOCUS_RING,
       )}
@@ -103,9 +112,7 @@ export function AiringList({ rows, held, enter, action }: AiringListProps) {
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
-          {AIRING_TITLE}
-        </h2>
+        <h2 className={SECTION_TITLE}>{AIRING_TITLE}</h2>
         {action}
       </div>
       <Stagger

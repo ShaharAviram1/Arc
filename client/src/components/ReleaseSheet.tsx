@@ -49,7 +49,7 @@ function percent(value: number | null): string | null {
 function CurrentLine({ current }: { current: CurrentRelease | null | undefined }) {
   if (current === undefined) return null
   if (current === null) {
-    return <p className="text-[14px] text-[var(--arc-text-muted)]">Nothing is downloading yet.</p>
+    return <p className="text-[14px] text-soft">Nothing is downloading yet.</p>
   }
   const facts = [
     current.kind === 'batch' ? 'Pack' : 'Single',
@@ -59,10 +59,8 @@ function CurrentLine({ current }: { current: CurrentRelease | null | undefined }
   return (
     <div>
       <p className={LABEL_CLASS}>Downloading now</p>
-      <p className="mt-1 text-[14px] break-words text-[var(--arc-text)]">
-        {current.title ?? 'Unnamed release'}
-      </p>
-      <p className="mt-0.5 text-[13px] text-[var(--arc-text-muted)]">{facts.join(' · ')}</p>
+      <p className="mt-1 text-[14px] break-words text-text">{current.title ?? 'Unnamed release'}</p>
+      <p className="mt-0.5 text-[13px] text-soft">{facts.join(' · ')}</p>
     </div>
   )
 }
@@ -101,21 +99,16 @@ function CandidateRow({
           onChange={onPick}
         />
         <span className="min-w-0 flex-1">
-          <span
-            className="block text-[14px] break-words text-[var(--arc-text)]"
-            title={candidate.title}
-          >
+          <span className="block text-[14px] break-words text-text" title={candidate.title}>
             {candidate.title}
           </span>
-          <span className="mt-0.5 block text-[13px] text-[var(--arc-text-muted)] tabular-nums">
+          <span className="mt-0.5 block text-[13px] text-soft tabular-nums">
             {candidateFacts(candidate)}
           </span>
           {current ? (
-            <span className="mt-0.5 block text-[13px] text-[var(--arc-text-muted)]">
-              Downloading now
-            </span>
+            <span className="mt-0.5 block text-[13px] text-soft">Downloading now</span>
           ) : candidate.reason !== null ? (
-            <span className="mt-0.5 block text-[13px] text-[var(--arc-warn)]">
+            <span className="mt-0.5 block text-[13px] text-warn">
               {candidate.acceptable
                 ? candidate.reason
                 : `Arc would not take it: ${candidate.reason}`}
@@ -214,7 +207,7 @@ export function ReleaseSheet({
 
             <div className="mt-4">
               {releases.isPending ? (
-                <p role="status" className="text-[14px] text-[var(--arc-text-muted)]">
+                <p role="status" className="text-[14px] text-soft">
                   {SEARCHING}
                 </p>
               ) : releases.isError ? (
@@ -233,7 +226,7 @@ export function ReleaseSheet({
                   </button>
                 </div>
               ) : releases.data.candidates.length === 0 ? (
-                <p className="text-[14px] text-[var(--arc-text-muted)]">{NOTHING_FOUND}</p>
+                <p className="text-[14px] text-soft">{NOTHING_FOUND}</p>
               ) : (
                 <fieldset>
                   <legend className={LABEL_CLASS}>Releases on Nyaa</legend>
@@ -275,7 +268,7 @@ export function ReleaseSheet({
                   choose.reset()
                 }}
               />
-              <p className="text-[13px] text-[var(--arc-text-muted)]">{PASTE_HINT}</p>
+              <p className="text-[13px] text-soft">{PASTE_HINT}</p>
             </div>
           </div>
 
@@ -293,7 +286,7 @@ export function ReleaseSheet({
               >
                 {choose.isPending ? 'Starting…' : USE}
               </button>
-              <p className="text-[13px] text-[var(--arc-text-muted)]">
+              <p className="text-[13px] text-soft">
                 {scope.kind === 'trip'
                   ? 'It replaces the current downloads of these episodes.'
                   : 'It replaces what is downloading now.'}
@@ -364,7 +357,7 @@ export function EpisodeMoreMenu({
           className={cx(
             // Opaque, no blur (M22: menus never stack a blur on a blur).
             'absolute top-full right-0 z-30 mt-2 w-[13rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar',
-            'border-hairline-strong bg-[rgba(17,25,22,0.98)]',
+            'border-hairline-strong bg-surface',
           )}
         >
           <button
