@@ -2479,7 +2479,7 @@ The owner's decisions (2026-12-25):
 
 The plan's recommendations, adopted as the orchestrator's calls on the
 owner's delegation ("i trust you to make it awesome"), each revertible:
-motion CSS only, no library (spec §5); the Home hero is the next episode
+the Home hero is the next episode
 and the recommendations a "Picked for you" rail (FR-W1); the nav labels
 Home · Schedule · My list, the phone tabs Home · Schedule · My list · Offline
 and the account sheet with Log out, "Watch Now" renamed Home (§5); additive
@@ -2499,7 +2499,10 @@ D days untouched, ended by a device report, a finish or a withdraw, shelved
 `kept_on_device`, prepared for streaming as normal and never through the
 trip-only path (FR-A17, FR-D2); token sign-in deferred to M23.
 
-Still open: how the two font files are packaged (T1a; spec §9); the mail
+Decided by the owner later the same day (2026-12-25, "use as many fonts as
+you want. regarding motion-use library"): the fonts come in as
+`@fontsource-variable` packages and motion is built with the Motion library
+(spec §5, §9). Still open: the mail
 provider, relay on 587 recommended (needed before T16 sends a real email;
 spec §9).
 
