@@ -2512,7 +2512,7 @@ address an hour; plain-text email bodies.
 One Writer at a time, a Validator on every task, a Reviewer where marked.
 T3 and T4–T6 deliver value apart from the restyle and may land earlier;
 migrations are three linear revisions, T4 → T5 → T6.
-- [ ] **T0 — Docs first** (S, Validator). Spec §5 page table, navigation
+- [x] **T0 — Docs first** (S, Validator; verified by the orchestrator 2026-12-25: docs-only diff of four files read, the seven new FR ids defined once each, CLAUDE.md clause (e) checked against FR-A17, merged at the m22-t0-docs merge). Spec §5 page table, navigation
       and Motion, FR-W1, FR-S5, FR-S9, FR-S10, new FR-S11, new §4.11
       FR-E1–FR-E4, §2, §3, new FR-D6, FR-D1–FR-D3, new FR-A17, FR-A10,
       FR-T2, FR-U1, §7, §8, §9, decision log; architecture §1, §2 job
