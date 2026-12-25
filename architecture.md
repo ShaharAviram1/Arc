@@ -3142,6 +3142,55 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   `chromeShown`, else 0. The top bar never moves subtitles. The doc block at
   the top of `Player.tsx` about burned subtitles under a 12 px bar is
   superseded. Given up: the viewer's iOS system caption style.
+- **The player's chrome, as built (M22 T9, spec §5 Player, FR-S5).**
+  Glass pills over the picture, no panel: white at 12 % with a 12 px
+  backdrop blur each, never a blurred layer on another (menus are opaque).
+  *Top bar*: back (48 px, 44 on a phone), the title in Sora over
+  "Episode N · title", the **rendition chip** (`renditionChip`: "720p ·
+  original" for a remux, "· converted" for the burn-in transcode plus its
+  subtitle language "in the picture", "Device copy" for a file; `md` and up)
+  and `OfflineButton variant="player"` restyled to the same glass. *Centre
+  transport*: ±10 s discs (52/60 px) and the teal play disc (72/88 px), with
+  the `Episodes` nav's two links laid over the row's ends (after the
+  transport in the document). *Bottom block* = `barRef`, `role="group"`
+  "Player controls": the scrubber (6 px track, 44 px hit area, live front in
+  amber, buffered, played in teal, knob) over the pills — **Skip 1:25**
+  (`skip(85)` through `seekTo`, so a live stream's front still governs it;
+  shown while `position < 300` and 85 s ahead is inside the episode),
+  **Mark watched** (same three states and names, a disc on a phone, words
+  from `sm`), then **CC** (name "Subtitles", the language as `aria-hidden`
+  text from `md`), the **audio chip** (`Audio · Japanese` via
+  `Intl.DisplayNames`, a non-interactive span, `md` and up), the **speed
+  menu** (`player/SpeedMenu.tsx`: a menu button "Speed 1×" over
+  `role="menu"` of `menuitemradio` 0.75–2; arrows/Home/End/Enter/Space/
+  Escape/Tab, focus returns to the pill, every handled key
+  `preventDefault`ed so the window shortcuts skip it; the rate is set as
+  `playbackRate` and `defaultPlaybackRate`, re-applied on `loadedmetadata`,
+  held for this playback only — nothing stored or sent; open holds the
+  chrome) and fullscreen. Every control ≥ 44 px; the bars sit inside the
+  safe-area insets. *Motion*: the washes and the centre fade, the top bar
+  and the bottom block fade and slide 8 px (`m.div`, `initial={false}`,
+  200 ms, opacity and transform only; `MotionProvider` skips it under
+  reduced motion). The block stays mounted while hidden and its slide is a
+  transform, so `useBarClearance` (offsets) measures it where it rests: the
+  subtitles (via `HlsVideo`), the toast shelf, the end card and the fatal
+  strip all sit at its measured top + 16 px (fallbacks before a
+  measurement). The page measures through a container element held in
+  state, because `PlayerView` mounts on its loading view. *End card*: a
+  glass card bottom-right above the block with an "Up next" kicker; once
+  the media has **ended** and Next episode is on offer it reads "Next in
+  N s" with a 40 px ring (`CountdownRing`: `stroke-dashoffset` from the
+  seconds left, overridden by the `arc-countdown` keyframes the length of the
+  countdown unless reduced motion) and at zero opens the next episode —
+  **only when it is ready** (`next.ready`, which `loadPlayInfo` also sets
+  for a downloaded neighbour). The countdown never demands: a next episode
+  that is only fetchable gets the ordinary Next button and no countdown,
+  and only the press demands it (the acquisition non-negotiable; fix round,
+  2026-12-25). The primary keeps its name "Next episode". No countdown for
+  Next season, with no next episode, after a report or mark that answered
+  `rewatch_ended` (the pass's last episode), or once playback starts again
+  after the end. Keep watching and Escape cancel it with the card. This
+  replaces "`ended` advances nothing on its own" below.
 - **`/play` for any aired episode (M21 T4, spec FR-A14, FR-W7).**
   `GET /api/episodes/{id}/play` (`api/playback.py`) answers in this order:
   an open demand of the caller's → waiting (`pending`); a trip copy the
@@ -8771,3 +8820,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T2) — **Shell and navigation as built.** Route cross-fades are asked for once, by wrapping `router.navigate` (`withRouteTransitions`, `app/router.tsx`), not per link; no transition into or out of the Player or when only the query changes. The account sheet is a dialog (popover on wide screens, modal bottom sheet on phones, portalled out of the blurred bar); the brake chip sits in the bar and again above Log out; the downloads badge counts this device's queued, preparing and downloading copies; the phone tab bar is named "Main" like the wide nav; "Watch Now" is "Home" in the shell (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T13) — **Browse pages restyled** (Schedule, My List, Browse, Recommendations; client only, no behaviour, route or label change). Sora titles; the new primitives (`PosterCard` in `AnimeCard`, `ProgressBar` for My List's season progress, state `Chip`s for the imported badge, airing state, Today and the runs left today, `Button` for the season, page and timezone controls); skeletons drawn in each page's final layout. Entrances: a list shown from a cached answer is there at once on the page's first paint, a list that arrives later (or a new view: a moved day window, a new run) rises in, and a refetch never replays it — `useEntrance` (`client/src/lib/entrance.ts`) feeds `Stagger`'s `appear` and `ProgressBar`'s `grow`; Schedule's rows use the CSS `stagger` utility, fixed per column at mount, so each stays the list's own `<li>`. Schedule's followed-row rule and today's heading moved from ember to teal.
+- 2026-12-25 (M22 T9) — **Player chrome as built** (§5.4a "The player's chrome, as built"). Client only. The bottom block is `barRef` and slides by transform so every measurement stays put; the toasts, end card and fatal strip moved from fixed 108 px to the block's measured top; the episode arrows flank the centre transport inside the `Episodes` nav; the rendition and audio chips replace the "subs en, audio ja" suffix under the title; the speed menu is per playback (not stored); the countdown stops if playback resumes after the end.
+- 2026-12-25 (M22 T9 fix round) — **The Next countdown runs only to a ready episode and never demands** (§5.4a, spec FR-S5): reaching zero is not a user-originated press, so a fetchable next episode gets Next with no countdown.
