@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider, useLocation, useParams } from 'reac
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnimeDetail, EpisodeOut, Rewatch, ShowDemand } from '@/lib/anime'
 import { wantsDemand } from '@/lib/playback'
+import { MotionProvider } from '@/components/ui/motion'
 import { createQueryClient } from '@/lib/queryClient'
 import { Show } from '@/pages/Show'
 import { FRIEREN, FRIEREN_DETAIL } from '@/test/animeFixtures'
@@ -59,7 +60,9 @@ function renderShow() {
   )
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
 }

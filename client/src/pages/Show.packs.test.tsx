@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnimeDetail } from '@/lib/anime'
+import { MotionProvider } from '@/components/ui/motion'
 import { createQueryClient } from '@/lib/queryClient'
 import { Show } from '@/pages/Show'
 import { FRIEREN, FRIEREN_DETAIL } from '@/test/animeFixtures'
@@ -34,7 +35,9 @@ function renderShow() {
   })
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
 }
