@@ -21,11 +21,16 @@ export interface SkeletonProps {
   className?: string
 }
 
-const PULSE = 'animate-arcpulse bg-[rgba(255,255,255,0.07)]'
+/**
+ * The raised surface with a soft band of light sweeping across it (the CSS
+ * `skeleton-sweep` utility: `translateX` on a pseudo-element; still under
+ * reduced motion).
+ */
+const SWEEP = 'skeleton-sweep'
 
 /** One placeholder block. */
 function Block({ className }: { className?: string }) {
-  return <div aria-hidden className={cx(PULSE, className)} />
+  return <div aria-hidden data-skeleton-block className={cx(SWEEP, className)} />
 }
 
 /** A tile-shaped skeleton: the artwork, then the title and meta lines. */
@@ -40,7 +45,8 @@ function Tile({ aspect, radius }: { aspect: string; radius: string }) {
 }
 
 /**
- * Loading, in the shape of what is loading.
+ * Loading, in the shape of what is loading, with a sweep of light (M22)
+ * rather than a pulse.
  *
  * `role="status"` with a visually hidden sentence, because the blocks
  * themselves are `aria-hidden`: a screen reader has nothing to read in a
@@ -70,18 +76,18 @@ export function Skeleton({
         ))}
       </div>
     ) : shape === 'tile' ? (
-      <div className="flex gap-6 overflow-hidden">
+      <div className="flex gap-4 overflow-hidden">
         {items.map((i) => (
-          <div key={i} className="w-[280px] shrink-0">
-            <Tile aspect="aspect-[16/9]" radius="rounded-art" />
+          <div key={i} className="w-[260px] shrink-0 sm:w-[316px]">
+            <Tile aspect="aspect-[16/9]" radius="rounded-card" />
           </div>
         ))}
       </div>
     ) : (
-      <div className="flex gap-6 overflow-hidden">
+      <div className="flex gap-4 overflow-hidden">
         {items.map((i) => (
-          <div key={i} className="w-[172px] shrink-0">
-            <Tile aspect="aspect-[2/3]" radius="rounded-art" />
+          <div key={i} className="w-[156px] shrink-0 sm:w-[176px]">
+            <Tile aspect="aspect-[2/3]" radius="rounded-card" />
           </div>
         ))}
       </div>

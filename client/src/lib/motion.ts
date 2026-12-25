@@ -19,7 +19,8 @@
  * `domAnimation` covers animations, variants, exit animations and the hover,
  * tap and focus gestures. It does **not** carry layout animations (`layout`,
  * `layoutId`) or drag; those need `domMax`. A sliding indicator therefore
- * animates a measured `x` and `scaleX` with {@link indicatorTransition}.
+ * animates a measured `x` with {@link indicatorTransition}, taking the new
+ * item's size at once (`components/ui/SlidingIndicator.tsx`).
  */
 
 import type { CSSProperties } from 'react'
@@ -78,13 +79,13 @@ export const tween: Transition = { duration: DURATION[3], ease: EASE_ARC }
 /** A firm spring for press and lift: settles fast, barely overshoots. */
 export const pressSpring: Transition = { type: 'spring', stiffness: 520, damping: 32, mass: 0.6 }
 
-/** The spring a sliding indicator (the nav pill, a segmented control) moves on. */
-export const indicatorTransition: Transition = {
-  type: 'spring',
-  stiffness: 420,
-  damping: 38,
-  mass: 0.8,
-}
+/**
+ * What a sliding indicator (the nav pill, a segmented control) moves on: a
+ * 240 ms ease-out quint, not a spring (M22 T1b fix). A known length is what
+ * the labels' ink swap is timed against (`INDICATOR_INK_SWAP`), it settles
+ * well inside the ~280 ms the pill may take, and it never overshoots.
+ */
+export const indicatorTransition: Transition = { duration: 0.24, ease: EASE_OUT_QUINT }
 
 /** Rise 8px out of transparency. `initial="hidden" animate="visible"`. */
 export const rise: Variants = {
