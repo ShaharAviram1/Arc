@@ -7,9 +7,11 @@ Three levels of access, used as annotations on a route or as a router-wide
 * :data:`CurrentUser` — 401 ``not authenticated`` if there is nobody.
 * :data:`AdminUser` — additionally 403 ``admin required`` for a non-admin.
 
-Every ``/api`` route except ``/api/health``, the login/logout pair, and the
-two public invite routes takes one of the latter two (spec §7: "all API and
-media routes require a session").
+Every ``/api`` route except ``/api/health``, the login/logout pair, the
+two public invite routes and, since M22, the public password routes
+(``/api/auth/options``, ``/api/auth/password/forgot`` and the two
+``/api/auth/password/reset/{token}`` routes) takes one of the latter two
+(spec §7: "all API and media routes require a session").
 
 It is also where the **row-id path parameters** live (:data:`AnimeId` and
 friends). Every id in Arc is a ``BIGSERIAL``, and a bare ``int`` in a path
@@ -29,6 +31,7 @@ from fastapi import Path as PathParam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
+from arc.core.security import hash_token
 from arc.db import get_session
 from arc.models import User, UserRole
 from arc.services.auth import COOKIE_NAME, resolve_session
@@ -41,6 +44,13 @@ ADMIN_REQUIRED = "admin required"
 #: session's row forward. Read by
 #: :class:`arc.api.csrf.SessionRefreshMiddleware`, which re-issues the cookie.
 SESSION_REFRESHED_UNTIL = "session_refreshed_until"
+
+#: ``request.state`` attribute holding the id (``sha256`` of the token) of the
+#: session this request was authenticated by, once :func:`get_optional_user`
+#: has resolved one. M22 (FR-E4): changing a password ends every *other*
+#: session, and this is how the route knows which one is its own without
+#: reading the cookie itself — a later token sign-in (M23) sets it the same way.
+SESSION_ID = "auth_session_id"
 
 #: Marker for "the cookie has not been looked up yet on this request".
 _UNSET = object()
@@ -122,13 +132,16 @@ async def get_optional_user(
     def refreshed(until: datetime) -> None:
         setattr(request.state, SESSION_REFRESHED_UNTIL, until)
 
+    token = request.cookies.get(COOKIE_NAME)
     user = await resolve_session(
         session,
-        request.cookies.get(COOKIE_NAME),
+        token,
         ttl=settings.session_ttl,
         on_extend=refreshed,
     )
     request.state.auth_user = user
+    if user is not None and token:
+        setattr(request.state, SESSION_ID, hash_token(token))
     return user
 
 
@@ -164,6 +177,7 @@ __all__ = [
     "MAX_ID",
     "MIN_ID",
     "NOT_AUTHENTICATED",
+    "SESSION_ID",
     "SESSION_REFRESHED_UNTIL",
     "AdminUser",
     "AnimeId",

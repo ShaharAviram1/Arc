@@ -53,6 +53,7 @@ from arc.services.catalog.names import CATALOG_PRIORITY
 from arc.services.catalog.offline import jobs as offline_jobs  # noqa: F401  (registers handlers)
 from arc.services.catalog.offline.names import IMPORT_OFFLINE
 from arc.services.catalog.seasons import current_season
+from arc.services.email import jobs as email_jobs  # noqa: F401  (registers handlers)
 from arc.services.jobs import enqueue, requeue_orphans, requeue_stale, run_worker_loop
 
 # Re-exported: the liveness file is written here and read by ``--check`` and by

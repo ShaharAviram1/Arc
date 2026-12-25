@@ -163,6 +163,61 @@ _REQUIRED: tuple[tuple[str, str], ...] = (
 )
 
 
+def email_warnings(settings: Settings) -> list[ConfigWarning]:
+    """A half-done account-email configuration (M22, spec FR-E1).
+
+    Warnings, never errors: with no SMTP at all Arc is complete (resets are
+    copied links), so ``/api/health``'s count must still reach zero. Only a
+    configuration that was *started* is checked — nothing set is nothing to
+    warn about.
+    """
+    found: list[ConfigWarning] = []
+    host, sender = settings.smtp_host, settings.smtp_from
+    if host and not sender:
+        found.append(
+            ConfigWarning(
+                key="SMTP_FROM",
+                message=(
+                    "not set while SMTP_HOST is; email counts as not configured, so no "
+                    "reset link or invite is emailed"
+                ),
+                level="warning",
+            )
+        )
+    if sender and not host:
+        found.append(
+            ConfigWarning(
+                key="SMTP_HOST",
+                message=(
+                    "not set while SMTP_FROM is; email counts as not configured, so no "
+                    "reset link or invite is emailed"
+                ),
+                level="warning",
+            )
+        )
+    password = settings.smtp_password.get_secret_value() if settings.smtp_password else ""
+    if settings.smtp_user and not password:
+        found.append(
+            ConfigWarning(
+                key="SMTP_PASSWORD",
+                message="not set while SMTP_USER is; the SMTP login will fail",
+                level="warning",
+            )
+        )
+    if host and settings.smtp_tls == "none":
+        found.append(
+            ConfigWarning(
+                key="SMTP_TLS",
+                message=(
+                    "is 'none' in production; reset links and the SMTP password travel "
+                    "unencrypted (use 'starttls' or 'tls' unless the relay is on this host)"
+                ),
+                level="warning",
+            )
+        )
+    return found
+
+
 def warnings(settings: Settings) -> list[ConfigWarning]:
     """Every production configuration problem, in a stable order.
 
@@ -231,6 +286,8 @@ def warnings(settings: Settings) -> list[ConfigWarning]:
                 level="warning",
             )
         )
+
+    found.extend(email_warnings(settings))
 
     # Match suggestions (M13) ride the same provider chain as the
     # recommendations (§5.2, §5.6), so the question is not "is there an
@@ -380,6 +437,7 @@ __all__ = [
     "ConfigWarning",
     "Level",
     "count",
+    "email_warnings",
     "errors",
     "is_local_origin",
     "is_placeholder",

@@ -83,6 +83,8 @@ async def test_the_token_is_never_shown_again(admin_client: AsyncClient) -> None
         "created_at",
         "expires_at",
         "used_at",
+        "sent_at",
+        "emailed",
         "status",
     }
     assert str(created["token"]) not in listed.text

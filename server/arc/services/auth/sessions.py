@@ -142,6 +142,23 @@ async def delete_session(db: AsyncSession, token: str | None) -> bool:
     return bool(result.rowcount)
 
 
+async def delete_user_sessions(
+    db: AsyncSession, user_id: int, *, except_id: str | None = None
+) -> int:
+    """Drop every session of ``user_id`` except ``except_id``; returns how many went.
+
+    M22 (spec FR-E2, FR-E4): a password reset ends **every** session of the
+    user (``except_id=None``), a change every *other* one (``except_id`` the
+    caller's own session id, i.e. ``sha256`` of its token). By ``user_id``, so
+    it covers any later kind of session too (M23). Not committed.
+    """
+    statement = delete(Session).where(Session.user_id == user_id)
+    if except_id is not None:
+        statement = statement.where(Session.id != except_id)
+    result = cast("CursorResult[Any]", await db.execute(statement))
+    return max(result.rowcount, 0)
+
+
 async def purge_expired(db: AsyncSession) -> int:
     """Delete every session past its expiry; returns how many went.
 
@@ -164,6 +181,7 @@ __all__ = [
     "NewSession",
     "create_session",
     "delete_session",
+    "delete_user_sessions",
     "purge_expired",
     "resolve_session",
 ]

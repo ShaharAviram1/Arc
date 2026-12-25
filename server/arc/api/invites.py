@@ -45,7 +45,11 @@ from arc.services.auth import (
     normalize_email,
     revoke,
 )
+from arc.services.auth.invites import create_emailed_invite
 from arc.services.auth.users import DEFAULT_TIMEZONE
+from arc.services.email import names as email_jobs
+from arc.services.email.config import email_configured
+from arc.services.email.sender import is_plain_address
 
 router = APIRouter(prefix="/api/invites", tags=["invites"])
 
@@ -57,6 +61,8 @@ EMAIL_TAKEN = "email already registered"
 #: same reason ``EMAIL_TAKEN`` is a 409.
 EMAIL_MISMATCH = "email does not match invite"
 EMAIL_REQUIRED = "email is required for this invite"
+#: M22 (FR-E3): an invite to be emailed must name one plain address.
+NOT_AN_ADDRESS = "not an email address an invite can be sent to"
 
 #: Longest IANA timezone name worth accepting ("America/Argentina/…" is 32).
 MAX_TIMEZONE_LENGTH = 64
@@ -93,6 +99,11 @@ class InviteCreate(BaseModel):
     #: Bind the invite to one address, or leave it open for any address.
     email: str | None = Field(default=None, max_length=MAX_EMAIL_LENGTH)
     expires_in_hours: int = Field(default=DEFAULT_EXPIRY_HOURS, ge=1, le=MAX_EXPIRY_HOURS)
+    #: M22 (FR-E3): email the link to ``email`` instead of showing it. Honoured
+    #: only for an invite bound to an address while email is configured;
+    #: otherwise the invite is a link shown once, exactly as before
+    #: (``emailed`` in the answer says which happened).
+    send_email: bool = False
 
 
 class InviteCreated(BaseModel):
@@ -100,14 +111,16 @@ class InviteCreated(BaseModel):
 
     ``token`` and ``url`` appear here and nowhere else, ever: the database
     holds only ``sha256(token)``, so an admin who loses the link must issue a
-    new invite.
+    new invite. Both are ``None`` for an emailed invite (``emailed``): the
+    ``invite_email`` job mints the token and nobody but the invitee sees it.
     """
 
     id: int
     email: str | None
     expires_at: datetime
-    token: str
-    url: str
+    token: str | None
+    url: str | None
+    emailed: bool = False
 
 
 class InviteOut(BaseModel):
@@ -119,6 +132,12 @@ class InviteOut(BaseModel):
     created_at: datetime
     expires_at: datetime
     used_at: datetime | None
+    #: M22: when the ``invite_email`` job sent it; ``None`` for a shown link.
+    sent_at: datetime | None
+    #: M22: the admin asked for it to be emailed. With ``sent_at`` null that
+    #: reads "not sent" — still queued, retrying, or failed for good (the job
+    #: is in Jobs).
+    emailed: bool
     status: Literal["pending", "used", "expired"]
 
 
@@ -154,6 +173,8 @@ def _rendered(invite: Invite) -> InviteOut:
         created_at=invite.created_at,
         expires_at=invite.expires_at,
         used_at=invite.used_at,
+        sent_at=invite.sent_at,
+        emailed=invite.emailed,
         status=invite_status(invite),
     )
 
@@ -170,13 +191,38 @@ async def create(
     session: SessionDep,
     settings: SettingsDep,
 ) -> InviteCreated:
+    # Normalised first, so that what an admin sees in the 201 is what the
+    # invite is actually bound to (the invitee is matched against the stored,
+    # lowercased address) and a blank or all-space address is no address at
+    # all: an open link, never an email to nobody.
+    email = normalize_email(body.email) if body.email and body.email.strip() else None
+    if body.send_email and email and email_configured(settings):
+        if not is_plain_address(email):
+            # Refused here rather than in five failing job attempts.
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=NOT_AN_ADDRESS
+            )
+        invite = await create_emailed_invite(
+            session,
+            created_by=admin.id,
+            email=email,
+            expires_in_hours=body.expires_in_hours,
+        )
+        await email_jobs.enqueue_invite(session, invite.id)
+        await session.commit()
+        return InviteCreated(
+            id=invite.id,
+            email=invite.email,
+            expires_at=invite.expires_at,
+            token=None,
+            url=None,
+            emailed=True,
+        )
+
     created = await create_invite(
         session,
         created_by=admin.id,
-        # Normalised here as well as in the service, so that what an admin
-        # sees in the 201 is what the invite is actually bound to: the invitee
-        # is matched against the stored, lowercased address.
-        email=normalize_email(body.email) if body.email else None,
+        email=email,
         expires_in_hours=body.expires_in_hours,
     )
     await session.commit()
@@ -294,6 +340,7 @@ __all__ = [
     "EMAIL_REQUIRED",
     "EMAIL_TAKEN",
     "INVITE_NOT_FOUND",
+    "NOT_AN_ADDRESS",
     "RATE_LIMITED",
     "check_invite_rate_limit",
     "router",
