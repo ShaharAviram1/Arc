@@ -2194,16 +2194,29 @@ is its only user, and uses it daily.
      refused with the reason: a MyAnimeList write (an interrupt between the
      write and its log row would break FR-M5 and FR-M7), a release search
      (it adds a torrent before it commits), the qBittorrent changes (they act
-     outside Arc and take seconds), and the deletes (`delete_episode_files`,
-     the retention sweep, a trip's release, `offline_settle`), which remove
-     files before writing the rows. A stop that arrives after the job has
-     finished changes nothing.
+     outside Arc and take seconds) and the qBittorrent poll (it deletes,
+     rechecks, stops and starts torrents before it commits), a MyAnimeList
+     list import (a token refresh it makes is saved only when it finishes,
+     and MyAnimeList rotates the refresh token, so an interrupt would lose
+     the new token and force the user to link again), and the deletes
+     (`delete_episode_files`, the retention sweep, a trip's release,
+     `offline_settle`), which remove files before writing the rows. Stop on
+     a running job of such a type is refused with the reason, but the
+     request is kept, so the job may be released once it has gone
+     unanswered for 60 seconds (item 4). A stop that arrives after the job
+     has finished changes nothing, and an admin's stop is never undone by a
+     worker restart or shutdown: such a job ends `cancelled` and its cleanup
+     runs.
   4. **A stuck job: Release.** A running job whose worker has stopped
      beating, or whose stop has gone unanswered for 60 seconds, may be
      released — put back in the queue or cancelled — with a warning, and a
      typed confirmation, that if the worker is in fact alive the job may run
-     twice (handlers are idempotent). This is the only way to end a stuck job
-     of a type that is never interrupted. Release is refused otherwise.
+     twice (handlers are idempotent) — for a type that is never interrupted,
+     that the old run may still complete its step outside Arc, so Cancel is
+     the safe choice. This is the only way to end a stuck job of a type that
+     is never interrupted. Release is refused otherwise. A job released with
+     Cancel gets its type's stop cleanup from the worker, so an episode it
+     was preparing becomes retryable without a restart.
   5. **Recurring tasks**: a panel lists each scheduled task with its last
      run (status and time) and its next run, and **Run now** queues one
      immediately (deduplicated with a waiting one). Running a task by hand
@@ -2215,15 +2228,17 @@ is its only user, and uses it daily.
      (running ones finish); the pause is stored, so it survives a restart;
      the Admin header shows a chip naming the paused types, and the summary
      lists them. Before pausing, the type's warning is shown — for example
-     `poll_qbit` "finished downloads are not ingested; trips stall",
-     `compute_wants` "list changes are not acted on and nothing is
-     released", `mal_push` "MyAnimeList writes wait", and the remux and
+     `poll_qbit` "finished downloads are not picked up, stalled torrents are
+     not given up, and finished torrents may keep seeding", `compute_wants`
+     "downloads nobody wants any more keep downloading, and nothing new is
+     asked for", `mal_push` "MyAnimeList writes wait", and the remux and
      transcode types "nothing new becomes playable". Run now on a paused
      type is refused.
   7. **Job detail**: a drawer per job with its payload, stage and progress,
      attempts, timestamps, stop and release information, the full last
      error, and the job's **last 50 log lines** (at most 4 KB, kept when the
-     job finishes).
+     run did not end `done` or logged a warning; shown in the detail only,
+     never in the list).
   8. **Filters**: by type, by status, and **stuck** (running with a stop
      pending, or holding its lock for over 30 minutes while the worker's
      heartbeat is stale).
@@ -3917,3 +3932,13 @@ through the same edge, without the grace period.
 - 2026-12-25 (owner, later) — **Motion uses a library; fonts are free.** "use as many fonts as you want. regarding motion-use library": the motion layer is built with the Motion library instead of CSS only (§5 "Motion"), and the webfonts come in as `@fontsource-variable` packages, more families allowed (§9).
   Roadmap M15's design-pass and layout items and M17's email item moved
   into M22.
+- 2026-12-25 (orchestrator, on the T4 Reviewer's confirmation) — FR-D6 item 3:
+  `mal_import` is never interrupted (a rotated MyAnimeList refresh token
+  would be lost and the user forced to link again), and so is `poll_qbit`
+  (it changes qBittorrent before it commits); Stop on a never type is
+  refused but recorded, which opens Release after 60 s with a "Cancel is the
+  safe choice" warning; an admin's stop survives a restart or shutdown.
+  Item 4: a release with Cancel gets the type's cleanup. Item 6: honest
+  pause warnings for `poll_qbit` and `compute_wants` (both stay pausable).
+  Item 7: the log tail is kept only for a run that did not end `done` or
+  that warned, and is in the job detail only.
