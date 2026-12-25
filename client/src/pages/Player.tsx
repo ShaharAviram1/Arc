@@ -1286,8 +1286,10 @@ function CountdownRing({ left, total }: { left: number; total: number }) {
  *
  * **Auto-advance** (FR-S5, M22): once the media has *ended* (`countdown`),
  * and only while Next episode is on offer, the card counts ten seconds down
- * — "Next in 10 s" with the ring — and then does what Next episode does: a
- * ready one opens, a fetchable one is demanded and opens the waiting player.
+ * — "Next in 10 s" with the ring — and then opens it, **only when it is
+ * ready** (here or on the server). One that would have to be fetched gets
+ * the ordinary Next button and no countdown: the countdown is not a press,
+ * and nothing but an explicit press may demand an episode.
  * Keep watching or Escape cancels it with the card. Never for Next season
  * (no countdown at a season's end), never at the end of a rewatch pass (the
  * player says so through `countdown`), and never with no next episode.
@@ -1352,28 +1354,31 @@ function EndOverlay({
     )
   }
 
-  /** Next episode is the card's primary: the only thing a countdown leads to. */
-  const nextOffered = next !== null && (next.ready || (fetchable && refused === null))
-  const counting = countdown && nextOffered && !asking
+  /**
+   * The countdown leads only to a next episode that is **ready** — on the
+   * server, or on this device (`loadPlayInfo` marks a downloaded neighbour
+   * ready). A countdown reaching zero is not a press, so it never demands an
+   * episode (the acquisition non-negotiable: a fetch on demand needs the
+   * viewer's explicit play); a fetchable one gets the ordinary Next button
+   * and waits for it.
+   */
+  const counting = countdown && next !== null && next.ready
   const [left, setLeft] = useState(COUNTDOWN_SECONDS)
-  // One second at a time; at zero, the same as pressing Next episode. Every
-  // state change and the navigation happen in the timer, never in the body.
+  // One second at a time; at zero, the ready episode opens. Every state
+  // change and the navigation happen in the timer, never in the body.
   useEffect(() => {
-    if (!counting || next === null) return
+    if (!counting) return
     const timer = window.setTimeout(() => {
       if (left > 1) {
         setLeft(left - 1)
         return
       }
       setLeft(0)
-      if (next.ready) void navigate(`/watch/${String(next.id)}`)
-      else fetchNext()
+      void navigate(`/watch/${String(next.id)}`)
     }, 1000)
     return () => {
       window.clearTimeout(timer)
     }
-    // `fetchNext` is rebuilt every render; the timer only needs today's.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [counting, left, next, navigate])
 
   return (

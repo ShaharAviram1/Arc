@@ -329,23 +329,53 @@ describe('the end card’s countdown (FR-S5, M22)', () => {
     expect(screen.queryByText(/Next in/)).not.toBeInTheDocument()
   })
 
-  it('demands a fetchable next episode at zero and opens the waiting player', async () => {
-    const fetchable: PlayInfo = {
-      ...PLAY_INFO,
-      resume_position: null,
-      next: { id: 9002, number: 2, state: 'not_wanted', ready: false, fetchable: true },
-    }
-    const { fetchMock, router } = await endWith(fetchable, {
-      'POST /api/episodes/9002/demand': { status: 202, body: { state: 'wanted' } },
+  const FETCHABLE: PlayInfo = {
+    ...PLAY_INFO,
+    resume_position: null,
+    next: { id: 9002, number: 2, state: 'not_wanted', ready: false, fetchable: true },
+  }
+  const DEMAND = 'POST /api/episodes/9002/demand'
+
+  it('never counts down to, or demands, a next episode that would have to be fetched', async () => {
+    const { fetchMock, router } = await endWith(FETCHABLE, {
+      [DEMAND]: { status: 202, body: { state: 'wanted' } },
     })
-    expect(screen.getByText('Next in 10 s')).toBeInTheDocument()
-    tick(10_000)
+    const card = screen.getByRole('group', { name: 'End of episode' })
+    expect(within(card).getByRole('button', { name: 'Next episode' })).toBeInTheDocument()
+    expect(within(card).queryByText(/Next in/)).not.toBeInTheDocument()
+    expect(card.querySelector('[data-testid="countdown-ring"]')).toBeNull()
+
+    // However long the card sits there, the countdown is not a press.
+    tick(60_000)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10)
     })
-    expect(requestsMade(fetchMock)).toContain('POST /api/episodes/9002/demand')
+    expect(requestsMade(fetchMock)).not.toContain(DEMAND)
+    expect(router.state.location.pathname).toBe('/watch/9001')
+  })
+
+  it('still demands a fetchable next episode when Next is pressed', async () => {
+    const { fetchMock, router } = await endWith(FETCHABLE, {
+      [DEMAND]: { status: 202, body: { state: 'wanted' } },
+    })
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Next episode' }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(requestsMade(fetchMock)).toContain(DEMAND)
     expect(router.state.location.pathname).toBe('/watch/9002')
     expect(router.state.location.state).toEqual({ demanded: true })
+  })
+
+  it('counts down to a ready next episode and opens it, demanding nothing', async () => {
+    const { fetchMock, router } = await endWith(PLAY_INFO_NEXT_READY)
+    expect(screen.getByText('Next in 10 s')).toBeInTheDocument()
+    tick(10_000)
+    expect(router.state.location.pathname).toBe('/watch/9002')
+    expect(router.state.location.state).toBeNull()
+    expect(requestsMade(fetchMock).some((made) => made.endsWith('/demand'))).toBe(false)
   })
 
   it('never counts at a season’s end: Next season is offered with no countdown', async () => {
