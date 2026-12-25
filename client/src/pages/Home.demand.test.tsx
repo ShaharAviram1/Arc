@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PlayInfo } from '@/lib/playback'
+import { MotionProvider } from '@/components/ui'
 import { createQueryClient } from '@/lib/queryClient'
 import { Home } from '@/pages/Home'
 import { Player } from '@/pages/Player'
@@ -55,7 +56,9 @@ function renderHome(routes: MockRoutes) {
   )
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return fetchMock
@@ -107,5 +110,25 @@ describe('Home — play on demand (FR-A14)', () => {
       expect(requestsMade(fetchMock)).toContain(PLAY)
     })
     expect(requestsMade(fetchMock)).not.toContain(DEMAND)
+  })
+
+  it('demands from the hero’s Play too, exactly as the card does', async () => {
+    const gone = { ...CONTINUE_FRIEREN.episode, state: 'not_wanted' as const, rendition: null }
+    const fetchMock = renderHome({
+      'GET /api/home': {
+        body: {
+          ...HOME_PAGE_CONTINUE,
+          continue_watching: [{ ...CONTINUE_FRIEREN, episode: gone }],
+        },
+      },
+      [DEMAND]: { status: 202, body: { state: 'wanted' } },
+      [PLAY]: { body: PENDING },
+    })
+
+    const hero = await screen.findByRole('region', { name: 'Your next episode' })
+    await userEvent.setup().click(within(hero).getByRole('link', { name: 'Resume episode 5' }))
+
+    expect(await screen.findByText('Searching')).toBeInTheDocument()
+    expect(requestsMade(fetchMock)).toContain(DEMAND)
   })
 })

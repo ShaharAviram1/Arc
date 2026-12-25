@@ -3,13 +3,16 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MotionProvider } from '@/components/ui'
 import { createQueryClient } from '@/lib/queryClient'
 import type { AnimeSummary, EpisodeOut, MyListItem } from '@/lib/anime'
 import type { RecsPage } from '@/lib/recs'
 import {
   todayInTimezone,
   weekdayInTimezone,
+  WEEKDAY_CODES,
   WEEKDAY_LABELS,
+  type ArrivingEntry,
   type FailureEntry,
   type HomePage,
   type ScheduleDay,
@@ -39,6 +42,7 @@ import {
   TEST_USER,
   type MockRoutes,
 } from '@/test/apiMock'
+import { flushMotion } from '@/test/motionFrames'
 
 const HEALTH = { status: 'ok', version: '0.1.0', env: 'dev', tmdb_enabled: false }
 
@@ -65,7 +69,9 @@ function renderHome(routes: MockRoutes) {
   )
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return fetchMock
@@ -77,10 +83,18 @@ function shelf(name: string): HTMLElement {
   return heading.closest('section') as HTMLElement
 }
 
-/** The white strip on a tile, found by the element that draws the fill. */
-function progressWidth(tile: HTMLElement): string | undefined {
-  const track = tile.querySelector('.absolute.inset-x-0.bottom-0')
-  return (track?.firstElementChild as HTMLElement | null)?.style.width
+/**
+ * The progress on a card, as its bar reports it (M22: a `ProgressBar` drawn
+ * with `scaleX`, so the percentage is the bar's own `aria-valuenow`, rounded,
+ * rather than an inline width).
+ */
+function progressOf(tile: HTMLElement): string | undefined {
+  return tile.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? undefined
+}
+
+/** The card's 16:9 frame, wherever the card's own wrapper puts it. */
+function stillFrame(tile: HTMLElement): Element | null {
+  return tile.querySelector('.aspect-\\[16\\/9\\]')
 }
 
 /** Which column is "today" for the test user, so a fixture can land on it. */
@@ -946,9 +960,9 @@ describe('the episode card’s art (owner, 2026-09-12)', () => {
     const poster = tile().querySelector('[data-hero-poster]') as HTMLElement
     expect(poster.querySelector('img')).toHaveAttribute('src', FRIEREN.cover_large_url)
     expect(poster.firstElementChild).toHaveClass('aspect-[2/3]')
-    // The card is the same card: still 16:9, still carrying its strip.
-    expect(tile().firstElementChild).toHaveClass('aspect-[16/9]')
-    expect(progressWidth(tile())).toMatch(/^52\.5/)
+    // The card is the same card: still 16:9, still carrying its bar.
+    expect(stillFrame(tile())).not.toBeNull()
+    expect(progressOf(tile())).toBe('53')
   })
 
   it('fills the card with a banner that is a 16:9 backdrop', async () => {
@@ -986,7 +1000,7 @@ describe('the episode card’s art (owner, 2026-09-12)', () => {
     const images = tile().querySelectorAll('img')
     expect(images).toHaveLength(1)
     expect(images[0]).toHaveAttribute('src', backdrop)
-    expect(tile().firstElementChild).toHaveClass('aspect-[16/9]')
+    expect(stillFrame(tile())).not.toBeNull()
   })
 })
 
@@ -1003,7 +1017,7 @@ describe('Watch Now shelves', () => {
     expect(tile).toHaveAttribute('href', `/watch/${String(CONTINUE_FRIEREN.episode.id)}`)
     expect(within(tile).getByText('Episode 5 · 11 min left')).toBeInTheDocument()
     // 754 s into 1436: the white strip says how far, to the pixel.
-    expect(progressWidth(tile)).toMatch(/^52\.5/)
+    expect(progressOf(tile)).toBe('53')
     // No episode still on this one, and nothing yet knows what shape the
     // show's banner is: the poster treatment holds the card until it does.
     expect(tile.querySelector('[data-hero-backdrop]')).toHaveAttribute(
@@ -1019,7 +1033,7 @@ describe('Watch Now shelves', () => {
     const tile = within(shelf('Continue watching')).getAllByRole('link')[0] as HTMLElement
     expect(within(tile).getByText('Episode 5 · In progress')).toBeInTheDocument()
     // No percentage invented from a length nobody knows.
-    expect(progressWidth(tile)).toBeUndefined()
+    expect(progressOf(tile)).toBeUndefined()
   })
 
   it('says when the only copy to resume is the trip copy on this device (FR-A12)', async () => {
@@ -1038,7 +1052,7 @@ describe('Watch Now shelves', () => {
     expect(within(tile).getByText('Episode 5 · 11 min left · On this device')).toBeInTheDocument()
     // Opens the player as any resume does; the player picks the device copy.
     expect(tile).toHaveAttribute('href', `/watch/${String(episode.id)}`)
-    expect(progressWidth(tile)).toMatch(/^52\.5/)
+    expect(progressOf(tile)).toBe('53')
   })
 
   it('renders the "Ready to watch" shelf the server decides', async () => {
@@ -1059,12 +1073,13 @@ describe('Watch Now shelves', () => {
     expect(ready[0]).toHaveAccessibleName(`Play ${APOTHECARY.title.preferred} episode 2`)
     // "Play", not "Resume": no position, so no clock and no strip either.
     expect(within(ready[0] as HTMLElement).getByText('Episode 2')).toBeInTheDocument()
-    expect(progressWidth(ready[0] as HTMLElement)).toBeUndefined()
-    // Episode art first: this one has a still of its own.
-    expect((ready[0] as HTMLElement).querySelector('img')).toHaveAttribute(
-      'src',
-      'https://example.test/still-7.jpg',
-    )
+    expect(progressOf(ready[0] as HTMLElement)).toBeUndefined()
+    // M22: Ready to watch is a rail of 2:3 posters (the approved mock), so
+    // the card is the show's key visual — this show has none, so the poster's
+    // placeholder — and never the episode's still.
+    const card = ready[0] as HTMLElement
+    expect(card.querySelector('img[src="https://example.test/still-7.jpg"]')).toBeNull()
+    expect(card.querySelector('.aspect-\\[2\\/3\\] .art-placeholder')).not.toBeNull()
 
     // And the started one is on the shelf above, once.
     expect(within(shelf('Continue watching')).getAllByRole('link')).toHaveLength(1)
@@ -1162,10 +1177,8 @@ describe('Watch Now shelves', () => {
     await screen.findByRole('heading', { level: 2, name: 'Ready to watch' })
     const tile = within(shelf('Ready to watch')).getAllByRole('link')[0] as HTMLElement
 
-    expect(tile.querySelector('[data-hero-poster] img')).toHaveAttribute(
-      'src',
-      FRIEREN.cover_large_url,
-    )
+    // M22: the Ready card is the poster itself rather than a wash around it.
+    expect(tile.querySelector('img')).toHaveAttribute('src', FRIEREN.cover_large_url)
   })
 
   it('shows no "Continue watching" shelf when nothing was started', async () => {
@@ -1198,8 +1211,8 @@ describe('Watch Now shelves', () => {
       'GET /api/schedule': { body: weekSchedule() },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.getByText('Tonight')).toBeInTheDocument()
     expect(week.getAllByText('Tonight')).toHaveLength(1)
@@ -1221,8 +1234,8 @@ describe('Watch Now shelves', () => {
       'GET /api/schedule': { body: weekSchedule() },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.queryByText('Ready')).not.toBeInTheDocument()
     expect(week.queryByText('Not fetched')).not.toBeInTheDocument()
@@ -1256,8 +1269,8 @@ describe('Watch Now shelves', () => {
       'GET /api/schedule': { body: weekSchedule() },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.getByText('Episode 12')).toBeInTheDocument()
     expect(week.queryByText('Watched')).not.toBeInTheDocument()
@@ -1271,8 +1284,8 @@ describe('Watch Now shelves', () => {
       'GET /api/schedule': { body: weekSchedule({ watched: true }) },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.getByText('Watched')).toBeInTheDocument()
     expect(week.getAllByText('Watched')).toHaveLength(1)
@@ -1309,8 +1322,8 @@ describe('Watch Now shelves', () => {
       'GET /api/schedule': { body: withSlots(days, slots) },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.getByText('Episode 12')).toBeInTheDocument()
     expect(week.getByText(WEEKDAY_LABELS[(TODAY + 6) % 7] as string)).toBeInTheDocument()
@@ -1326,8 +1339,8 @@ describe('Watch Now shelves', () => {
       'GET /api/schedule': { body: withSlots(days, new Map([[tomorrow, frierenOn(tomorrow, 5)]])) },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.getByText(WEEKDAY_LABELS[(TODAY + 1) % 7] as string)).toBeInTheDocument()
     expect(week.getByText('Episode 5')).toBeInTheDocument()
@@ -1358,8 +1371,8 @@ describe('Watch Now shelves', () => {
       },
     })
 
-    await screen.findByRole('heading', { level: 2, name: 'This week' })
-    const week = within(shelf('This week'))
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
 
     expect(week.getByText('Episode 2')).toBeInTheDocument()
     expect(week.getByText('Monday')).toBeInTheDocument()
@@ -1663,5 +1676,423 @@ describe('Watch Now — my own failures', () => {
     renderHome({ 'GET /api/home': { body: withFailures([failure()]) } })
 
     expect(await screen.findByText('Download failed')).toBeInTheDocument()
+  })
+})
+
+/* --- M22: the next-episode hero, Arriving now, Airing this week -------- */
+
+/** The hero's region, by its name. */
+function nextHero(): HTMLElement {
+  return screen.getByRole('region', { name: 'Your next episode' })
+}
+
+/** One started episode and two ready ones: three candidates for the hero. */
+const THREE_TO_WATCH: HomePage = {
+  ...EMPTY_HOME,
+  continue_watching: [
+    {
+      ...CONTINUE_FRIEREN,
+      episode: {
+        ...CONTINUE_FRIEREN.episode,
+        title: 'A Real Hero',
+        rendition: {
+          duration: 1436,
+          width: 1920,
+          height: 1080,
+          subtitle_lang: 'en',
+          audio_lang: 'ja',
+        },
+      },
+    },
+  ],
+  ready_to_watch: [
+    { anime: APOTHECARY, episode: readyEpisode({ id: 9302, number: 2, title: 'Chilling Rumour' }) },
+    { anime: KAIJU, episode: readyEpisode({ id: 9303, number: 1, still_url: null }) },
+  ],
+}
+
+describe('Home — the next-episode hero (M22)', () => {
+  it('opens on the first episode to resume, with its chips, Play and Show page', async () => {
+    renderHome({ 'GET /api/home': { body: THREE_TO_WATCH } })
+
+    const hero = await screen.findByRole('region', { name: 'Your next episode' })
+    expect(within(hero).getByRole('heading', { level: 1 })).toHaveTextContent(
+      FRIEREN.title.preferred,
+    )
+    expect(within(hero).getByText('Pick up where you stopped')).toBeInTheDocument()
+    expect(within(hero).getByText('A Real Hero')).toBeInTheDocument()
+    // Score (AniList's 92 of 100), episode, length and state.
+    expect(within(hero).getByRole('img', { name: 'Score 9.2' })).toBeInTheDocument()
+    expect(within(hero).getByText('Episode 5')).toBeInTheDocument()
+    expect(within(hero).getByText('24 min')).toBeInTheDocument()
+    expect(within(hero).getByText('Ready in 1080p')).toBeInTheDocument()
+
+    expect(within(hero).getByRole('link', { name: 'Resume episode 5' })).toHaveAttribute(
+      'href',
+      `/watch/${String(CONTINUE_FRIEREN.episode.id)}`,
+    )
+    expect(within(hero).getByRole('link', { name: 'Show page' })).toHaveAttribute(
+      'href',
+      `/anime/${String(FRIEREN.id)}`,
+    )
+    // The season recommendations are not the hero while there is something to watch.
+    expect(screen.queryByRole('region', { name: 'Recommended this season' })).toBeNull()
+  })
+
+  it('lists every candidate in the strip and cross-fades to the one picked', async () => {
+    renderHome({ 'GET /api/home': { body: THREE_TO_WATCH } })
+    await screen.findByRole('region', { name: 'Your next episode' })
+    await flushMotion()
+    const user = userEvent.setup()
+
+    const strip = within(nextHero()).getByRole('group', { name: 'Up next' })
+    const thumbs = within(strip).getAllByRole('button')
+    expect(thumbs.map((thumb) => thumb.getAttribute('aria-label'))).toEqual([
+      `${FRIEREN.title.preferred}, episode 5`,
+      `${APOTHECARY.title.preferred}, episode 2`,
+      `${KAIJU.title.preferred}, episode 1`,
+    ])
+    expect(thumbs[0]).toHaveAttribute('aria-current', 'true')
+
+    await user.click(thumbs[1] as HTMLElement)
+    await flushMotion()
+
+    // One title and one Play once the layers have crossed.
+    const titles = within(nextHero()).getAllByRole('heading', { level: 1 })
+    expect(titles).toHaveLength(1)
+    expect(titles[0]).toHaveTextContent(APOTHECARY.title.preferred)
+    expect(within(nextHero()).getByText('Next up for you')).toBeInTheDocument()
+    expect(within(nextHero()).getByRole('link', { name: 'Play episode 2' })).toHaveAttribute(
+      'href',
+      '/watch/9302',
+    )
+    expect(within(nextHero()).queryByRole('link', { name: 'Resume episode 5' })).toBeNull()
+    expect(thumbs[1]).toHaveAttribute('aria-current', 'true')
+    expect(thumbs[0]).not.toHaveAttribute('aria-current')
+  })
+
+  it('switches from the keyboard: Tab reaches the strip, Enter and Space pick', async () => {
+    renderHome({ 'GET /api/home': { body: THREE_TO_WATCH } })
+    await screen.findByRole('region', { name: 'Your next episode' })
+    await flushMotion()
+    const user = userEvent.setup()
+
+    const kaiju = within(nextHero()).getByRole('button', {
+      name: `${KAIJU.title.preferred}, episode 1`,
+    })
+    // The strip is in the tab order, after the hero's two pills.
+    for (let step = 0; step < 30 && document.activeElement !== kaiju; step += 1) {
+      await user.tab()
+    }
+    expect(kaiju).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    await flushMotion()
+    expect(within(nextHero()).getByRole('heading', { level: 1 })).toHaveTextContent(
+      KAIJU.title.preferred,
+    )
+
+    const frieren = within(nextHero()).getByRole('button', {
+      name: `${FRIEREN.title.preferred}, episode 5`,
+    })
+    frieren.focus()
+    await user.keyboard(' ')
+    await flushMotion()
+    expect(within(nextHero()).getByRole('heading', { level: 1 })).toHaveTextContent(
+      FRIEREN.title.preferred,
+    )
+  })
+
+  it('never moves by itself', async () => {
+    renderHome({ 'GET /api/home': { body: THREE_TO_WATCH } })
+    await screen.findByRole('region', { name: 'Your next episode' })
+
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000)
+      })
+      expect(within(nextHero()).getByRole('heading', { level: 1 })).toHaveTextContent(
+        FRIEREN.title.preferred,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('draws no strip for a single candidate', async () => {
+    renderHome({ 'GET /api/home': { body: HOME_PAGE_CONTINUE } })
+    await screen.findByRole('region', { name: 'Your next episode' })
+    expect(within(nextHero()).queryByRole('group', { name: 'Up next' })).toBeNull()
+  })
+
+  it('says a not-ready episode is fetched when you press play, and Play carries the demand', async () => {
+    const gone = { ...CONTINUE_FRIEREN.episode, state: 'not_wanted' as const, rendition: null }
+    renderHome({
+      'GET /api/home': {
+        body: { ...EMPTY_HOME, continue_watching: [{ ...CONTINUE_FRIEREN, episode: gone }] },
+      },
+    })
+    const hero = await screen.findByRole('region', { name: 'Your next episode' })
+    expect(within(hero).getByText('Fetched when you press play')).toBeInTheDocument()
+  })
+
+  it('moves the season recommendations to Picked for you, ahead of the run’s picks', async () => {
+    renderHome({
+      'GET /api/home': { body: HOME_PAGE_CONTINUE },
+      'GET /api/schedule': { body: seasonSchedule(KAIJU) },
+      'GET /api/recs': { body: recsWith(SEASON_PICK, OLD_PICK) },
+      'GET /api/list': { body: MY_LIST },
+    })
+
+    await screen.findByRole('heading', { level: 2, name: 'Picked for you' })
+    const picks = within(shelf('Picked for you'))
+    const names = picks
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('href')?.startsWith('/anime/'))
+      .map((link) => link.getAttribute('href'))
+    // The two the season hero would have shown, then the run's out-of-season pick.
+    expect(names).toEqual([
+      `/anime/${String(SEASON_PICK.id)}`,
+      `/anime/${String(KAIJU.id)}`,
+      `/anime/${String(OLD_PICK.id)}`,
+    ])
+    expect(picks.getByRole('link', { name: 'Recommendations' })).toHaveAttribute('href', '/recs')
+    expect(screen.queryByRole('region', { name: 'Recommended this season' })).toBeNull()
+  })
+})
+
+/** One arriving row, as `/api/home` sends it. */
+function arriving(overrides: Partial<ArrivingEntry> = {}): ArrivingEntry {
+  return {
+    anime: FRIEREN,
+    episode: { id: 9601, number: 12, title: null },
+    state: 'downloading',
+    progress: 0.62,
+    seeders: 12,
+    demanded: false,
+    kept: false,
+    ...overrides,
+  }
+}
+
+const ARRIVING_THREE: HomePage = {
+  ...EMPTY_HOME,
+  arriving: [
+    arriving({ demanded: true }),
+    arriving({
+      anime: APOTHECARY,
+      episode: { id: 9602, number: 4, title: null },
+      state: 'preparing',
+      progress: null,
+      seeders: null,
+      kept: true,
+    }),
+    arriving({
+      anime: KAIJU,
+      episode: { id: 9603, number: 2, title: null },
+      state: 'searching',
+      progress: null,
+      seeders: null,
+    }),
+  ],
+  demand: { open: 2, max: 3 },
+  keep: { open: 1, max: 5 },
+}
+
+describe('Home — Arriving now (M22)', () => {
+  function panel(): HTMLElement {
+    return screen.getByRole('region', { name: 'Arriving now' })
+  }
+
+  /** The panel's row for a show, by the link that names it. */
+  function row(title: string): HTMLElement {
+    const link = within(panel()).getByRole('link', { name: new RegExp(title) })
+    return link.closest('li') as HTMLElement
+  }
+
+  it('draws a downloading row with its share, seeders and a shimmering bar', async () => {
+    renderHome({ 'GET /api/home': { body: ARRIVING_THREE } })
+    await screen.findByRole('region', { name: 'Arriving now' })
+    await flushMotion()
+
+    const downloading = row('Frieren')
+    expect(within(downloading).getByRole('link')).toHaveAttribute(
+      'href',
+      `/anime/${String(FRIEREN.id)}`,
+    )
+    expect(within(downloading).getByRole('link')).toHaveTextContent('Episode 12')
+    expect(within(downloading).getByText('62% · 12 seeders')).toBeInTheDocument()
+    const bar = within(downloading).getByRole('progressbar')
+    expect(bar).toHaveAttribute('aria-valuenow', '62')
+    expect(bar).toHaveAttribute('aria-valuetext', '62% · 12 seeders')
+    expect(bar).toHaveAccessibleName(`${FRIEREN.title.preferred} · Episode 12`)
+    expect(bar).toHaveAttribute('data-variant', 'arriving')
+    expect(bar.querySelector('[data-shimmer]')).not.toBeNull()
+    expect(within(downloading).getByText('On demand')).toBeInTheDocument()
+    expect(within(downloading).queryByText('Kept')).toBeNull()
+  })
+
+  it('draws a preparing row as under way with no number, and a searching row with no bar', async () => {
+    renderHome({ 'GET /api/home': { body: ARRIVING_THREE } })
+    await screen.findByRole('region', { name: 'Arriving now' })
+
+    const preparing = row('Apothecary')
+    expect(within(preparing).getByText('Preparing')).toBeInTheDocument()
+    const bar = within(preparing).getByRole('progressbar')
+    expect(bar).not.toHaveAttribute('aria-valuenow')
+    expect(bar.querySelector('[data-shimmer]')).not.toBeNull()
+    expect(within(preparing).getByText('Kept')).toBeInTheDocument()
+    expect(within(preparing).queryByText('On demand')).toBeNull()
+
+    const searching = row('Kaiju')
+    expect(within(searching).getByText('Searching')).toBeInTheDocument()
+    expect(within(searching).queryByRole('progressbar')).toBeNull()
+    expect(within(searching).queryByText('On demand')).toBeNull()
+    expect(within(searching).queryByText('Kept')).toBeNull()
+
+    // In the server's order: downloading, preparing, searching.
+    expect(within(panel()).getAllByRole('listitem')).toEqual([row('Frieren'), preparing, searching])
+  })
+
+  it('says how far a preparing step has got when it reports a share', async () => {
+    renderHome({
+      'GET /api/home': {
+        body: {
+          ...EMPTY_HOME,
+          arriving: [arriving({ state: 'preparing', progress: 0.4, seeders: null })],
+        },
+      },
+    })
+    await screen.findByRole('region', { name: 'Arriving now' })
+    expect(within(panel()).getByText('Preparing · 40%')).toBeInTheDocument()
+    expect(within(panel()).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+  })
+
+  it('counts the open demands and keeps against their caps', async () => {
+    renderHome({ 'GET /api/home': { body: ARRIVING_THREE } })
+    await screen.findByRole('region', { name: 'Arriving now' })
+
+    expect(within(panel()).getByText('2 of 3 on demand')).toBeInTheDocument()
+    expect(within(panel()).getByText('1 of 5 kept')).toBeInTheDocument()
+  })
+
+  it('says a count with no cap plainly, and leaves out a count of nothing', async () => {
+    renderHome({
+      'GET /api/home': {
+        body: { ...ARRIVING_THREE, demand: { open: 2, max: 0 }, keep: { open: 0, max: 5 } },
+      },
+    })
+    await screen.findByRole('region', { name: 'Arriving now' })
+
+    expect(within(panel()).getByText('2 on demand')).toBeInTheDocument()
+    expect(within(panel()).queryByText(/kept$/)).toBeNull()
+  })
+
+  it('is absent when nothing is arriving', async () => {
+    renderHome({ 'GET /api/home': { body: { ...HOME_PAGE_CONTINUE, arriving: [] } } })
+    await screen.findByRole('heading', { level: 2, name: 'Continue watching' })
+    expect(screen.queryByRole('region', { name: 'Arriving now' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Arriving now' })).toBeNull()
+  })
+
+  it('is absent when the server does not send the field (before M22)', async () => {
+    // HOME_PAGE_CONTINUE has no `arriving`, `demand` or `keep` at all.
+    renderHome({ 'GET /api/home': { body: HOME_PAGE_CONTINUE } })
+    await screen.findByRole('heading', { level: 2, name: 'Continue watching' })
+    expect(screen.queryByRole('region', { name: 'Arriving now' })).toBeNull()
+  })
+
+  it('is a block of its own, so a page with only arrivals is not "empty"', async () => {
+    renderHome({ 'GET /api/home': { body: ARRIVING_THREE } })
+    await screen.findByRole('region', { name: 'Arriving now' })
+    expect(screen.queryByText(/Add a show from Browse/)).toBeNull()
+  })
+})
+
+describe('Home — Airing this week chips are availability only (decision 5)', () => {
+  /** Tonight's Frieren slot, already aired (the server's `watched: false`). */
+  const AIRED_TONIGHT = { watched: false, next_at: '2000-01-01T19:00:00Z' }
+
+  /** Every word the Arriving now panel may say and this list must not. */
+  const ACQUISITION = /Searching|Downloading|Preparing|seeder|\d+%|Not fetched|on demand|Kept/
+
+  it('says Arriving, and nothing about how, for an episode on its way', async () => {
+    renderHome({
+      'GET /api/home': { body: { ...ARRIVING_THREE, arriving: [arriving({ demanded: true })] } },
+      'GET /api/schedule': { body: weekSchedule(AIRED_TONIGHT) },
+    })
+
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = shelf('Airing this week')
+    const tonight = within(week).getByRole('link', { name: /Frieren/ })
+    expect(within(tonight).getByText('Arriving')).toBeInTheDocument()
+    expect(tonight.textContent).not.toMatch(ACQUISITION)
+    // The panel beside it is where the detail is.
+    expect(within(panel()).getByText('62% · 12 seeders')).toBeInTheDocument()
+
+    function panel(): HTMLElement {
+      return screen.getByRole('region', { name: 'Arriving now' })
+    }
+  })
+
+  it('says Ready for an aired episode Arc holds', async () => {
+    renderHome({
+      'GET /api/home': {
+        body: {
+          ...EMPTY_HOME,
+          new_this_week: [{ anime: FRIEREN, episode: readyEpisode({ id: 9701, number: 12 }) }],
+        },
+      },
+      'GET /api/schedule': { body: weekSchedule(AIRED_TONIGHT) },
+    })
+
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const tonight = within(shelf('Airing this week')).getByRole('link', { name: /Frieren/ })
+    expect(within(tonight).getByText('Ready')).toBeInTheDocument()
+    expect(tonight.textContent).not.toMatch(ACQUISITION)
+  })
+
+  it('says when an upcoming broadcast airs, in the viewer’s week', async () => {
+    renderHome({
+      'GET /api/home': { body: EMPTY_HOME },
+      'GET /api/schedule': { body: weekSchedule() },
+    })
+
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const week = within(shelf('Airing this week'))
+    expect(week.getByText(`Airs ${WEEKDAY_CODES[TODAY] as string} 20:00`)).toBeInTheDocument()
+    expect(
+      week.getByText(`Airs ${WEEKDAY_CODES[(TODAY + 2) % 7] as string} 22:00`),
+    ).toBeInTheDocument()
+  })
+
+  it('says nothing for an aired episode that is neither here nor on its way', async () => {
+    renderHome({
+      'GET /api/home': { body: EMPTY_HOME },
+      'GET /api/schedule': { body: weekSchedule(AIRED_TONIGHT) },
+    })
+
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const tonight = within(shelf('Airing this week')).getByRole('link', { name: /Frieren/ })
+    expect(tonight.textContent).not.toMatch(/Airs|Ready|Arriving|Watched/)
+    expect(tonight.textContent).not.toMatch(ACQUISITION)
+  })
+
+  it('says Watched over everything else once the viewer has seen it', async () => {
+    renderHome({
+      'GET /api/home': {
+        body: {
+          ...EMPTY_HOME,
+          new_this_week: [{ anime: FRIEREN, episode: readyEpisode({ id: 9701, number: 12 }) }],
+        },
+      },
+      'GET /api/schedule': { body: weekSchedule({ watched: true }) },
+    })
+
+    await screen.findByRole('heading', { level: 2, name: 'Airing this week' })
+    const tonight = within(shelf('Airing this week')).getByRole('link', { name: /Frieren/ })
+    expect(within(tonight).getByText('Watched')).toBeInTheDocument()
+    expect(within(tonight).queryByText('Ready')).toBeNull()
   })
 })

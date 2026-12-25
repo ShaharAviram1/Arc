@@ -589,7 +589,7 @@ in them by the *shape* of the picture, not only by its presence:
   AniList strip would lose half of itself); otherwise the poster treatment
   below, using that art itself as the wash ground when the show has no poster.
   With none at all it is the poster treatment as well.
-- The 16:9 episode card on Watch Now (`EpisodeArt` in `pages/Home.tsx`) takes
+- The 16:9 episode card on Watch Now (`EpisodeArt`, in `pages/home/EpisodeCards.tsx` since M22) takes
   the episode's `still_url`; failing that the show's wide art **only if its
   natural ratio is ≤ 2.2** — the same rule one size down, with a tighter
   threshold because the frame is narrower (owner, 2026-09-12); failing that,
@@ -854,6 +854,52 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `username` field for password managers): 400 on the current field, 422 on
   the new one, 429 with the wait, and on success a status line saying every
   other device was signed out and this one stays.
+- **Home as built (M22 T7; spec FR-W1 as amended, FR-W6, FR-A14,
+  FR-A17).** `pages/Home.tsx` keeps the data (the four shared caches), the
+  season-recommendation logic, the failure banner (`FailureBanner`, with the
+  outbox rows) and the footer (API line, TMDB attribution); the new pieces
+  live in `pages/home/`: `episodes.ts` (the `EpisodeItem` shape, play state
+  and names), `EpisodeCards.tsx` (`ContinueCard`: 16:9, `EpisodeArt`'s
+  still → backdrop → poster-wash rule, a play mark and a `ProgressBar`;
+  `ReadyCard`: the 2:3 poster with a solid badge — "Rewatch" amber, "E7 new"
+  teal for an episode in `new_this_week`, "E7" dark — both real links to
+  `/watch/:id` carrying the FR-A14 demand state, named "Resume/Play <show>
+  episode <n>"), `NextHero.tsx`, `airing.ts` + `AiringList.tsx`, and
+  `ArrivingPanel.tsx`. **Hero:** the first of Continue watching, else Ready
+  to watch, up to four candidates; region "Your next episode"; picture =
+  backdrop, else the episode still, else a banner measured to fit, else the
+  poster on a gradient ground (never a blurred wash, since its chips and
+  "Show page" pill are glass); chips score (`average_score`/10), "Episode n",
+  length, a state chip ("Ready in 1080p", "On this device", "Arriving",
+  "Fetched when you press play") and "Rewatch"; Play is "Resume/Play episode
+  n" to `/watch/:id` with the same demand state; the strip (group "Up next",
+  buttons with `aria-current`) sits beside the text from `xl` and as small
+  thumbnails at the frame's top right below it. Picking cross-fades two
+  `AnimatePresence` layers keyed by episode (picture and text; `crossFade`;
+  a leaving layer is `aria-hidden` and `inert`); no auto-rotation. With
+  nothing to watch the season hero (`SeasonHero`, `HeroFrame`, its chevrons,
+  dots and 8 s rotation, unchanged in behaviour) takes the frame, and the
+  visible "Watch Now" heading stays for a page with neither. **Rails:**
+  Continue watching, Ready to watch, a row of Airing this week (a list, one
+  availability chip per row from `airing.availability`: Watched, Ready —
+  the episode is `ready` in one of the payload's episode lists — Arriving —
+  it is in `arriving` — or "Airs Fri 18:00" for a slot with `watched: null`;
+  an aired slot that is neither here nor coming gets no chip) beside the
+  Arriving now panel (absent when `arriving` is empty or missing; rows show
+  the phase in words, a `ProgressBar variant="arriving"` while downloading
+  or preparing — no value when the share is unknown — none while searching,
+  seeders while downloading, "On demand"/"Kept" chips, and "2 of 3 on
+  demand · 1 of 5 kept" from `demand`/`keep`, a count of 0 left out, a cap
+  of 0 said as "2 on demand"), Catch up and Picked for you (`PosterCard`s:
+  the season recommendations, then the rest of the run's picks; only what
+  the hero does not show when the season is the hero). **Refresh:**
+  `useHome` refetches every 30 s (`ARRIVING_REFRESH_MS`) only while an
+  arriving row is downloading or preparing (`hasMovingArrival`); otherwise
+  the episode-state events (§5.9) are the only refresh, as before.
+  **Motion:** every rail, the airing list and the panel use `Stagger` with
+  `useEntrance` (cached first paint appears at once); the hero's picture is
+  never animated in, its text staggers only after first paint or a pick;
+  the skeleton is the page's shape (hero, two rails, list and panel).
   `backdrop-filter` only on the floating bars and the player's pills, blur
   ≤ 20 px, never two blurred layers stacked over a playing video (the iPad's
   main performance risk).
@@ -8941,3 +8987,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T9 fix round) — **The Next countdown runs only to a ready episode and never demands** (§5.4a, spec FR-S5): reaching zero is not a user-originated press, so a fetchable next episode gets Next with no countdown.
 - 2026-12-25 (M22 T8) — **Show page restyled** (§3 "Show page"). Client only, no behaviour, request, route or accessible-name change: backdrop header card with the poster always beside the title, episode cards with state `Chip`s and `ProgressBar`s in a `Stagger`, `SideCard`s (on this device, on demand, next season), the release sheet portalled to `body`. Four test queries follow the new structure (the number column, the header layer replacing the 21:9 frame, the row's art holder).
 - 2026-12-25 (M22 T7s; orchestrator's call on the owner's delegation for the redesign, revertible) — **`GET /api/home` answers `arriving`, `demand` and `keep`** (§5b `GET /api/home`; spec FR-W1, FR-A14, FR-A17). Additive and optional on `HomePage`, after the existing fields. New `services/catalog/arriving.py` (`arriving_for`, pure `order_arriving`, `ARRIVING_LIMIT` = 12); flags and counts reuse `open_demands`/`open_keeps`, progress reuses `episode_extras` (the arriving ids ride on the page's one lookup) and `PrepareState`. Read-only. No schema change, no new dependency.
+- 2026-12-25 (M22 T7) — **Home rebuilt to the approved mock** (§3 "Home as built"; spec FR-W1 as amended). Client only, no new request or dependency. The next-episode hero with a cross-fading thumbnail strip replaces the season hero, which stays as the fallback when there is nothing to watch; Ready to watch becomes 2:3 posters; This week becomes the Airing this week list with availability chips only; the Arriving now panel reads `arriving`/`demand`/`keep` (optional, absent on an older server); Picked for you carries the season recommendations and then the rest of the run's picks. `useHome` polls every 30 s only while an arriving row is downloading or preparing. Writer's calls, revertible: no chip for an aired slot that is neither ready nor arriving; counts of 0 are left out; the strip moves to small thumbnails at the frame's top right below `xl`.
