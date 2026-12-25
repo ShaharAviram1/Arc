@@ -1,6 +1,6 @@
 import { m } from 'motion/react'
 import { EASE_OUT_QUINT, useReducedMotion } from '@/lib/motion'
-import { cx } from '@/components/ui/styles'
+import { CONTAINING_BLOCK, cx } from '@/components/ui/styles'
 
 export interface ProgressBarProps {
   /**
@@ -81,7 +81,9 @@ export function ProgressBar({
       aria-valuetext={valueText}
       data-variant={variant}
       className={cx(
-        'relative w-full overflow-hidden',
+        // Not `relative`: a caller may lay the bar flush with `absolute`.
+        'w-full overflow-hidden',
+        CONTAINING_BLOCK,
         size === 'thin'
           ? 'h-1 bg-[rgba(255,255,255,0.18)]'
           : 'h-1.5 rounded-full bg-[rgba(255,255,255,0.1)]',

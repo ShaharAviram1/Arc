@@ -33,13 +33,27 @@ export const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--arc-focus)]'
 
 /**
+ * A containing block (and a stacking context) for a host's own absolutely
+ * positioned decoration — the hover sheet, a badge, a shimmer — **without
+ * touching `position`**. `scale: 100% 100%` is not `none`, so it establishes
+ * both (CSS Transforms 2) while drawing nothing. A class builder must never
+ * carry `relative`: a caller placing the control with `absolute`, `fixed` or
+ * `sticky` would then depend on Tailwind's class order, and `.relative` is
+ * emitted after `.absolute` (the M22 T1b rail arrows sat in the flow under
+ * every rail). The press scale (`active:scale-[0.97]`) overrides it while held.
+ */
+export const CONTAINING_BLOCK = 'scale-100'
+
+/**
  * Hover as light, not as colour: a white sheet behind the label whose
  * **opacity** fades in, so the only thing a hover animates is opacity. The
- * host is `relative isolate`; the sheet sits at `-z-10` inside the host's own
- * stacking context, above its background and below its label.
+ * host is a containing block through `CONTAINING_BLOCK` (never `relative`, so
+ * a caller may position it any way it likes); the sheet sits at `-z-10`
+ * inside the host's own stacking context, above its background and below its
+ * label.
  */
 export const HOVER_SHEEN =
-  "relative isolate before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:bg-white before:opacity-0 before:transition-opacity before:duration-200 before:content-[''] hover:not-disabled:before:opacity-[0.08]"
+  "isolate scale-100 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:bg-white before:opacity-0 before:transition-opacity before:duration-200 before:content-[''] hover:not-disabled:before:opacity-[0.08]"
 
 /** Press feedback: a 0.97 scale under a finger or a click, only where motion is welcome. */
 export const PRESS =
@@ -239,7 +253,8 @@ const CHIP_SIZE: Record<ChipSize, string> = {
 /** A state chip's classes, for a link or a cell that wears one. */
 export function chipToneClass(tone: ChipTone, size: ChipSize = 'sm', className?: string): string {
   return cx(
-    'relative isolate inline-flex shrink-0 items-center overflow-hidden whitespace-nowrap rounded-full font-semibold',
+    'isolate inline-flex shrink-0 items-center overflow-hidden whitespace-nowrap rounded-full font-semibold',
+    CONTAINING_BLOCK,
     CHIP_SIZE[size],
     CHIP_TONE[tone],
     className,
