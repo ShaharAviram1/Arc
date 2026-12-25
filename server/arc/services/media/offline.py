@@ -67,13 +67,13 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Final
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
 from arc.core.text import keep_head_and_tail
-from arc.models import Episode, EpisodeState, Job, OfflineCopy, OfflineCopyState, Rendition
-from arc.services.jobs.registry import JobContext, register
+from arc.models import Episode, EpisodeState, OfflineCopy, OfflineCopyState, Rendition
+from arc.services.jobs.registry import JobContext, merge_payload, register
 from arc.services.media.copies import (
     COPY_WRITER_TYPES,
     encoding_episode_ids,
@@ -510,14 +510,13 @@ async def on_copy_stopped(ctx: JobContext) -> None:
     ``preparing`` becomes ``failed`` with :data:`~arc.services.media.jobs.
     STOPPED_REASON` and the change is published, so a device waiting on it
     offers Try again and a trip's copy follows its ordinary failed-copy path.
-    A copy already ``ready`` or ``failed`` is left as it is. Idempotent.
+    A copy already ``ready`` or ``failed`` is left as it is. Only while the
+    row is still this run's (:func:`~arc.services.jobs.registry.merge_payload`
+    is the gate); also run for a copy job released with ``cancel``. Idempotent.
     """
     episode_id = int(ctx.payload[EPISODE_KEY])
-    await ctx.session.execute(
-        update(Job)
-        .where(Job.id == ctx.job.id)
-        .values(payload={**dict(ctx.payload), KEY_ERROR: STOPPED_REASON})
-    )
+    if not await merge_payload(ctx, {KEY_ERROR: STOPPED_REASON}):
+        return
     copy = await ctx.session.get(OfflineCopy, episode_id, with_for_update=True)
     episode = await ctx.session.get(Episode, episode_id)
     if copy is None or episode is None:

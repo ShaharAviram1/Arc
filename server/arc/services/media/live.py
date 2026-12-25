@@ -69,7 +69,7 @@ from pathlib import Path, PurePosixPath
 from time import monotonic
 from typing import Any, Final, Protocol
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
@@ -92,7 +92,7 @@ from arc.services.acquisition.qbit import (
     host_path,
     save_path_for,
 )
-from arc.services.jobs.registry import JobContext, register
+from arc.services.jobs.registry import JobContext, merge_payload, register
 from arc.services.library.prematch import prematch
 from arc.services.media.jobs import (
     KEY_EPISODE,
@@ -627,21 +627,16 @@ async def on_live_stopped(ctx: JobContext) -> None:
     stage ``refused`` with :data:`~arc.services.media.jobs.STOPPED_REASON` —
     and its directory removed, as every other refusal does. The episode is
     not touched: it is still downloading, and the ordinary match and remux
-    take it from there when the download finishes. Idempotent.
+    take it from there when the download finishes. Only while the row is
+    still this run's (:func:`~arc.services.jobs.registry.merge_payload` is the
+    gate); also run for a live remux released with ``cancel``. Idempotent.
     """
     episode_id = int(ctx.payload[KEY_EPISODE])
+    if not await merge_payload(
+        ctx, {KEY_STAGE: STAGE_LIVE_REFUSED, KEY_LIVE_REASON: STOPPED_REASON}
+    ):
+        return
     remove_live_dir(ctx.settings, episode_id)
-    await ctx.session.execute(
-        update(Job)
-        .where(Job.id == ctx.job.id)
-        .values(
-            payload={
-                **dict(ctx.payload),
-                KEY_STAGE: STAGE_LIVE_REFUSED,
-                KEY_LIVE_REASON: STOPPED_REASON,
-            }
-        )
-    )
     ctx.log.info(
         "live remux stopped by an admin", extra={"episode_id": episode_id, "job_id": ctx.job.id}
     )

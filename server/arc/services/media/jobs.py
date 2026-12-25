@@ -82,7 +82,7 @@ import os
 import shutil
 import zlib
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -109,7 +109,7 @@ from arc.models import (
 from arc.models.media import RENDITION_TRANSCODE
 from arc.services.acquisition.states import transition
 from arc.services.jobs.queue import ACTIVE_STATUSES
-from arc.services.jobs.registry import JobContext, register
+from arc.services.jobs.registry import JobContext, merge_payload, register
 from arc.services.media.names import (
     EPISODE_KEY as KEY_EPISODE,
 )
@@ -484,13 +484,26 @@ async def _stop(task: asyncio.Task[None]) -> None:
     coroutines on one session — exactly what the reporter's docstring says must
     not happen. Idempotent, so the success path and the ``finally`` can both
     call it.
+
+    The *caller's* own cancellation (an admin's stop, the worker's drain) is
+    never swallowed here: it is remembered, the wait for ``task`` is finished
+    anyway, and the ``CancelledError`` is raised again. Waiting with
+    ``asyncio.wait`` rather than ``await task`` is what tells the two apart —
+    ``await task`` raises ``CancelledError`` for the task's cancellation and
+    the caller's alike. Anything else the task raised is already lost work and
+    is not allowed to replace the caller's own exception.
     """
     task.cancel()
-    # Both, deliberately: ``CancelledError`` is a ``BaseException`` and is the
-    # ordinary outcome here, and anything else the task managed to raise is
-    # already lost work that must not replace the caller's own exception.
-    with suppress(asyncio.CancelledError, Exception):
-        await task
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            interrupted = True
+    if not task.cancelled():
+        task.exception()  # retrieved, so it is not reported as never retrieved
+    if interrupted:
+        raise asyncio.CancelledError
 
 
 def _discard(path: Path) -> None:
@@ -610,14 +623,14 @@ async def on_prepare_stopped(ctx: JobContext) -> None:
     Only an episode still ``preparing`` with no *other* prepare job working on
     it is touched: a stop that landed before this job moved the episode, or a
     transcode the remux handed over to, is left alone. The job's payload gets
-    the reason as its ``error_tail`` so the show page names it. Idempotent.
+    the reason as its ``error_tail`` so the show page names it — merged in SQL
+    and only while the row is still this run's (:func:`~arc.services.jobs.
+    registry.merge_payload`); a row that is not leaves the episode alone too.
+    Also run for a prepare job an admin released with ``cancel``. Idempotent.
     """
     episode_id = int(ctx.payload[KEY_EPISODE])
-    await ctx.session.execute(
-        update(Job)
-        .where(Job.id == ctx.job.id)
-        .values(payload={**dict(ctx.payload), KEY_ERROR: STOPPED_REASON})
-    )
+    if not await merge_payload(ctx, {KEY_ERROR: STOPPED_REASON}):
+        return
     episode = await ctx.session.get(Episode, episode_id, with_for_update=True)
     if episode is None or episode.state is not EpisodeState.PREPARING:
         return
