@@ -6833,6 +6833,24 @@ two together.
   `watched_grace_hours = 0` with the torrent row kept as `evicted` → a
   re-demand re-adding the same hash with no Nyaa request. Real Safari/iPad
   playback stays a manual check.
+- **M22 end to end**, `tests/slow/test_m22_flow.py` (`slow` + `pg`, about
+  13 s for the three): Nyaa and qBittorrent stubbed at their HTTP boundary
+  as in the M20/M21 flows (never a real torrent), ffmpeg real on samples made
+  at test time with `lavfi` (H.264 + AAC, no subtitles, so an ffmpeg without
+  libass runs it; no library file needed). (1) Keep one unlisted episode →
+  search → download → real matcher → remux → `GET …/keep` ready → the small
+  copy → a device report → `compute_wants` shelves it `kept_on_device`; one
+  episode searched and fetched, no list entry, nothing for MyAnimeList, and
+  `POST …/offline` on a not-ready episode 404 with nothing written. (2) A
+  real libx264 encode under the real `run_worker_loop`, stopped through
+  `POST /api/jobs/{id}/stop` once the ffmpeg child is seen in `ps`: its
+  process group gone, the job `cancelled`, the episode `failed`, no staging
+  directory, no `IllegalStateChangeError` logged; `…/retry` reaches `ready`.
+  (3) Forgot password through the app's own `smtplib` to a fake SMTP server
+  on `asyncio.start_server` (`SMTP_TLS=none`): the mailed link resets, the
+  old session is refused, the new password signs in, an unknown address gets
+  the same answer and no connection, and no log record carries the token.
+  Skipped without ffmpeg; CI deselects `slow`.
 - Recommendations: every backend is behind a `RecsModel` protocol and is a
   fake everywhere except `server/tests/recs_eval`, whose `live` test calls
   whichever provider `RECS_PROVIDER` names (and skips when that provider has
@@ -9033,3 +9051,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T7) — **Home rebuilt to the approved mock** (§3 "Home as built"; spec FR-W1 as amended). Client only, no new request or dependency. The next-episode hero with a cross-fading thumbnail strip replaces the season hero, which stays as the fallback when there is nothing to watch; Ready to watch becomes 2:3 posters; This week becomes the Airing this week list with availability chips only; the Arriving now panel reads `arriving`/`demand`/`keep` (optional, absent on an older server); Picked for you carries the season recommendations and then the rest of the run's picks. `useHome` polls every 30 s only while an arriving row is downloading or preparing. Writer's calls, revertible: no chip for an aired slot that is neither ready nor arriving; counts of 0 are left out; the strip moves to small thumbnails at the frame's top right below `xl`.
 - 2026-12-25 (M22 T10) — **Keep one episode, client, as built** (§5.4d; spec FR-A17, FR-S9 item 10). Client only. A new `DownloadState` `fetching` rather than T0's `preparing` + `serverPhase: 'fetching'`, so the legacy `/offline` poll and re-ask cannot touch a keep record at all; `POST …/keep` is sent only by `DownloadManager.keep()` from the button's click; the record is read with `GET …/keep` every 20 s while visible and online, on nudges, sign-in and launch; a GET 404 ends it `unkept` without asking again; Stop waiting is `DELETE …/keep` and keeps the record if the server could not be told.
 - 2026-12-25 (M22 T15) — **Consistency pass** (§3 "Client shell and design tokens (M22)"). Client only, no behaviour, request or route change. M15 alias tokens and their uses removed (PWA colour to the ground, icons regenerated); one page width, `--container-page` 1280 px from the mock (was 1180 px in the shell plus per-page caps); utilities stop setting `position`; one heading scale (`PAGE_TITLE`, `SECTION_TITLE`); `Chip` `title`, `PosterCard`/`LandscapeCard` `state`/`aria-label`/`art`, Home's cards on them; `Skeleton` `grid`; the season hero stops auto-rotating (only ‹ › and the dots) and is 4:5 under `sm`; menus opaque; deep-teal focus ring on light active pills; rail arrows jump under reduced motion; the jobs dialog's close is 44 px under a finger; the page named "Home" in its headings, as in the nav ("Watch Now" before).
+- 2026-12-25 (M22 T16, Writer) — **The M22 end-to-end test** (§10). `tests/slow/test_m22_flow.py`, tests only. qBittorrent is stubbed at its HTTP boundary rather than real, following the M20 and M21 flows rather than the plan's "real qBittorrent in slow mode", so the file needs no container; the media are generated with `lavfi` rather than cloned from a library episode, so it runs on any machine with ffmpeg. The app in the email flow is built in a fixture: `create_app` → `setup_logging` removes the root logger's handlers, so an app made inside a test body silently drops `caplog`'s and a "no token in the logs" check made after it sees nothing.
