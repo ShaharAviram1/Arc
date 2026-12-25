@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   buttonClass,
   cx,
   FIELD_ERROR_CLASS,
   FOCUS_RING,
+  iconButtonClass,
   inputClass,
   LABEL_CLASS,
 } from '@/components/ui'
@@ -159,9 +161,12 @@ export function ReleaseSheet({
     })
   }
 
-  return (
+  // Portalled to <body> (M22): opened from an episode row, which is its own
+  // stacking context, the sheet would otherwise sit under the rows after it
+  // and under the floating top bar.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(0,0,0,0.55)] sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(4,7,6,0.62)] sm:items-center sm:p-6"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -179,20 +184,18 @@ export function ReleaseSheet({
           }
         }}
         className={cx(
-          'rounded-card flex max-h-[90vh] w-full max-w-[640px] flex-col border-[0.5px] border-[var(--arc-border-strong)]',
-          'bg-[var(--arc-bg)] shadow-bar outline-none',
+          // A bottom sheet on a phone, a card from `sm`; opaque, no blur.
+          'flex max-h-[90vh] w-full max-w-[640px] flex-col rounded-t-[28px] border-[0.5px] border-hairline-strong sm:rounded-[24px]',
+          'bg-surface pb-[env(safe-area-inset-bottom)] shadow-bar outline-none sm:pb-0',
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b-[0.5px] border-[var(--arc-border)] p-4 sm:p-5">
-          <h2
-            id={headingId}
-            className="text-[18px] font-semibold tracking-[-0.01em] text-[var(--arc-text)]"
-          >
+        <div className="flex items-center justify-between gap-3 border-b-[0.5px] border-hairline p-4 sm:p-5">
+          <h2 id={headingId} className="font-display text-[18px] font-semibold text-text">
             {heading}
           </h2>
           <button
             type="button"
-            className={buttonClass('chip', 'h-9 px-4 text-[13px]')}
+            className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
             onClick={onClose}
           >
             Close
@@ -221,7 +224,7 @@ export function ReleaseSheet({
                   </p>
                   <button
                     type="button"
-                    className={buttonClass('chip', 'h-9 px-4 text-[13px]')}
+                    className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
                     onClick={() => {
                       void releases.refetch()
                     }}
@@ -276,7 +279,7 @@ export function ReleaseSheet({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 border-t-[0.5px] border-[var(--arc-border)] p-4 sm:p-5">
+          <div className="flex flex-col gap-2 border-t-[0.5px] border-hairline p-4 sm:p-5">
             {choose.isError ? (
               <p role="alert" className={FIELD_ERROR_CLASS}>
                 {releaseErrorMessage(choose.error, CHOOSE_FAILED)}
@@ -286,7 +289,7 @@ export function ReleaseSheet({
               <button
                 type="submit"
                 disabled={!ready}
-                className={buttonClass('primary', cx('px-5 text-[14px]', FOCUS_RING))}
+                className={buttonClass('primary', 'text-[14px]', { size: 'md' })}
               >
                 {choose.isPending ? 'Starting…' : USE}
               </button>
@@ -299,7 +302,8 @@ export function ReleaseSheet({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -334,7 +338,11 @@ export function EpisodeMoreMenu({
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? menuId : undefined}
-        className={buttonClass('chip', 'w-11 px-0 text-[18px] leading-none')}
+        className={iconButtonClass(
+          'ghost',
+          'md',
+          'border-[0.5px] border-hairline-strong text-[18px] leading-none',
+        )}
         onClick={() => {
           setMenuOpen(!menuOpen)
         }}
@@ -354,15 +362,16 @@ export function EpisodeMoreMenu({
             }
           }}
           className={cx(
-            'absolute top-full right-0 z-30 mt-2 w-[13rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar backdrop-blur-bar',
-            'border-[var(--arc-border-strong)] bg-[rgba(18,23,34,0.98)]',
+            // Opaque, no blur (M22: menus never stack a blur on a blur).
+            'absolute top-full right-0 z-30 mt-2 w-[13rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar',
+            'border-hairline-strong bg-[rgba(17,25,22,0.98)]',
           )}
         >
           <button
             type="button"
             role="menuitem"
             className={cx(
-              'flex min-h-11 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--arc-text)]',
+              'flex min-h-11 w-full items-center rounded-[10px] px-3 text-[14px] text-text',
               'hover:bg-[rgba(255,255,255,0.07)]',
               FOCUS_RING,
             )}
@@ -398,7 +407,7 @@ export function ChoosePackButton({ tripId, animeId }: { tripId: number; animeId:
       <button
         ref={buttonRef}
         type="button"
-        className={buttonClass('chip', 'h-9 px-4 text-[13px]')}
+        className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
         onClick={() => {
           setOpen(true)
         }}

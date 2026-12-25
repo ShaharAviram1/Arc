@@ -16,7 +16,7 @@ import { cx, FOCUS_RING } from '@/components/ui'
 import type { OpenDemand } from '@/lib/anime'
 import { useWithdrawDemand, WITHDRAW_FAILED } from '@/lib/playback'
 
-const LINK = cx('underline underline-offset-4 hover:text-[var(--arc-text)]', FOCUS_RING)
+const LINK = cx('underline underline-offset-4 hover:text-text', FOCUS_RING)
 
 export function OpenDemandLinks({
   open,
@@ -35,9 +35,9 @@ export function OpenDemandLinks({
   return (
     <div className={className}>
       {rows.length === 0 ? null : (
-        <ul aria-label="Your open requests" className="flex flex-col gap-1">
+        <ul aria-label="Your open requests" className="flex flex-col">
           {rows.map((row) => (
-            <li key={row.episode_id}>
+            <li key={row.episode_id} className="flex flex-wrap items-center gap-x-1.5">
               <Link to={`/anime/${String(row.anime_id)}`} className={LINK}>
                 {row.title}
               </Link>
@@ -61,7 +61,11 @@ export function OpenDemandLinks({
                     },
                   )
                 }}
-                className={cx('ml-2 leading-none hover:text-[var(--arc-text)]', FOCUS_RING)}
+                className={cx(
+                  // 32px under a mouse, 44 under a finger (M22).
+                  'ml-1 inline-flex h-8 w-8 items-center justify-center rounded-full leading-none hover:text-text pointer-coarse:h-11 pointer-coarse:w-11',
+                  FOCUS_RING,
+                )}
               >
                 ✕
               </button>
@@ -70,7 +74,7 @@ export function OpenDemandLinks({
         </ul>
       )}
       {withdraw.isError ? (
-        <p role="alert" className="mt-1 text-[var(--arc-error)]">
+        <p role="alert" className="mt-1 text-error">
           {WITHDRAW_FAILED}
         </p>
       ) : null}

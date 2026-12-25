@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { cx, FOCUS_RING } from '@/components/ui'
+import { BUTTON_PRESSED, cx, FOCUS_RING, HOVER_SHEEN } from '@/components/ui'
 import type { EpisodeOut } from '@/lib/anime'
 import { formatSize } from '@/lib/review'
 import { PHASE_LABEL, type TripPhase } from '@/lib/trips'
@@ -186,7 +186,7 @@ function announcement(view: OfflineView, number: number): string {
   }
 }
 
-/** The short word beside the icon in the player, on a wide screen. */
+/** The short word beside the icon: in the player on a wide screen, in a Show row from `sm`. */
 function shortLabel(view: OfflineView, percent: number): string {
   switch (view) {
     case 'server':
@@ -327,9 +327,15 @@ function Ring({
 
 /* --- Clothes ------------------------------------------------------------ */
 
-/** The Show row: the app's chip, as a 44px circle, so it sits level with Watched. */
-const ROW_BUTTON =
-  'h-11 w-11 border-[var(--arc-border)] bg-[rgba(255,255,255,0.05)] text-[var(--arc-text-muted)] hover:bg-[rgba(255,255,255,0.1)] hover:text-[var(--arc-text)]'
+/**
+ * The Show row (M22): the toolbar pill, 44px — a circle on a phone, and from
+ * `sm` a pill with a short word ("Download", "On this device"), as the mock
+ * draws it. Hover is the shared light sheet (opacity only).
+ */
+const ROW_BUTTON = cx('h-11 min-w-11 sm:pr-4', HOVER_SHEEN)
+
+/** The row pill's colours at rest; a copy on the device wears `BUTTON_PRESSED` instead. */
+const ROW_REST = 'bg-[rgba(255,255,255,0.05)] text-text'
 
 /**
  * The player (M22): the back button's glass — white at 12 % with a 12 px
@@ -338,7 +344,7 @@ const ROW_BUTTON =
  * short word beside the glyph.
  */
 const PLAYER_BUTTON = cx(
-  'h-11 min-w-11 md:h-12 md:min-w-12',
+  'h-11 min-w-11 transition-colors duration-200 md:h-12 md:min-w-12',
   'border-transparent bg-[rgba(255,255,255,0.12)] text-[var(--arc-text)] backdrop-blur-[12px] hover:bg-[rgba(255,255,255,0.2)]',
 )
 
@@ -545,37 +551,42 @@ export function OfflineButton({
             }
           }}
           className={cx(
-            'relative inline-flex items-center justify-start rounded-full border-[0.5px] transition-colors duration-200',
+            'relative inline-flex items-center justify-start rounded-full border-[0.5px]',
             player ? PLAYER_BUTTON : ROW_BUTTON,
-            view === 'downloaded' &&
-              (player
-                ? 'border-hairline-strong'
-                : 'border-[var(--arc-border-strong)] bg-[var(--arc-surface-raised)] text-[var(--arc-text)]'),
+            view === 'downloaded' && player && 'border-hairline-strong',
+            !player && (view === 'downloaded' ? BUTTON_PRESSED : ROW_REST),
             warned && 'text-[var(--arc-text)]',
-            inert && 'cursor-default hover:bg-[rgba(255,255,255,0.05)]',
-            // The ring is the edge while there is one; a hairline under it doubles it.
-            // On a wide player screen the button is a pill with a word in it, so the
-            // pill keeps its edge and the ring shrinks to sit round the glyph.
-            ringed && (player ? 'border-transparent' : 'border-transparent'),
+            inert && 'cursor-default',
+            inert && player && 'hover:bg-[rgba(255,255,255,0.05)]',
+            inert && !player && 'before:hidden',
+            // The ring is the edge while there is one; a hairline under it doubles
+            // it. Where the button is a pill with a word in it (a wide player, a
+            // row from `sm`) the ring shrinks to sit round the glyph, and in a row
+            // the pill keeps its own edge.
+            ringed && player && 'border-transparent',
+            !player &&
+              view !== 'downloaded' &&
+              (ringed ? 'border-transparent sm:border-hairline-strong' : 'border-hairline-strong'),
             player && 'lg:pr-3.5',
             FOCUS_RING,
           )}
         >
           {icon}
-          {player ? (
-            <span
-              aria-hidden="true"
-              className="hidden text-[13px] font-medium whitespace-nowrap tabular-nums lg:inline"
-            >
-              {shortLabel(view, percent)}
-            </span>
-          ) : null}
+          <span
+            aria-hidden="true"
+            className={cx(
+              'hidden text-[13px] whitespace-nowrap tabular-nums',
+              player ? 'font-medium lg:inline' : 'font-semibold sm:inline',
+            )}
+          >
+            {shortLabel(view, percent)}
+          </span>
         </button>
         {ringed ? (
           <span
             className={cx(
               'pointer-events-none absolute top-0 left-0',
-              player ? cx(PLAYER_ICON_BOX, 'lg:scale-[0.78]') : 'h-11 w-11',
+              player ? cx(PLAYER_ICON_BOX, 'lg:scale-[0.78]') : 'h-11 w-11 sm:scale-[0.78]',
             )}
           >
             <Ring

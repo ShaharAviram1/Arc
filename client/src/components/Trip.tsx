@@ -2,11 +2,15 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   buttonClass,
+  CARD_CLASS,
+  Chip,
   cx,
   FIELD_ERROR_CLASS,
   FOCUS_RING,
   inputClass,
   LABEL_CLASS,
+  ProgressBar,
+  type ChipTone,
 } from '@/components/ui'
 import { ChoosePackButton } from '@/components/ReleaseSheet'
 import type { AnimeDetail } from '@/lib/anime'
@@ -186,7 +190,11 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
         <form
           id="trip-card"
           aria-label={TRIP_LABEL}
-          className="rounded-card order-last flex w-full flex-col gap-3.5 border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-4 sm:max-w-[460px] sm:p-5"
+          className={cx(
+            CARD_CLASS,
+            // Opaque over the header's backdrop: the surface, not glass.
+            'order-last flex w-full flex-col gap-3.5 p-4 sm:max-w-[480px] sm:p-5',
+          )}
           onSubmit={(event) => {
             event.preventDefault()
             create.mutate(chosen, {
@@ -197,7 +205,7 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
           }}
         >
           <div>
-            <h3 className="text-[16px] font-semibold text-[var(--arc-text)]">{TRIP_LABEL}</h3>
+            <h3 className="font-display text-[17px] font-semibold text-text">{TRIP_LABEL}</h3>
             <p className="mt-1 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">
               {TRIP_LEDE}
             </p>
@@ -232,7 +240,7 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
             <button
               type="submit"
               disabled={create.isPending || noRoom}
-              className={buttonClass('primary', 'px-5 text-[14px]')}
+              className={buttonClass('primary', 'text-[14px]', { size: 'md' })}
             >
               {create.isPending
                 ? 'Starting…'
@@ -240,7 +248,7 @@ export function TripControl({ anime }: { anime: AnimeDetail }) {
             </button>
             <button
               type="button"
-              className={buttonClass('chip', 'px-4 text-[13px]')}
+              className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
               onClick={() => {
                 setOpen(false)
               }}
@@ -288,11 +296,21 @@ function SuitcaseGlyph() {
   )
 }
 
-const TONE: Record<TripRowStatus['tone'], string> = {
-  muted: 'text-[var(--arc-text-muted)]',
-  bright: 'text-[var(--arc-text)]',
-  ok: 'text-[var(--arc-ok)]',
-  error: 'text-[var(--arc-error)]',
+/**
+ * A trip row's state as a chip (M22): teal on the device, teal-washed when it
+ * can come, amber while it moves, the error hue when it stopped, quiet else.
+ */
+function rowTone(status: TripRowStatus): ChipTone {
+  switch (status.tone) {
+    case 'ok':
+      return 'on-device'
+    case 'bright':
+      return 'ready'
+    case 'error':
+      return 'failed'
+    case 'muted':
+      return status.percent === null ? 'soon' : 'arriving'
+  }
 }
 
 function dateOf(iso: string): string {
@@ -312,26 +330,21 @@ function TripRow({
 }) {
   const again = useAskAgain()
   return (
-    <li className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-b-[0.5px] border-[var(--arc-border)] py-1.5">
-      <span className="w-[5.5rem] shrink-0 text-[14px] font-medium text-[var(--arc-text)] tabular-nums">
+    <li className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 border-b-[0.5px] border-hairline py-2">
+      <span className="w-[5.5rem] shrink-0 text-[14px] font-semibold text-text tabular-nums">
         {`Episode ${String(episode.number)}`}
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-3">
-        <span className={cx('truncate text-[13px] tabular-nums', TONE[status.tone])}>
-          {status.label}
-        </span>
+        <Chip tone={rowTone(status)} className="max-w-full tabular-nums">
+          <span className="truncate">{status.label}</span>
+        </Chip>
         {status.percent === null ? null : (
-          <span
-            role="progressbar"
-            aria-label={`Episode ${String(episode.number)}`}
-            aria-valuenow={status.percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="hidden h-[2px] w-16 shrink-0 overflow-hidden rounded-full bg-[rgba(255,255,255,0.16)] sm:block"
-          >
-            <span
-              className="block h-full bg-[var(--arc-text-muted)]"
-              style={{ width: `${String(status.percent)}%` }}
+          <span className="hidden w-16 shrink-0 sm:block">
+            <ProgressBar
+              value={status.percent / 100}
+              label={`Episode ${String(episode.number)}`}
+              tone="amber"
+              size="md"
             />
           </span>
         )}
@@ -341,7 +354,7 @@ function TripRow({
           type="button"
           disabled={again.isPending}
           aria-label={`Ask again for episode ${String(episode.number)}`}
-          className={buttonClass('chip', 'h-9 px-3.5 text-[13px]')}
+          className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
           onClick={() => {
             const manager = downloads()
             manager.forgetDecline(trip.id, episode.episode_id)
@@ -365,7 +378,7 @@ function TripRow({
         </button>
       ) : null}
       {again.isError ? (
-        <span role="alert" className="w-full text-[13px] text-[var(--arc-error)]">
+        <span role="alert" className="w-full text-[13px] text-error">
           {askAgainErrorMessage(again.error)}
         </span>
       ) : null}
@@ -397,15 +410,12 @@ export function TripPanel({ trip }: { trip: Trip }) {
       : `Episodes ${String(trip.first_number)}–${String(trip.last_number)}`
 
   return (
-    <section
-      aria-labelledby="trip-heading"
-      className="rounded-card mt-10 border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-4 sm:p-5"
-    >
+    <section aria-labelledby="trip-heading" className={cx(CARD_CLASS, 'mt-8 p-4 sm:p-6')}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2
             id="trip-heading"
-            className="flex items-center gap-2 text-[18px] font-semibold tracking-[-0.01em] text-[var(--arc-text)]"
+            className="flex items-center gap-2 font-display text-[18px] font-semibold text-text"
           >
             <SuitcaseGlyph />
             {`Trip · ${range}`}
@@ -429,7 +439,7 @@ export function TripPanel({ trip }: { trip: Trip }) {
           <button
             type="button"
             aria-expanded={confirming}
-            className={buttonClass('chip', 'h-9 px-4 text-[13px]')}
+            className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
             onClick={() => {
               cancel.reset()
               setConfirming(!confirming)
@@ -443,7 +453,7 @@ export function TripPanel({ trip }: { trip: Trip }) {
       {outOfSpace && mine ? (
         <p
           role="alert"
-          className="mt-3 rounded-card border-[0.5px] border-[var(--arc-border-strong)] bg-[var(--arc-bg)] p-3 text-[14px] leading-[1.5] text-[var(--arc-error)]"
+          className="mt-3 rounded-card border-[0.5px] border-hairline-strong bg-ground p-3 text-[14px] leading-[1.5] text-error"
         >
           {MESSAGES.quota}{' '}
           <Link
@@ -459,7 +469,7 @@ export function TripPanel({ trip }: { trip: Trip }) {
         <div
           role="group"
           aria-label="Cancel this trip?"
-          className="mt-3 rounded-card border-[0.5px] border-[var(--arc-border-strong)] bg-[var(--arc-bg)] p-4"
+          className="mt-3 rounded-card border-[0.5px] border-hairline-strong bg-ground p-4"
         >
           <p className="text-[14px] text-[var(--arc-text)]">Cancel this trip?</p>
           <p className="mt-1 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">
@@ -485,7 +495,7 @@ export function TripPanel({ trip }: { trip: Trip }) {
             </button>
             <button
               type="button"
-              className={buttonClass('chip')}
+              className={buttonClass('chip', undefined, { size: 'md' })}
               onClick={() => {
                 setConfirming(false)
               }}
