@@ -678,14 +678,43 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   files). Safe-area insets as in M18. `backdrop-filter` only on the
   floating bars and the player's pills, blur ≤ 20 px, never two blurred
   layers stacked over a playing video (the iPad's main performance risk).
-- **Primitives** (`components/ui/*`, same export names and props):
-  `Button` (teal primary, glass secondary, ghost; press feedback), `Chip`
-  (tones ready, arriving with amber shimmer, airing, failed, on-device,
-  demand), `Segmented` (sliding indicator), and new `GlassBar`,
-  `PillTabBar`, `ProgressBar` (scaleX, shimmer variant), `PosterCard` (2:3,
-  badge, hover lift), `LandscapeCard` (16:9 with progress), `Rail` (the
-  restyled `Shelf`, keeping drag and arrows), `SideCard`, `IconButton`,
-  `Avatar`, `Skeleton` (sweep).
+- **Primitives** (`components/ui/*`, every M15 export keeps its name and
+  props; as built in T1b): `Button` (variants `primary` teal, `secondary`
+  glass, `ghost`, plus the M15 `chip` and `danger`; `size` sm/md/lg;
+  `iconLeft`/`iconRight`; `pressed`), `IconButton` (round, ≥ 44px,
+  required `label`, glass/solid/ghost/primary, an `aria-hidden` badge),
+  `Chip` in two roles — without `tone` the M15 filter toggle (44px,
+  `aria-pressed`), with `tone` a 28/30px state label `<span>` that always
+  carries words (`ready`, `arriving` with a shimmer, `airing`, `soon`,
+  `watched`, `failed`, `on-device`, `demand`, `rewatch`, `neutral`) —
+  `Segmented` (light pill sliding under the chosen segment, roving tab stop,
+  arrow/Home/End choose), `PillTabBar` (phone tab bar of real links,
+  `aria-current="page"`, arrows move focus only, safe-area insets, the same
+  sliding pill), `GlassBar` (the floating glass material), `ProgressBar`
+  (`role="progressbar"` 0–100, clamped, `null` = unknown; a Motion
+  `scaleX` fill that grows on mount unless `grow={false}`; `arriving`
+  shimmer), `PosterCard` (2:3 link, badge, title on the art, `lift`),
+  `LandscapeCard` (16:9 link, play mark, decorative progress), `Rail`
+  (the restyled `Shelf`, which stays exported as an alias; drag and arrows
+  kept; optional `stagger`), `SideCard` (a region named by its heading, or
+  one link), `Avatar`, `Skeleton` (`skeleton-sweep`), and `Stagger` (wraps
+  each child in an `m.*` item entering with `staggerChild`;
+  `AnimatePresence initial={appear}` so a cached first paint shows at once
+  while later items still enter). Class builders for links in `styles.ts`
+  (`buttonClass`, `iconButtonClass`, `chipClass`, `chipToneClass`,
+  `GLASS_BAR`, `CARD_CLASS`). **Sliding indicator technique**
+  (`SlidingIndicator`): the active item (`data-indicator-item`) is measured
+  by `offset*` in a passive effect (a parent's ref is not attached yet in
+  its children's layout effects) and again on `ResizeObserver`; the pill is
+  sized to the new item and remounted (keyed by index) with `initial` at the
+  old item's `x` and `scaleX` = old width ÷ new width from the left, then
+  springs to `x` = new, `scaleX` 1 on `indicatorTransition` — transform only.
+  Reduced motion: `initial={false}`, no animation. No measurement: no pill;
+  the container's `data-indicator-measured` attribute tells the active item
+  (through a `group-data-*` class) whether to keep its own fill. Its ink
+  swaps after 120 ms with zero duration, so dark ink never sits on the
+  ground while the pill travels. Hover brightens through an overlay's
+  opacity (`HOVER_SHEEN`), press scales 0.97 only under `motion-safe`.
 - **Home** hero: two stacked layers with opacity transitions keyed by the
   item id (the next episode; spec FR-W1). **Player** chrome fades and
   slides 8 px; the "Next in N s" ring is an SVG circle whose
@@ -8544,4 +8573,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (owner, later) — **Motion library and font packages.** The motion layer uses the `motion` package (LazyMotion + `domAnimation`) instead of CSS only, and Inter and Sora come from `@fontsource-variable` packages; both are new client dependencies the owner approved (§1 Styling, §3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1a) — **Tokens, fonts and motion layer as built.** Latin-only `@font-face` in `client/src/fonts.css` instead of the packages' all-subset stylesheets; metric-matched Arial fallbacks; `MotionProvider` in `components/ui/motion.tsx` also skips Motion animations under reduced motion; sliding indicators animate measured `x`/`scaleX` because `domAnimation` has no `layoutId`; Vitest makes Motion's frame loop synchronous (`test/motionFrames.ts`) and stubs `matchMedia` (`test/matchMedia.ts`); the Styling row's leftover "no animation library" rationale corrected (§1, §3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1a fix) — **Motion test contract and glass alias.** The synchronous test frame loop stranded Motion's jobs; frames now run as microtasks and tests call `await flushMotion()` before asserting on motion. Reduced motion skips animations through `MotionConfig skipAnimations` plus the global flag. `--arc-surface-raised` aliases the new translucent `--arc-glass-raised`, not the solid raised surface (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1b) — **Primitives as built.** `Chip` gains a state role (`tone`, a labelled `<span>`) beside the M15 filter toggle; `Shelf` becomes `Rail` with `Shelf` kept as an alias; new `IconButton`, `GlassBar`, `PillTabBar`, `ProgressBar`, `PosterCard`, `LandscapeCard`, `SideCard`, `Avatar`, `Stagger`, `SlidingIndicator`. The sliding pill measures in a passive effect (a parent's ref is attached after its children's layout effects) and remounts per change with the old place as `initial` (`x`, `scaleX` ratio); hover is an overlay's opacity, press a motion-safe scale (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
