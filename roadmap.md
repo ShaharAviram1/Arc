@@ -2523,7 +2523,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       §8, §9, decision log; this milestone and M23; CLAUDE.md acquisition
       clause (e) and the K sentence. DoD: every decision traces to a spec
       line; `grep -n "Watch Now" spec.md` only in history; no FR id collides.
-- [ ] **T1a — Tokens, fonts, motion layer** (M, Validator).
+- [x] **T1a — Tokens, fonts, motion layer** (M, Validator). Verified by the orchestrator 2026-12-25: Validator failed round 1 on the test harness (a synchronous frame shim stranded Motion's jobs), fixed with an awaited `flushMotion()` contract; fonts self-hosted (two Latin woff2, no third-party request, seen in a browser); contrast table all above 4.5:1; my own run: client 1547 passed in 72 files, `make lint` clean; Motion costs +32 KB gzip, loaded up front (orchestrator's call).
 - [ ] **T1b — Primitives in the new look** (M–L, Validator).
 - [ ] **T2 — Shell and navigation** (M, Validator).
 - [ ] **T3 — Subtitles above the controls** (M, Validator; the owner's iPad
