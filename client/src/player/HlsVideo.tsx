@@ -509,12 +509,15 @@ export function HlsVideo({
 
       {/*
         Above the control bar rather than flush to the bottom edge, which the
-        bar now occupies. Glass, like everything else floating over the video.
-        108px clears the shortened bar (12px inset, under 84px tall) with a
-        little air; it does not have to track the bar exactly, only stay off it.
+        bar occupies: 16 px over its measured top (M22's bottom block is
+        taller than the old bar), or 108 px before there is a measurement.
+        Glass, like everything else floating over the video.
       */}
       {fatal === null ? null : (
-        <div className="absolute inset-x-0 bottom-[108px] mx-auto flex w-fit max-w-[80%] flex-wrap items-center justify-center gap-4 rounded-card border-[0.5px] border-[rgba(255,255,255,0.16)] bg-[rgba(18,23,34,0.72)] px-5 py-3.5 text-[14px] shadow-bar backdrop-blur-bar">
+        <div
+          style={{ bottom: (box.clearance > 0 ? box.clearance : 92) + 16 }}
+          className="absolute inset-x-0 mx-auto flex w-fit max-w-[80%] flex-wrap items-center justify-center gap-4 rounded-card border-[0.5px] border-[rgba(255,255,255,0.16)] bg-[rgba(18,23,34,0.72)] px-5 py-3.5 text-[14px] shadow-bar backdrop-blur-bar"
+        >
           <span role="alert" className="text-[var(--arc-error)]">
             {fatal}
           </span>

@@ -243,6 +243,20 @@
   }
 }
 
+/*
+ * The player's "Next in N s" ring emptying (FR-S5, M22): the one
+ * non-transform property the redesign animates, on a 40 px element. The ring
+ * sets `--ring-length` (its circumference) and the countdown's duration.
+ */
+@keyframes arc-countdown {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: var(--ring-length);
+  }
+}
+
 /* Skeletons: an opacity pulse on a placeholder block, never a spinner. */
 @keyframes arcpulse {
   0%,
