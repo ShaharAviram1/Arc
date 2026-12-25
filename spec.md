@@ -1770,6 +1770,11 @@ is its only user, and uses it daily.
   **Arriving now** panel: the episodes the viewer has a live want on that
   are searching, downloading or being prepared, with their progress, and
   counts of their open demands (FR-A14) and keeps (FR-A17) against each cap.
+  Only the viewer's own wants, and only episodes on their way: an episode
+  that is ready, not aired, failed or unavailable (the last two are FR-W6's
+  banner) is not on it; downloading first (furthest along first), then
+  preparing, then searching, at most twelve, each marked if it is the
+  viewer's open demand or open keep. Showing it reads and never writes.
   That panel is acquisition state, which is why it is a panel of its own and
   the Airing this week chips stay availability only. The
   page **updates itself as episodes change state** — a tile appearing, a row
@@ -3974,3 +3979,4 @@ through the same edge, without the grace period.
   refused as before and keeps nothing. A repeated press on an open keep
   starts no new search and restamps it at most once an hour; a satisfied or
   stale keep counts toward no cap.
+- 2026-12-25 (orchestrator, on the owner's delegation for the redesign, revertible) — M22 T7s: FR-W1's Arriving now panel made precise as built (decisions 3 and 5 of the M22 plan): Home may show that an episode is arriving, with its progress, for the viewer's **own** live wants only — searching, downloading or preparing, never ready, un-aired, failed or unavailable — ordered downloading, preparing, searching, at most 12, with the open demand and keep flags and counts by FR-A14's and FR-A17's own definitions; the Airing this week chips stay availability only. Read-only.

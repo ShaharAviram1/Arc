@@ -37,6 +37,13 @@ the shelves
 under it are 16:9 episode cards, and an episode with no still is a card framed
 around the show's poster rather than the scene it is for
 (:func:`~arc.services.tmdb.jobs.enqueue_episode_stills`).
+
+Since M22 it also answers the Arriving now panel (FR-W1, FR-A14, FR-A17):
+``arriving`` (:mod:`arc.services.catalog.arriving` — the caller's own live
+wants on episodes in flight, their releases and prepare jobs read in the same
+``episode_extras`` lookup as the shelves) and ``demand``/``keep`` counts from
+:func:`~arc.services.acquisition.demand.open_demands` and
+:func:`~arc.services.acquisition.keep.open_keeps`. All of it is reads.
 """
 
 from __future__ import annotations
@@ -45,16 +52,25 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter
 
+from arc.api.anime_schemas import AnimeSummary, PrepareState
 from arc.api.deps import CurrentUser, SessionDep, SettingsDep
 from arc.api.episode_extras import episode_extras
 from arc.api.schedule_schemas import (
+    ArrivingEntry,
+    ArrivingEpisode,
     BehindEntry,
     ContinueWatchingEntry,
     FailureEntry,
     HomePage,
     NewEpisodeEntry,
+    OpenCount,
 )
+from arc.models import EpisodeState
+from arc.services.acquisition.demand import open_demands
+from arc.services.acquisition.keep import open_keeps
+from arc.services.acquisition.rules import demand_max_open, keep_max_open
 from arc.services.catalog import list_progress_for, list_status_for
+from arc.services.catalog.arriving import ArrivingRow, Phase, arriving_for, order_arriving
 from arc.services.catalog.failures import failures_for_user
 from arc.services.catalog.progress import behind_for_user, new_this_week, ready_to_watch
 from arc.services.playback.progress import completed_episode_ids, continue_watching
@@ -88,6 +104,16 @@ async def home(user: CurrentUser, session: SessionDep, settings: SettingsDep) ->
     # and their own MyAnimeList writes that did not land. Nothing global — an
     # admin sees their own wants here and the whole queue in the admin panel.
     failures = await failures_for_user(session, user)
+    # The Arriving now panel (FR-W1, M22): the caller's own live wants on
+    # episodes being searched for, downloaded or prepared, and their open
+    # demands and keeps by the one shared definition of each (FR-A14,
+    # FR-A17). Read-only, like everything above. Uncapped here: the order
+    # needs each row's progress, which comes out of the one extras lookup.
+    coming = await arriving_for(session, user_id=user.id, now=at)
+    demanded = {found.episode_id for found in await open_demands(session, user.id)}
+    kept = {found.episode_id for found in await open_keeps(session, user.id, now=at)}
+    demand_count = OpenCount(open=len(demanded), max=await demand_max_open(session))
+    keep_count = OpenCount(open=len(kept), max=await keep_max_open(session))
 
     shelves = (fresh, started, ready)
     # The failure rows' shows join the badge lookup below, and only that one:
@@ -95,7 +121,11 @@ async def home(user: CurrentUser, session: SessionDep, settings: SettingsDep) ->
     # asks nothing of ``episode_extras``' four lookups.
     anime_ids = [row.anime.id for shelf in shelves for row in shelf]
     anime_ids += [row.anime.id for row in failures]
+    anime_ids += [row.anime.id for row in coming]
     episode_ids = [row.episode.id for shelf in shelves for row in shelf]
+    # The arriving episodes ride on the same lookup (their releases and
+    # prepare jobs), so the panel adds no query of its own to it.
+    episode_ids += [row.episode.id for row in coming]
     # One lookup for the list badges on the cards. Most rows are on the
     # caller's list, but not all: since M21 a rewatch pass, a demand or a walk
     # can put a show that is not on it on Continue watching or Ready to watch
@@ -131,6 +161,22 @@ async def home(user: CurrentUser, session: SessionDep, settings: SettingsDep) ->
         on_page = [row.episode.id for shelf in shelves for row in shelf if row.anime.id == anime_id]
         if on_page:
             in_pass |= await pass_finished(session, found, episode_ids=on_page)
+
+    def arriving_progress(row: ArrivingRow) -> float | None:
+        """The download's share while downloading, the prepare step's while preparing."""
+        if row.phase is Phase.DOWNLOADING:
+            release = extras.torrents.get(row.episode.id)
+            return release.progress if release is not None else None
+        if row.phase is Phase.PREPARING and row.episode.state is EpisodeState.PREPARING:
+            job = extras.transcode_jobs.get(row.episode.id)
+            return PrepareState.from_job(job, row.episode.state).progress
+        return None
+
+    def arriving_seeders(row: ArrivingRow) -> int | None:
+        if row.phase is not Phase.DOWNLOADING:
+            return None
+        release = extras.torrents.get(row.episode.id)
+        return release.torrent.seeders if release is not None else None
 
     def list_progress_of(anime_id: int) -> int:
         return 0 if anime_id in passes else progress.get(anime_id, 0)
@@ -231,6 +277,22 @@ async def home(user: CurrentUser, session: SessionDep, settings: SettingsDep) ->
             )
             for row in fresh
         ],
+        arriving=[
+            ArrivingEntry(
+                anime=AnimeSummary.from_anime(row.anime, statuses.get(row.anime.id)),
+                episode=ArrivingEpisode(
+                    id=row.episode.id, number=row.episode.number, title=row.episode.title
+                ),
+                state=row.episode.state,
+                progress=arriving_progress(row),
+                seeders=arriving_seeders(row),
+                demanded=row.episode.id in demanded,
+                kept=row.episode.id in kept,
+            )
+            for row in order_arriving(coming, arriving_progress)
+        ],
+        demand=demand_count,
+        keep=keep_count,
     )
 
 

@@ -461,6 +461,44 @@ class FailureEntry(BaseModel):
         )
 
 
+class ArrivingEpisode(BaseModel):
+    """The episode an :class:`ArrivingEntry` is about: enough to name it and link to it."""
+
+    id: int
+    number: int
+    title: str | None = None
+
+
+class ArrivingEntry(BaseModel):
+    """One episode on its way to the viewer (Home's Arriving now panel; FR-W1, M22).
+
+    ``state`` is the episode's own (``wanted``/``searching`` → searching,
+    ``downloading``, ``downloaded``/``matching``/``matched``/``preparing`` →
+    preparing). ``progress`` is 0..1: the download's (the file's own share for
+    a pack, as the player's waiting view reports it) while ``downloading``,
+    the prepare step's while ``preparing``, null otherwise or before anything
+    reported. ``seeders`` is the release's count while ``downloading``, null
+    otherwise — the same figure the waiting player and the show page show any
+    signed-in user. ``demanded`` / ``kept``: the viewer has an open demand
+    (FR-A14) / an open keep (FR-A17) on it, by the shared definitions.
+    """
+
+    anime: AnimeSummary
+    episode: ArrivingEpisode
+    state: EpisodeState
+    progress: float | None = None
+    seeders: int | None = None
+    demanded: bool = False
+    kept: bool = False
+
+
+class OpenCount(BaseModel):
+    """The viewer's open demands or keeps against the cap (``max`` 0 = no cap)."""
+
+    open: int
+    max: int
+
+
 class HomePage(BaseModel):
     """``GET /api/home`` — the shelves of the home page (FR-W1)."""
 
@@ -485,14 +523,27 @@ class HomePage(BaseModel):
     #: second route would have needed its own invalidation to say the same
     #: thing. Empty is the ordinary answer and the client draws nothing for it.
     failures: list[FailureEntry] = Field(default_factory=list)
+    #: M22, additive (FR-W1's Arriving now panel): the episodes the viewer has
+    #: a live want on that are searching, downloading or preparing —
+    #: downloading furthest first, then preparing, then searching — at most
+    #: :data:`arc.services.catalog.arriving.ARRIVING_LIMIT`. Only the
+    #: viewer's own wants; an older client ignores it.
+    arriving: list[ArrivingEntry] = Field(default_factory=list)
+    #: The viewer's open demands against ``demand_max_open`` (FR-A14).
+    demand: OpenCount | None = None
+    #: The viewer's open keeps against ``keep_max_open`` (FR-A17).
+    keep: OpenCount | None = None
 
 
 __all__ = [
+    "ArrivingEntry",
+    "ArrivingEpisode",
     "BehindEntry",
     "ContinueWatchingEntry",
     "FailureEntry",
     "HomePage",
     "NewEpisodeEntry",
+    "OpenCount",
     "ScheduleDay",
     "ScheduleEntry",
     "SchedulePage",
