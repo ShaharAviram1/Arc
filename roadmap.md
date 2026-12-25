@@ -2528,8 +2528,8 @@ migrations are three linear revisions, T4 → T5 → T6.
 - [ ] **T2 — Shell and navigation** (M, Validator).
 - [ ] **T3 — Subtitles above the controls** (M, Validator; the owner's iPad
       check) (FR-S11).
-- [ ] **T4 — Job control, server** (L; **Reviewer: acquisition +
-      retention**; Validator) (FR-D6).
+- [x] **T4 — Job control, server** (L; **Reviewer: acquisition +
+      retention**; Validator) (FR-D6). Verified by the orchestrator 2026-12-25: Validator PASS (18 acceptance points, 23 probes), Reviewer no blockers and 8 should-fixes all applied in one fix round (per-run identity, `poll_qbit` and `mal_import` never interrupted, stops never swallowed or undone, released rows cleaned up, log tail kept only when worth reading); my own run on the merged branch: server 5696 passed, 7 skipped; `make lint` clean; scope checked (no client, wants, retention or MAL files). Alembic head `0996697f79a9`.
 - [ ] **T5 — Email, password reset, change password, invite by email,
       server** (L; **Reviewer: auth**; Validator) (FR-E1–FR-E4).
 - [ ] **T6 — Keep one episode for a device, server** (M–L; **Reviewer:
