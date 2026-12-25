@@ -31,7 +31,7 @@ COMPOSE_ANY := COMPOSE_PROFILES=vpn,novpn docker compose --env-file .env -f depl
 LOAD_ENV := set -a; if [ -f .env ]; then . ./.env; fi; set +a; case "$${DATA_DIR:-}" in ""|/*) ;; *) export DATA_DIR="$$PWD/$${DATA_DIR\#./}";; esac;
 
 .PHONY: help dev dev-db test lint fmt migrate revision up down logs ps clean \
-	backup backups restore
+	backup backups restore ios-test
 
 help:
 	@echo "Arc — make targets"
@@ -47,6 +47,7 @@ help:
 	@echo "  make backup   take a Postgres dump now"
 	@echo "  make backups  list the dumps in the backups volume"
 	@echo "  make restore file=<name.sql.gz> [db=<database>]   put one back"
+	@echo "  make ios-test ArcKit tests + unsigned Arc build on an iOS simulator (needs Xcode)"
 
 # --- Development ------------------------------------------------------------
 
@@ -93,6 +94,25 @@ fmt:
 	cd server && $(RUFF) format $(RUFF_CONFIG) $(RUFF_PATHS)
 	cd server && $(RUFF) check --fix $(RUFF_CONFIG) $(RUFF_PATHS)
 	pnpm --dir client format
+
+# --- iOS (M23) --------------------------------------------------------------
+# The ArcKit unit tests on an iOS simulator, then an unsigned simulator build of
+# the Arc app (and its widget). The simulator is picked at run time
+# (ios/scripts/simulator-id.sh: an iPhone on the newest installed iOS runtime),
+# so neither this target nor CI names a device a given Xcode may not have.
+# -skipPackagePluginValidation: the OpenAPI generator is a build plugin, which
+# Xcode otherwise asks a human to trust once; the command line cannot click.
+# CI (.github/workflows/ci.yml, job `ios`) runs exactly this target.
+IOS_XCODEBUILD := xcodebuild -skipPackagePluginValidation
+
+ios-test:
+	@set -euo pipefail; \
+	sim=$$(ios/scripts/simulator-id.sh); \
+	dest="platform=iOS Simulator,id=$$sim"; \
+	cd ios/ArcKit && $(IOS_XCODEBUILD) test -scheme ArcKit -destination "$$dest" \
+		-derivedDataPath ../.build/DerivedData-ArcKit; \
+	cd .. && $(IOS_XCODEBUILD) build -project Arc.xcodeproj -scheme Arc -destination "$$dest" \
+		-derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO
 
 # --- Database ---------------------------------------------------------------
 

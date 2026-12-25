@@ -1,0 +1,55 @@
+// swift-tools-version: 6.2
+//
+// ArcKit: all of the iOS app's logic, as a local Swift package so it is unit
+// tested without the app (Swift Testing, one test target per module).
+//
+// No third-party packages. The one exception (M23 decision 2/3) is Apple's
+// swift-openapi-generator, used as a build plugin in types-only mode, and the
+// swift-openapi-runtime its generated types import. Both are pinned exactly;
+// Package.resolved is committed.
+
+import PackageDescription
+
+let package = Package(
+    name: "ArcKit",
+    platforms: [
+        .iOS(.v26),
+        // Lets `swift build` on the Mac type-check the package; the app only
+        // ships on iOS.
+        .macOS(.v26),
+    ],
+    products: [
+        .library(
+            name: "ArcKit",
+            targets: ["ArcAPI", "ArcAuth", "ArcPlayback", "ArcOffline", "ArcShared"]
+        ),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-openapi-generator", exact: "1.14.4"),
+        .package(url: "https://github.com/apple/swift-openapi-runtime", exact: "1.13.4"),
+    ],
+    targets: [
+        // Generated API types (from ios/openapi.json through the symlink in
+        // Sources/ArcAPI) plus, later, the app's own networking layer.
+        .target(
+            name: "ArcAPI",
+            dependencies: [
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+            ],
+            plugins: [
+                .plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator"),
+            ]
+        ),
+        .target(name: "ArcAuth"),
+        .target(name: "ArcPlayback"),
+        .target(name: "ArcOffline"),
+        .target(name: "ArcShared"),
+
+        .testTarget(name: "ArcAPITests", dependencies: ["ArcAPI"]),
+        .testTarget(name: "ArcAuthTests", dependencies: ["ArcAuth"]),
+        .testTarget(name: "ArcPlaybackTests", dependencies: ["ArcPlayback"]),
+        .testTarget(name: "ArcOfflineTests", dependencies: ["ArcOffline"]),
+        .testTarget(name: "ArcSharedTests", dependencies: ["ArcShared"]),
+    ],
+    swiftLanguageModes: [.v6]
+)

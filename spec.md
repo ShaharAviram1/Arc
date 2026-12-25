@@ -1,11 +1,12 @@
 # Arc — Project Specification
 
 > Living document. Update whenever scope, behaviour, or a decision changes.
-> Last updated: 2026-12-25. Companions: [architecture.md](architecture.md), [roadmap.md](roadmap.md), [CLAUDE.md](CLAUDE.md).
+> Last updated: 2026-12-26. Companions: [architecture.md](architecture.md), [roadmap.md](roadmap.md), [CLAUDE.md](CLAUDE.md).
 
 ## 1. Summary
 
-Arc is a self-hosted, multi-user anime server with a browser client. The
+Arc is a self-hosted, multi-user anime server with a browser client and,
+from M23, a native iPad and iPhone app (§4.12). The
 server owns a shared episode library: it acquires episodes from Nyaa based on
 what users are watching, matches messy release filenames to real titles,
 prepares each episode for browser playback ahead of time, streams it, tracks
@@ -1779,7 +1780,8 @@ is its only user, and uses it daily.
   the Airing this week chips stay availability only. The
   page **updates itself as episodes change state** — a tile appearing, a row
   flipping, a still arriving — with no notifications and no sound (owner,
-  2026-09-13). **Rewatch** (FR-W7, M21): for a show in an open pass the
+  2026-09-13; that is the page itself — the native app's opt-in push is
+  FR-N5). **Rewatch** (FR-W7, M21): for a show in an open pass the
   shelves read the pass — watched means finished in the pass, and Ready to
   watch offers that show's ready episodes not finished or started since the
   pass began, whatever the list status; Continue watching lists, for that
@@ -1860,7 +1862,9 @@ is its only user, and uses it daily.
   still on the show page. A failure that happens *again* comes back: the daily
   retry of an `unavailable` episode is new news, and a dismissal covers the
   failure it was pressed on and no other. A show with nothing wrong renders no
-  banner at all. Notifications (email/push) stay out of scope (§8).
+  banner at all. Failures are never notified: not by email (FR-E1, §8),
+  and not by the native app's push, which tells only of an episode becoming
+  ready (FR-N5).
 
 - FR-W7 **Rewatch** (M21, owner 2026-11-03: "we will introduce a rewatch
   path, that will follow the same logic of normal shows, but not changing the
@@ -2268,7 +2272,9 @@ is its only user, and uses it daily.
   things: a password reset link (FR-E2, FR-E3), an invite (FR-E3), "your
   password was changed" (FR-E2, FR-E4) and an admin's test message. **Never**
   an episode notification — ready, failed or otherwise; those stay in the app
-  (FR-W6, §8). Mail goes out over SMTP, configured only in the environment
+  (FR-W6, §8), and the only episode notification Arc sends at all is the
+  native app's opt-in push for a ready episode (FR-N5), never email. Mail
+  goes out over SMTP, configured only in the environment
   (host, port, user, password, sender, TLS mode — STARTTLS, implicit TLS or
   none — and a timeout); Arc uses no mail library beyond Python's own.
   Whether that SMTP server is a relay or one Arc's host runs is open (§9) and
@@ -2318,6 +2324,133 @@ is its only user, and uses it daily.
   is rate-limited like sign-in. On success **every other session** of the
   user ends (this one stays) and, while email is configured, the "your
   password was changed" email is sent.
+
+### 4.12 Native app (M23)
+
+M23 (owner 2026-12-26) adds a native app for iPad and iPhone, built in
+Swift and SwiftUI with Apple's own player (AVPlayer), and delivered to the
+owner's devices through **private TestFlight** (internal testing only, no
+App Store listing, no Beta App Review; a build expires after 90 days, so a
+new one is uploaded at least that often). It runs on **iOS and iPadOS 26.0
+or later** (the owner's iPad and iPhone run 27; 26 keeps the build working
+on CI images that lag behind the newest Xcode). Its bundle id is
+`dev.atomworks.arc` (the widget `dev.atomworks.arc.widget`, the App Group
+`group.dev.atomworks.arc`); it shows on the Home Screen as "Arc", and its
+App Store Connect record is "Arc Anime" because "Arc" is taken store-wide
+(nobody sees that name outside TestFlight). A build is uploaded from the
+build Mac on the owner's word, like a deploy, and never from GitHub
+Actions. The app is another client of the same server: every rule below that
+names an existing FR id means that requirement, unchanged; the app adds no
+acquisition, list or MyAnimeList path of its own.
+
+- FR-N1 **Device sign-in** (M23, owner 2026-12-26). The app signs in with
+  email and password once and then holds a **device session**: a session of
+  its own kind, labelled with the device's name, tied to the device's own
+  id, lasting 180 days and sliding like a browser session
+  (`DEVICE_SESSION_TTL_DAYS`). Sign-in is rate-limited like the web's and
+  fails the same way, with the same words and the same timing, whether or
+  not the account exists. Signing in again on the same device replaces that
+  device's earlier session rather than adding one. The user's **signed-in
+  devices** — kind, label, when signed in, when last seen, and which one is
+  this — are listed on the web Account page and in the app's account sheet,
+  and any of them can be **revoked** there; an admin can revoke a user's
+  device from the Users tab. A revoked device is signed out on its next
+  request; signing out in the app ends its session on the server; a password
+  reset or change ends device sessions exactly as it ends browser sessions
+  (FR-E2, FR-E4). The token's handling is §7.
+- FR-N2 **What the app does, and what stays on the web** (M23, owner
+  2026-12-26). The app does everything the installed web app does for a
+  viewer today: Home (with the "Picked for you" rail), Show, the Player,
+  Downloads, Schedule, My list, search, trips (FR-A12), keep (FR-A17),
+  rewatch (FR-W7), list status changes, and mark and un-mark — each with
+  the web's rules and the server's refusals. A tab bar on the iPhone and a
+  sidebar on the iPad; the M22 look (§5). **Web-only**, linked from the
+  app's account sheet to open in Safari: Admin, MyAnimeList connect, match
+  Review, the Recommendations page, invites and password reset. The app
+  writes the list or MyAnimeList only on the user's own tap, as the web does.
+- FR-N3 **The app's player** (M23). The rules of §4.5 hold, with these as
+  the app states them:
+  1. **Subtitles above the controls** (FR-S11) on every Arc screen: the app
+     draws text cues itself, above its own controls, with top-placed cues
+     kept at the top; a burned-in picture is fitted above the bar as on the
+     web. **The exception is a TV over AirPlay** (FR-N7): there the TV draws
+     the subtitles and its own overlay, and Arc has no controls on it
+     (owner 2026-12-26, as recommended).
+  2. **Live streams** (FR-P8): while `/play` says the stream is live, the
+     episode is measured by the server's expected duration, never by the
+     player's figure, even when that looks final, and the reported duration
+     is never 0 (FR-S3, FR-S4). A live stream starts at the resume position
+     or the start, not at the download front.
+  3. Progress is reported as on the web (every 10 s, on pause, on a settled
+     seek, on leaving the app, on close); the server alone decides
+     completion and rewatch (FR-S4, FR-W7). Made offline, it is kept and
+     replayed later (FR-S8); nothing but the user's own playback, mark or
+     un-mark ever creates such a record.
+  4. **The Next countdown runs only to a ready episode** (FR-S5) and is not
+     a press: it never demands. None runs at the end of a rewatch pass or a
+     season.
+  5. **Only an explicit Play press demands** (FR-A14). A link from the
+     widget or a notification, a countdown, a background refresh or a
+     prefetch never does: a not-ready episode opened that way shows the
+     waiting view with its own Fetch button.
+  6. Playback **pauses when the app leaves the screen**; it continues in the
+     background only while it is playing on a TV over AirPlay (FR-N7).
+- FR-N4 **Downloads in the app** (M23). FR-S9's per-episode copies,
+  FR-A15's holdings and FR-A17's keep, with their contracts unchanged: the
+  small copy first, the full-size file when the small one is unavailable or
+  will not play, a keep sent only from a Download press on an episode the
+  server lacks, holdings reported after every change and at least daily, a
+  copy deleted by itself only after the server accepted this account's
+  completion, and a trip's delivered episodes kept on the device that asked
+  (FR-A12) without creating any want. Downloads continue **in the
+  background**, one at a time in the order asked, resume after a dropped
+  connection, and are checked against the server's size and SHA-256 before
+  they count; a mismatch is a failed download and the file is removed. With
+  no connection the app opens to Downloads and plays its copies. Records
+  belong to the account that made them.
+- FR-N5 **New-episode notifications** (M23, owner 2026-12-26: "New +
+  asked-for"). The app may notify a user, **only on a device where they
+  turned notifications on** in the app (off until then; the iOS permission
+  prompt appears only at that moment), when:
+  1. an episode of a show on their list as **watching** and not dormant
+     (FR-A9) becomes ready for the first time, aired within the last 14
+     days and not already watched by them — "New episode"; or
+  2. an episode they **pressed play on** (an open demand, FR-A14) or asked
+     to **keep** (FR-A17) becomes ready — "Ready to play".
+  **Never** for a backlog look-ahead episode, a re-encode or re-remux of an
+  episode already ready, an episode that was ready before the device turned
+  notifications on, a failure (failures stay on Home, FR-W6), or another
+  user's want. At most one notification per episode, kind and device. It is
+  a banner with the show's title and the episode, **no sound**, grouped by
+  show; tapping it opens the show with the episode highlighted and never
+  starts playback or a demand. It carries ids and the title only — no user
+  id, no path. Notifications go through Apple's push service (§9); with the
+  server not configured for it they are simply off, and a configuration
+  that is only partly set is a startup warning. Email never carries
+  episode news (FR-E1, §8).
+- FR-N6 **Home Screen widget** (M23, owner 2026-12-26). Small: the next
+  episode (poster, show, episode number, a badge for ready, new or on this
+  device). Medium: the next three. Large (iPad): Continue watching and
+  Ready. It reads Home (`GET /api/home`, read only) with the device's own
+  sign-in and, with no network or no sign-in, shows the last snapshot the
+  app left; signing out empties it. A tap opens the show and **never
+  demands**. Lock Screen and StandBy widgets and buttons inside the widget
+  are out of scope (not chosen).
+- FR-N7 **AirPlay** (M23, owner 2026-12-26: to an Apple TV). The player
+  offers AirPlay; while an episode plays on a TV the phone or iPad shows
+  "Playing on ⟨TV⟩" with Arc's controls, the TV shows the subtitles (FR-N3
+  item 1's exception), progress keeps being reported by the same rules
+  (FR-N3 items 2 and 3), and playback carries on with the phone locked or
+  the app in the background (only for AirPlay). A copy on the device plays
+  on the TV from the device. Arc sets no Now Playing information and handles
+  no lock-screen or Control Center commands; iOS may still show its own
+  default tile while AirPlaying. **How the TV is allowed to fetch a stream
+  is settled by spike S3** on the owner's Apple TV: if the TV carries the
+  app's session, nothing changes. If it does not, a short-lived media grant
+  derived from a live device session is the **candidate**, and it needs the
+  owner's explicit yes because it touches the "media routes require a
+  session" rule (§9, open); until then the media routes require a session,
+  as they always have.
 
 ## 5. Client pages
 
@@ -2409,10 +2542,15 @@ states.
   so a launch with no connection still opens, but it never caches or answers
   API data or video. A deploy never reloads a page in use: an online launch
   shows the new build, and the installed shell catches up on the following
-  launch. **A native iPad and iPhone app is planned as M23** (owner
-  2026-12-25, decided; designed in M23, not here): on those devices it will
-  replace this installed web app, while the web app stays for the Mac and for
-  administration.
+  launch. **On iPad and iPhone the native app (§4.12, M23) replaces this
+  installed web app** (owner 2026-12-25, designed 2026-12-26), while the web
+  app stays for the Mac and for administration. Once M23's definition of
+  done is met the iOS install line is **retired**: it no longer shows on
+  iOS or iPadOS (it never showed anywhere else), the web app keeps working in
+  Safari there, and it stays installable on the Mac. Before the owner
+  deletes the installed web app from an iPad or iPhone it is opened online
+  once, so anything it recorded offline (FR-S8) is sent first; its downloaded
+  copies do not move to the native app (they are downloaded again there).
 
 ## 6. Episode lifecycle
 
@@ -2456,6 +2594,21 @@ through the same edge, without the grace period.
   stored only as a hash, never in the job queue and never in a log; a reset
   ends every session of the user. "Forgot password?" answers identically for
   every address, so it cannot be used to learn who has an account.
+  **Device tokens** (M23, FR-N1): a device session's token is shown to the
+  app once, in the sign-in answer's body — never in a cookie, a URL or a
+  log — and the server keeps only its hash, as for every session. The app
+  keeps it in the iOS **Keychain** (shared with its widget, readable after
+  the first unlock so background downloads can use it) and sends it as a
+  bearer token; the player hands the same token to Apple's player as the
+  session cookie. Only a device session's token is accepted as a bearer
+  (a browser session's is refused that way), and a request authenticated by
+  bearer never gets a cookie back. Any device session can be revoked by its
+  user (and by an admin), and revoking it, signing out, or a password reset
+  or change ends it on its next request along with anything tied to it (its
+  notification registration, FR-N5). The cross-site check stays as it is:
+  the app sends the server's own origin on every write, so writes are
+  checked by `Origin` exactly as a browser's are. Media routes still require
+  a session (FR-N7 on AirPlay).
 - **Observability:** structured logs; every job records duration and outcome;
   admin page exposes queue depths.
 - **Tests:** unit tests for the filename parser and matcher (with a corpus of
@@ -2467,11 +2620,16 @@ through the same edge, without the grace period.
 
 ## 8. Out of scope (for now)
 
-- Native mobile apps, except the native iPad and iPhone app **planned as
-  M23** (owner 2026-12-25; it will replace the installed web app on those
-  devices, the web app staying for the Mac and admin; no Android app);
-  Chromecast/AirPlay. An installable web app is in scope (FR-U1, owner
+- Native mobile apps, except the native iPad and iPhone app of **M23**
+  (§4.12; owner 2026-12-25, designed 2026-12-26; it replaces the installed
+  web app on those devices, the web app staying for the Mac and admin; no
+  Android app). An installable web app is in scope (FR-U1, owner
   2026-10-04).
+- **AirPlay is in, from the native app only** (FR-N7, M23). Out (owner
+  2026-12-26, offered and not chosen): Chromecast, picture-in-picture,
+  lock-screen and Control Center controls and Now Playing information, and
+  playback in the background except while AirPlaying (FR-N3 item 6). Lock
+  Screen and StandBy widgets and buttons in the widget are out too (FR-N6).
 - Downloading whole seasons or a general "download anything" UI. (FR-S9 is
   not that: it is a per-episode copy of a file Arc has already prepared for
   streaming. A trip, FR-A12, is not that either: it is the next X aired
@@ -2492,9 +2650,11 @@ through the same edge, without the grace period.
   FR-P6, keep the styling).
 - Per-user private libraries.
 - Non-anime media.
-- Episode notifications (email or push) remain out: nothing tells a user an
-  episode is ready or has failed except the app itself (FR-W6). Account
-  email is in scope since M22 (FR-E1).
+- Episode notifications by email remain out, and nothing tells a user an
+  episode has failed except the app itself (FR-W6). Push from the native app
+  for an episode that became ready is in scope since M23 (FR-N5: opt-in per
+  device, no sound, never for backlog or a re-encode). Account email is in
+  scope since M22 (FR-E1).
 
 ## 9. Open decisions
 
@@ -2505,9 +2665,11 @@ through the same edge, without the grace period.
 | Legal/ToS | Owner's call, mitigated | Copyright notices reach the host via swarm monitoring; mitigations chosen: no seeding, upload capped, qBittorrent bound to a VPN with a kill switch, Arc isolated in its own project. Notices, if any, are the owner's to answer. |
 | Retention defaults G=7, D=21 | Provisional | Admin-configurable; revisit after use. |
 | Subtitle language default | Provisional: English | Configurable. |
-| Mail provider for account email (FR-E1) | **Open** (2026-12-25) | Arc speaks SMTP from env only (STARTTLS, implicit TLS or none), so the choice changes no code. Recommended: a **relay on port 587** — Hetzner Cloud blocks outbound ports 25 and 465 by default on new projects (to be checked against its current policy), and a mail server of Arc's own also needs rDNS, SPF, DKIM and DMARC to stay out of the spam folder. Needed before the M22 deploy sends a real reset email. |
+| Mail provider for account email (FR-E1) | **Decided 2026-12-25** (owner) | A **relay on port 587** with STARTTLS (Brevo, the owner's existing account, free tier), sending as `Arc <no-reply@atomworks.dev>` with the domain authenticated (DKIM, DMARC). Tested from the host on 2026-12-25: outbound ports 25 and 465 are blocked, 587 is open. Arc speaks SMTP from env only, so the choice changed no code; a mail server of Arc's own was not needed. |
 | Webfont packaging (M22) | **Decided** (owner 2026-12-25: "use as many fonts as you want") | Inter and Sora, self-hosted, served same-origin, no third-party requests, brought in as `@fontsource-variable` packages (Latin subset); further families may be added the same way where the design calls for one. |
-| Native iPad/iPhone app | **Decided 2026-12-25** (owner) | A full native app for iPad and iPhone as **M23**, replacing the installed web app on those devices; the web app stays for the Mac and admin; Audiosey is not part of it. Token sign-in for it is deferred to M23. Designed in M23. |
+| Native iPad/iPhone app | **Decided 2026-12-25** (owner); **designed 2026-12-26** (owner's M23 answers) | A full native app for iPad and iPhone as **M23** (§4.12), replacing the installed web app on those devices (FR-U1); the web app stays for the Mac and admin; Audiosey is not part of it. Swift 6 + SwiftUI with AVPlayer, AVKit, URLSession, WidgetKit, UserNotifications, CryptoKit and Keychain Services; **no third-party packages** except Apple's `swift-openapi-generator` and `swift-openapi-runtime`, used to generate API **types only** from a schema the server exports (a server test fails when the committed copy is stale); app data as Codable JSON files, no SwiftData or SQLite. Minimum **iOS 26.0** (both of the owner's devices run 27). Bundle id `dev.atomworks.arc`, store record "Arc Anime". **Private TestFlight** (internal testing), uploaded from the build Mac on the owner's word, never from GitHub Actions; a GitHub `ios` CI job (macOS runner, simulator build and tests, no signing) runs only when `ios/` changes. Device sign-in 180 days, revocable (FR-N1); web-only pages as FR-N2; extras chosen: background downloads, AirPlay to an Apple TV, new-episode push, a Home Screen widget (FR-N4–FR-N7); picture-in-picture and lock-screen controls not chosen (§8). The orchestrator's calls on the plan's recommendations (reported for objection): the TV exception to FR-S11 (FR-N3), background audio only while AirPlaying (FR-N7), the widget fetching Home itself with the app's snapshot as fallback (FR-N6), retiring the iOS install line at the M23 DoD (FR-U1). |
+| Push notifications (APNs, FR-N5) | **Decided 2026-12-26** (owner: "New + asked-for"; the server side as recommended, reported for objection) | Rules (a) watching, new and (b) demanded or kept, per FR-N5. Sent from the server straight to Apple's push service over HTTP/2 with **`httpx[http2]`** (the one new server dependency; the token-signing JWT uses the existing `cryptography`, no `pyjwt`). The Apple key reaches the server by env only — `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`, `APNS_PRIVATE_KEY_FILE` (the `.p8`, mounted read-only, never committed or pasted into a chat); none set means push is off, partly set is a startup warning. The key itself is the owner's to create in the Apple Developer portal. |
+| AirPlay media grant (FR-N7) | **Open** (2026-12-26) — asked only if spike S3 fails | If the owner's Apple TV does not carry the app's session when it fetches a stream, the candidate is a **short-lived media grant**: an opaque path-scoped token (`/media/g/{grant}/{episode_id}/…`), stored hashed, tied to the calling device session and one episode, at most 8 h, issued only to a device session while AirPlay is active, redacted from logs. It would change the "media routes require a session" rule to "…or a short grant derived from a live session", so it needs the owner's explicit yes. The alternative is no AirPlay video for streamed episodes (screen mirroring only). Not decided; nothing in the spec relies on it. |
 | Hardware transcoding | Open | Depends on host. Software x264 assumed, `fast` preset / CRF 19 / `-tune animation` since 2026-09-11 (~1.5–2× real time on 2 vCPU). |
 
 ## 10. Decision log
@@ -3017,7 +3179,9 @@ through the same edge, without the grace period.
   new row and yesterday's dismissal cannot hide today's news. Nothing global
   and nothing new in the database: the admin jobs tab (FR-D3) is still the
   whole-queue view, an admin gets the same page about their own shows as
-  everybody else, and notifications stay out of scope (§8).
+  everybody else, and notifications stay out of scope (§8). (2026-12-26:
+  failures are still never notified; M23's push is only for an episode
+  becoming ready, FR-N5.)
 - 2026-09-18 — **Per-show override editor** (FR-A3, FR-D2, owner, M16). The
   override the ranker has honoured since M6 became something the product can
   write. It lives in two places for one reason: the question it answers ("why
@@ -3980,3 +4144,5 @@ through the same edge, without the grace period.
   starts no new search and restamps it at most once an hour; a satisfied or
   stale keep counts toward no cap.
 - 2026-12-25 (orchestrator, on the owner's delegation for the redesign, revertible) — M22 T7s: FR-W1's Arriving now panel made precise as built (decisions 3 and 5 of the M22 plan): Home may show that an episode is arriving, with its progress, for the viewer's **own** live wants only — searching, downloading or preparing, never ready, un-aired, failed or unavailable — ordered downloading, preparing, searching, at most 12, with the open demand and keep flags and counts by FR-A14's and FR-A17's own definitions; the Airing this week chips stay availability only. Read-only.
+- 2026-12-26 (owner; M23 T0) — **The native iPad/iPhone app is specified** (new §4.12, FR-N1–FR-N7). From the owner's M23 answers: Swift + SwiftUI with AVPlayer; private TestFlight; parity with the installed web app (Home, Show, Player, Downloads, Schedule, My list, search, trips, keep, rewatch) with background downloads; extras **AirPlay to an Apple TV, new-episode notifications ("New + asked-for") and a Home Screen widget**; picture-in-picture and lock-screen controls offered and not chosen; minimum iOS 26.0 (both devices on 27); "Start phase A" with the plan's recommendations — device sessions of 180 days, revocable (FR-N1), generated API types, no third-party packages, Admin / MyAnimeList connect / Review / Recommendations / invites / password reset web-only (FR-N2). Taken as recommended by the orchestrator, reported for objection: subtitles over AirPlay drawn by the TV as the one exception to FR-S11 (FR-N3); background audio only while AirPlaying, local playback pausing in the background, no Now Playing or remote commands (FR-N3, FR-N7); `httpx[http2]` and APNs keys by env only (§9); bundle id `dev.atomworks.arc` and store name "Arc Anime"; uploads from the build Mac on the owner's word, never from CI; an `ios` CI job on macOS runners, path-filtered; the iOS install line retired at the M23 DoD (FR-U1); the widget fetching Home itself (FR-N6). §8: AirPlay is in (from the app); Chromecast, PiP, lock-screen controls and background playback without AirPlay are out; episode email stays out, push for a ready episode is FR-N5 — the "notifications (email/push) stay out" lines in FR-W1, FR-W6 and FR-E1 now say so (failures are never notified), and the earlier log entries saying so stand as history (the FR-W6 one carries a dated note). §7 gains device tokens (hash only, Keychain, bearer, revocation, CSRF by `Origin` unchanged). §9: Native app row updated, an APNs row added, and **the AirPlay media grant recorded as open** — asked only if spike S3 shows the Apple TV does not carry the session; the "media routes require a session" rule is unchanged.
+- 2026-12-26 — §9 Mail provider closed: a relay on port 587 (owner, 2026-12-25; live since the M22 deploy, test email delivered).

@@ -41,3 +41,10 @@ notes/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# --- Xcode / Swift (ios/) ---------------------------------------------------
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+ios/Config/Local.xcconfig

@@ -1,0 +1,6 @@
+// Copy to Local.xcconfig (gitignored) on a machine that signs builds for a
+// device or TestFlight. Simulator builds do not need it.
+//
+// DEVELOPMENT_TEAM is the 10-character Apple Developer Team ID
+// (developer.apple.com → Membership details).
+DEVELOPMENT_TEAM =
