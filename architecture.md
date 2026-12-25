@@ -3060,35 +3060,51 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   is in a pass.
 
 ### 5.4a Streaming and playback as built (M8)
-- **Subtitles above the controls (M22 T3, spec FR-S11).** *WebVTT
-  (remux):* Arc draws the cues. New `client/src/player/SubtitleOverlay.tsx`
-  and a change to `player/subtitles.ts`: while subtitles are on, the track
-  is `hidden`, not `showing` — under hls.js `subtitleTrack` stays selected
-  with `subtitleDisplay = false` (T3 confirms hls.js 1.7 still loads cues
-  then; if not, `showing` plus a `::cue { opacity: 0 }` fallback), and for
-  Safari's native HLS `track.mode = 'hidden'`. The overlay listens to
-  `cuechange` and renders `activeCues` through `VTTCue.getCueAsHTML()` (an
-  inert DocumentFragment appended to a container; `innerHTML` is never
-  used). It sits inside the fullscreen container (`requestFullscreenOn
-  (containerRef)`), so element fullscreen keeps it; its `bottom` is
-  `max(safe area + 6 %, barHeight + 16 px)` while the controls show and
-  `6 %` when they hide, moved by a 200 ms `translateY` transition, with the
-  bar measured by a `ResizeObserver` on `barRef`. A cue with an explicit top
-  position (`line` ≥ 0 and small, from `{\an8}` signs) stays at the top.
-  Style as today's `::cue` (white on 60 % black, Inter, `4.5vh`; `::cue`
-  stays as the fallback). *Burned-in* (`source.kind === 'file'`, or the
-  burn-in transcode with a subtitle language — a `rendition.kind` /
-  `subtitles_burned` field on `/play` if the kind is already sent, else
-  derived from `info.subtitles === null && rendition.subtitle_lang !==
-  null`; T3 confirms in `api/playback_schemas.py`): the new pure
-  `player/pictureFit.ts::fitAbove(container, videoAspect, reservedBottom)`
-  returns `{scale, translateY}` so the contain-fitted picture's bottom edge
-  sits at or above `reservedBottom`, and the identity when the letterbox
-  band below the picture is already that tall; applied as a `transform` on
-  the `<video>` while the controls show. In both cases `reservedBottom` =
-  bar height + 12 px + `env(safe-area-inset-bottom)`; the top bar never
-  moves subtitles. The doc block at the top of `Player.tsx` that keeps the
-  bar 12 px off the bottom "because burned subtitles sit there" is
+- **Subtitles above the controls (M22 T3, spec FR-S11), as built.** *WebVTT
+  (remux):* Arc draws the cues. `player/subtitles.ts` gives the switch a
+  painter (`CuePainter`: `arc` | `browser`): a track that is on is `hidden`
+  while Arc paints — under hls.js `subtitleTrack` stays selected with
+  `subtitleDisplay = false` (confirmed in hls.js 1.7.2's
+  `subtitle-track-controller`: a hidden track keeps its id and its cues load;
+  checked in Chrome, the cues arrive and fire `cuechange`), natively
+  `track.mode = 'hidden'` — and `showing` only while the `<video>` is in
+  picture-in-picture or Safari's native fullscreen player
+  (`enterpictureinpicture`/`leavepictureinpicture`,
+  `webkitpresentationmodechanged`, `webkitbegin/endfullscreen`), where only
+  the browser can draw and `video::cue` (kept in `index.css`) styles it. Off
+  is `-1` / `disabled`, as before. On the native path a `change` on
+  `textTracks` re-applies the choice (Safari may flip a DEFAULT track to
+  `showing`). `player/SubtitleOverlay.tsx`, mounted by `HlsVideo` (so inside
+  the page's fullscreen container), follows the live subtitle track
+  (`liveSubtitleTrack`: first subtitle/caption track not `disabled`, through
+  `addtrack`/`removetrack`/`change`) and renders its `activeCues` from
+  `cue.text` as React nodes — never HTML, and not `getCueAsHTML()` either:
+  `<i>`/`<b>`/`<u>` become elements, every other tag (`<c>`, `<v>`, `<lang>`,
+  `<ruby>`, timestamps, anything invented such as `<script>`) is dropped with
+  its text kept, `<rt>`/`<rp>` text is dropped, a few entities are decoded,
+  and React escapes the rest. Two stacks: the bottom one rests at
+  `calc(6% + safe-area-inset-bottom)` and, while the chrome shows, is lifted
+  by `translateY(-max(0, reservedBottom − rest))` (200 ms transition, killed by
+  the global reduced-motion rule); the top one (`top: 6% + safe area`) holds
+  cues placed at the top (`line` ≥ 0 with `snapToLines`, or a percentage
+  under 50) and never moves. Look: white on a 60 % black box, 4.5vh, the UI
+  font, a faint shadow. `aria-hidden`: the browser's own cues never reached a
+  screen reader either. *Burned-in* (a device copy, `source.kind === 'file'`;
+  or no text track, a rendition `subtitle_lang`, and `rendition.kind !==
+  'remux'` — `/play`'s `episode.rendition` already carries `kind`, read as an
+  optional field): `player/pictureFit.ts::fitAbove(container, aspect,
+  reservedBottom)` gives `{scale, translateY}` (identity when the contain
+  letterbox under the picture is already ≥ the reserve; else scale to the
+  room above the reserve if taller, and move up just until the bottom edge
+  meets it — never cropped), applied to the `<video>` as `translateY() scale()`
+  with a 200 ms transition, identity while the chrome hides. *Measuring:*
+  `player/useBarClearance.ts` measures, from layout offsets (transforms
+  ignored, so a bar sliding out still measures where it sits), the distance
+  from the player's bottom edge to the top of `barRef` (bar height + its
+  12 px inset + the bottom safe area), with a `ResizeObserver` and window
+  resizes; `reservedBottom` = that + 12 px (`SUBTITLE_GAP_PX`) while
+  `chromeShown`, else 0. The top bar never moves subtitles. The doc block at
+  the top of `Player.tsx` about burned subtitles under a 12 px bar is
   superseded. Given up: the viewer's iOS system caption style.
 - **`/play` for any aired episode (M21 T4, spec FR-A14, FR-W7).**
   `GET /api/episodes/{id}/play` (`api/playback.py`) answers in this order:
@@ -8672,6 +8688,7 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T1b) — **Primitives as built.** `Chip` gains a state role (`tone`, a labelled `<span>`) beside the M15 filter toggle; `Shelf` becomes `Rail` with `Shelf` kept as an alias; new `IconButton`, `GlassBar`, `PillTabBar`, `ProgressBar`, `PosterCard`, `LandscapeCard`, `SideCard`, `Avatar`, `Stagger`, `SlidingIndicator`. The sliding pill measures in a passive effect (a parent's ref is attached after its children's layout effects) and remounts per change with the old place as `initial` (`x`, `scaleX` ratio); hover is an overlay's opacity, press a motion-safe scale (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1b fix) — **Primitives never set `position`; the pill slides at its target size.** `HOVER_SHEEN` and the state chip had `relative`, which beat a caller's `absolute` by class order and dropped the rail arrows into the flow; containing blocks now come from `scale-100`. The sliding pill animates only `x` on a kept element (no `scaleX` squash, mid-slide changes continue), measures against an inner track, re-observes added items; `indicatorTransition` is a 240 ms ease-out quint with the ink swap at 40 ms (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
+- 2026-12-25 (M22 T3) — §5.4a subtitles above the controls updated to the overlay as built: cues rendered from `cue.text` as React nodes (not `getCueAsHTML`), the track `showing` only in picture-in-picture / native fullscreen, `useBarClearance` measuring the bar from layout offsets, one 12 px gap for both the drawn cues and the burned-in fit, burned-in detected from `episode.rendition` (`kind`, `subtitle_lang`).
 - 2026-12-25 (M22 T12a) — **The Admin Jobs tab's controls as built** (§2 "Job control", "The Admin Jobs tab as built"). Client only; no server change. The client computes Release's availability from the summary's `worker.alive` and `stop_requested_at` + 60 s (the server has no per-row `releasable` field and re-checks); the duplicate-run warning for an interruptible type and "Stop records the request without interrupting it." are client sentences (the server sends `release_warning` only for `never` types and `RELEASE_LATER` only in the 409); the typed confirmation is the job's number; the paused-types chip sits at the top of the Jobs tab (the Admin header chip is left to T12b, which owns `Admin.tsx`; `PausedTypesChip` is exported for it).
 - 2026-12-25 (M22 T2) — **Shell and navigation as built.** Route cross-fades are asked for once, by wrapping `router.navigate` (`withRouteTransitions`, `app/router.tsx`), not per link; no transition into or out of the Player or when only the query changes. The account sheet is a dialog (popover on wide screens, modal bottom sheet on phones, portalled out of the blurred bar); the brake chip sits in the bar and again above Log out; the downloads badge counts this device's queued, preparing and downloading copies; the phone tab bar is named "Main" like the wide nav; "Watch Now" is "Home" in the shell (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").

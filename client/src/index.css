@@ -481,13 +481,15 @@ html {
 }
 
 /*
- * The subtitle track of a remuxed stream (FR-S10, M20 T3), drawn by the
- * browser from WebVTT: hls.js renders it as a native TextTrack and Safari
- * plays it natively, so `::cue` is the one place both are styled. White on a
- * 60 % black box, sized to the viewport's height so a line reads at arm's
- * length on an iPad and does not shrink to nothing on a phone. Safari's own
- * fullscreen player and the viewer's system caption settings may override it,
- * which is their right.
+ * The subtitle track of a remuxed stream (FR-S10, M20 T3) when the *browser*
+ * draws it. Since M22 (FR-S11) Arc draws the cues itself, above the control
+ * bar (`player/SubtitleOverlay.tsx`, the same look), and the track is
+ * `hidden`; this is the fallback for where only the browser can draw —
+ * picture-in-picture and Safari's own fullscreen player, where the track is
+ * switched back to `showing`. White on a 60 % black box, sized to the
+ * viewport's height so a line reads at arm's length on an iPad and does not
+ * shrink to nothing on a phone. Safari's own fullscreen player and the
+ * viewer's system caption settings may override it, which is their right.
  */
 video::cue {
   color: #ffffff;

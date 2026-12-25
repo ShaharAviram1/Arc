@@ -21,6 +21,7 @@ import {
   PLAY_INFO_EPISODE_2,
   PLAY_INFO_LAST,
   PLAY_INFO_NEXT_READY,
+  READY_RENDITION,
 } from '@/test/animeFixtures'
 import { jsonBodyOf, mockApi, requestsMade, TEST_USER, type MockRoutes } from '@/test/apiMock'
 import FakeHls, { Events, instances, resetHls } from '@/test/hlsMock'
@@ -1997,7 +1998,8 @@ describe('Player subtitles (FR-S10)', () => {
     const button = await screen.findByRole('button', { name: 'Subtitles' })
     expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(hls.subtitleTrack).toBe(0)
-    expect(hls.subtitleDisplay).toBe(true)
+    // Selected but `hidden`: Arc draws the cues above the bar (FR-S11).
+    expect(hls.subtitleDisplay).toBe(false)
   })
 
   it('toggles the track off and remembers it across a remount', async () => {
@@ -2048,6 +2050,55 @@ describe('Player subtitles (FR-S10)', () => {
     await user.click(button)
     expect(second.subtitleTrack).toBe(0)
     expect(window.localStorage.getItem(SUBTITLES_KEY)).toBeNull()
+  })
+
+  it('draws the subtitles inside the player, and not once they are off (FR-S11)', async () => {
+    const user = userEvent.setup()
+    renderPlayer({ [PLAY_PATH]: { body: WITH_SUBTITLES } })
+    const video = await readyVideo()
+    const hls = instances[0]
+    if (hls === undefined) throw new Error('no hls.js instance')
+    offerTrack(hls)
+    await loadMetadata(video)
+
+    // Inside the element fullscreen is asked of, so fullscreen keeps it.
+    const player = video.closest('.fixed')
+    expect(player?.querySelector('[data-testid="subtitle-overlay"]')).not.toBeNull()
+    // Arc draws them: the picture itself is never moved for a text track.
+    expect(video.style.transform).toBe('')
+
+    await user.click(await screen.findByRole('button', { name: 'Subtitles' }))
+    expect(document.querySelector('[data-testid="subtitle-overlay"]')).toBeNull()
+  })
+
+  it('treats a burn-in transcode as burned in, and a remux without a track as not (FR-S11)', async () => {
+    const burned: PlayInfo = {
+      ...PLAY_INFO,
+      subtitles: null,
+      episode: {
+        ...PLAY_INFO.episode,
+        rendition: { ...READY_RENDITION, subtitle_lang: 'en', kind: 'transcode' },
+      },
+    }
+    const view = renderPlayer({ [PLAY_PATH]: { body: burned } })
+    const video = await readyVideo()
+    await loadMetadata(video)
+    expect(video.style.transform).toBe('translateY(0px) scale(1)')
+    expect(document.querySelector('[data-testid="subtitle-overlay"]')).toBeNull()
+    view.view.unmount()
+
+    resetHls()
+    const plain: PlayInfo = {
+      ...PLAY_INFO,
+      subtitles: null,
+      episode: {
+        ...PLAY_INFO.episode,
+        rendition: { ...READY_RENDITION, subtitle_lang: null, kind: 'remux' },
+      },
+    }
+    renderPlayer({ [PLAY_PATH]: { body: plain } })
+    const again = await readyVideo()
+    expect(again.style.transform).toBe('')
   })
 
   it('offers no CC button for a rendition with no text track', async () => {
