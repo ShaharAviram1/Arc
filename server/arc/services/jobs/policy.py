@@ -16,12 +16,15 @@ cannot import them — so the table both processes must agree on lives here, and
 interrupted when stopping it part-way could leave the world half-changed in a
 way a rollback cannot undo: a MyAnimeList write (the write and its log row are
 two acts), a release search (it adds the torrent to qBittorrent before it
-commits), the qBittorrent changes (they act outside Arc), the deletes (files go
-before rows), and — found while checking the rollback-only types for this
+commits), the qBittorrent changes and ``poll_qbit`` (they act outside Arc —
+the poll deletes, rechecks, stops and starts torrents before it commits), the
+deletes (files go before rows), and — found while checking the rollback-only types for this
 milestone — ``mal_import``, whose token refresh is committed only with the
 handler: interrupting it after MyAnimeList has rotated the refresh token would
 roll the new token back and force the user to link again. A stuck ``never``
-job is ended only by **release**.
+job is ended only by **release**: Stop on one is refused but recorded, and
+once it has gone unanswered for 60 s the job may be released (its
+``release_warning`` is shown in the dialog).
 """
 
 from __future__ import annotations
@@ -97,6 +100,9 @@ class JobPolicy:
     recurring: Recurring | None
     #: Whether ``POST /api/jobs`` accepts this type (decision 14).
     manual_enqueue: bool
+    #: For ``never``: shown in the release dialog — the old run may still be
+    #: mid-step outside Arc.
+    release_warning: str | None = None
 
 
 # --- The sentences ------------------------------------------------------------
@@ -112,7 +118,8 @@ COPY_CLEANUP = (
 )
 LIVE_CLEANUP = (
     "ffmpeg is killed, the live stream is refused and its directory removed; "
-    "the episode keeps downloading."
+    "the episode keeps downloading but cannot be watched while it downloads "
+    "until someone presses play again."
 )
 
 MAL_WRITE_REASON = (
@@ -128,6 +135,16 @@ SEARCH_REASON = (
     "before it records it, so stopping it could leave a download nobody tracks."
 )
 QBIT_REASON = "A qBittorrent change is never interrupted: it acts outside Arc and takes seconds."
+POLL_REASON = (
+    "A qBittorrent poll is never interrupted: it deletes, rechecks, stops and "
+    "starts torrents in qBittorrent before it records what it did, so stopping "
+    "it could leave qBittorrent and Arc disagreeing."
+)
+
+#: The release dialog's warning for a ``never`` type (FR-D6 item 4).
+NEVER_RELEASE_WARNING = (
+    "The old run may still complete its step outside Arc; Cancel is the safe choice."
+)
 DELETE_REASON = (
     "A deletion is never interrupted: it removes files before it updates the "
     "rows, so stopping it could leave rows pointing at files that are gone."
@@ -189,6 +206,7 @@ def _never(
         pause_refusal=None if pausable else NARROWING_REFUSAL,
         recurring=recurring,
         manual_enqueue=recurring is not None,
+        release_warning=NEVER_RELEASE_WARNING,
     )
 
 
@@ -198,7 +216,9 @@ _POLICIES: tuple[JobPolicy, ...] = (
         acquisition.COMPUTE_WANTS,
         "Recompute wants",
         GROUP_ACQUISITION,
-        warning="list changes are not acted on and nothing is released",
+        warning=(
+            "downloads nobody wants any more keep downloading, and nothing new is asked for"
+        ),
         recurring=Recurring(acquisition.COMPUTE_WANTS_PRIORITY, "every 15 minutes"),
     ),
     _never(
@@ -206,13 +226,20 @@ _POLICIES: tuple[JobPolicy, ...] = (
         "Search for a release",
         GROUP_ACQUISITION,
         reason=SEARCH_REASON,
-        warning="no release is searched for; wanted episodes wait",
+        warning=(
+            "no release is searched for; wanted episodes wait, and so does pressing "
+            "play on an episode not yet downloaded"
+        ),
     ),
-    _interrupt(
+    _never(
         acquisition.POLL_QBIT,
         "Poll qBittorrent",
         GROUP_ACQUISITION,
-        warning="finished downloads are not ingested; trips stall",
+        reason=POLL_REASON,
+        warning=(
+            "finished downloads are not picked up, stalled torrents are not given up, "
+            "and finished torrents may keep seeding"
+        ),
         recurring=Recurring(acquisition.POLL_QBIT_PRIORITY, "every minute"),
     ),
     _never(
@@ -465,6 +492,7 @@ def policy_for(job_type: str) -> JobPolicy:
         pause_refusal=UNKNOWN_REASON,
         recurring=None,
         manual_enqueue=False,
+        release_warning=NEVER_RELEASE_WARNING,
     )
 
 
