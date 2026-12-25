@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { FIELD_ERROR_CLASS } from '@/components/ui'
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
+import { FIELD_ERROR_CLASS, inputClass, LABEL_CLASS } from '@/components/ui'
 
 interface AuthShellProps {
   title: string
@@ -47,11 +47,57 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
   )
 }
 
-/** Inline field error / form error, announced to assistive tech. */
-export function FormError({ children }: { children: ReactNode }) {
+/**
+ * Inline field error / form error, announced to assistive tech. Give it an
+ * `id` when a field names it in `aria-describedby`, so the field it is about
+ * reads it out again when focus lands there.
+ */
+export function FormError({ children, id }: { children: ReactNode; id?: string }) {
   return (
-    <p role="alert" className={`mt-4 ${FIELD_ERROR_CLASS}`}>
+    <p id={id} role="alert" className={`mt-4 ${FIELD_ERROR_CLASS}`}>
       {children}
     </p>
+  )
+}
+
+interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'className'> {
+  id: string
+  label: string
+  /** A standing hint under the field (the password rule), tied to it. */
+  hint?: ReactNode
+  /** The id of the error this field is the subject of, or `null` for none. */
+  errorId?: string | null
+  ref?: Ref<HTMLInputElement>
+  className?: string
+}
+
+/**
+ * A labelled text field for the auth and account forms (M22 T11): a real
+ * `<label>`, the shared input, an optional hint, and `aria-describedby` naming
+ * the hint and — while there is one about this field — the error, with
+ * `aria-invalid` set to match.
+ */
+export function Field({ id, label, hint, errorId, ref, className, ...input }: FieldProps) {
+  const hintId = hint === undefined ? null : `${id}-hint`
+  const describedBy = [hintId, errorId ?? null].filter((part) => part !== null).join(' ')
+  return (
+    <div className={className}>
+      <label className={LABEL_CLASS} htmlFor={id}>
+        {label}
+      </label>
+      <input
+        {...input}
+        id={id}
+        ref={ref}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={describedBy === '' ? undefined : describedBy}
+        className={inputClass('mt-2 w-full')}
+      />
+      {hint === undefined ? null : (
+        <p id={hintId ?? undefined} className="mt-1.5 text-[13px] text-muted">
+          {hint}
+        </p>
+      )}
+    </div>
   )
 }
