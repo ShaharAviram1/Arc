@@ -2532,11 +2532,14 @@ migrations are three linear revisions, T4 → T5 → T6.
       retention**; Validator) (FR-D6). Verified by the orchestrator 2026-12-25: Validator PASS (18 acceptance points, 23 probes), Reviewer no blockers and 8 should-fixes all applied in one fix round (per-run identity, `poll_qbit` and `mal_import` never interrupted, stops never swallowed or undone, released rows cleaned up, log tail kept only when worth reading); my own run on the merged branch: server 5696 passed, 7 skipped; `make lint` clean; scope checked (no client, wants, retention or MAL files). Alembic head `0996697f79a9`.
 - [x] **T5 — Email, password reset, change password, invite by email, Verified by the orchestrator 2026-12-25: Validator conditional PASS (its own probes did not run), Reviewer twice with no blockers; two fix rounds (tokens out of Caddy's access and error logs and out of Referers, forgot cannot kill an admin's link or send twice in 10 minutes, no job when email is off, the asked-about address scrubbed from the job, a retry mints a full-lifetime link, case-insensitive redaction); my own run with main merged: server 5810 passed, 7 skipped; client 1710 passed; `make lint` clean. Alembic head `48d8ce63ddee`. Email stays off until SMTP is configured by env at deploy (mail relay still the owner's choice).
       server** (L; **Reviewer: auth**; Validator) (FR-E1–FR-E4).
-- [ ] **T6 — Keep one episode for a device, server** (M–L; **Reviewer:
+- [x] **T6 — Keep one episode for a device, server** (M–L; **Reviewer:
       acquisition + retention**; Validator) (FR-A17).
+      Verified by the orchestrator 2026-12-25: two Reviewer passes (the first found that the installed app re-sends the offline request by itself, so a keep got its own `/keep` routes and the offline routes went back byte-for-byte; the second found no blocker); my own run on main with T7s merged: server 5891 passed, `make lint` clean. Migration `658851e3b349`. Not proven: the chain download → copy → device report → shelve end to end with a real device.
 - [ ] **T7 — Home** (L, Validator; **T7s**, the additive `GET /api/home`
       fields, S with **Reviewer: acquisition surface**) (FR-W1).
+      2026-12-25: T7s (server fields) and the page are merged; server suite 5891 and client 1819 passed on the orchestrator's runs. Not ticked until the orchestrator has looked at the page in a browser.
 - [ ] **T8 — Show page** (L, Validator).
+      2026-12-25: merged; client 1819 passed on the orchestrator's run. Not ticked until the orchestrator has looked at the page in a browser.
 - [ ] **T9 — Player chrome** (L, Validator; the owner's iPad check) (FR-S5,
       §5 Player).
 - [ ] **T10 — Keep one episode, client** (M, Validator; Reviewer optional)
