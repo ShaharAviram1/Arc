@@ -1,8 +1,33 @@
 import '@testing-library/jest-dom/vitest'
+// Must come before `motion/react`: see the module.
+import { restoreAnimationFrame } from '@/test/motionFrames'
+import { MotionGlobalConfig } from 'motion/react'
 import { beforeEach } from 'vitest'
 import { clearAspectCache } from '@/components/ui/aspect'
 import { setDownloads } from '@/offline/downloads'
 import { openStore } from '@/offline/store'
+import { installMatchMedia } from '@/test/matchMedia'
+
+/**
+ * Motion (M22) never animates under Vitest. `skipAnimations` makes every
+ * Motion animation jump straight to its final values, and `motionFrames.ts`
+ * makes Motion's frame loop run inside the call that scheduled it, so a
+ * component that enters, exits or cross-fades is in its end state as soon as
+ * `render` or `act` returns: no fake timers, no waits. CSS keyframes never
+ * run either (`css: false` in `vite.config.ts`).
+ */
+MotionGlobalConfig.skipAnimations = true
+restoreAnimationFrame()
+
+/**
+ * jsdom has no `matchMedia`. A stub where every query answers false (motion
+ * allowed, desktop width, not installed: what the app assumed when the
+ * function was absent) is installed before each test; a test changes one
+ * answer with `setMediaQuery` / `setReducedMotion` from `test/matchMedia.ts`.
+ */
+beforeEach(() => {
+  installMatchMedia()
+})
 
 /**
  * Measured image shapes live in a module-level store for the life of the tab
