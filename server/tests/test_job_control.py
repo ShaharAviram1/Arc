@@ -1441,11 +1441,14 @@ async def test_a_stop_asked_while_running_that_the_handler_outruns_changes_nothi
 
 
 async def test_an_ordinary_success_keeps_no_log_tail_but_a_failure_does(
-    api_factory: SessionFactory, settings: Settings
+    api_factory: SessionFactory, settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
     await queued(api_factory, QUICK)
     quick = await claimed(api_factory)
-    assert await run_job(quick, api_factory, settings) is JobStatus.DONE
+    with caplog.at_level(logging.INFO):
+        # It does log (at INFO), so there is a tail to keep or drop.
+        assert await run_job(quick, api_factory, settings) is JobStatus.DONE
+    assert "quick job ran" in caplog.text
     assert (await reload(api_factory, quick.id)).log_tail is None
 
     await queued(api_factory, "fail_once")
@@ -1488,6 +1491,14 @@ def test_redaction_covers_query_names_json_pairs_nested_extras_and_reset_links()
     assert "SECRET" not in line, line
     assert "page=2" in line and "'kept'" in line
     assert line.count(REDACTED) >= 6
+
+    # Unquoted values under a credential key, nested: only the walk through
+    # the extras catches these, not the text patterns.
+    nested = logging.LogRecord("arc.jobs", logging.WARNING, __file__, 1, "login", None, None)
+    nested.login = {"credentials": {"user": "u", "pin": 8675309}, "otp_secret": 4242, "n": 7}
+    short = format_record(nested)
+    assert len(short) < 300, "not cut by the line cap"
+    assert "8675309" not in short and "4242" not in short and "'n': 7" in short
 
 
 # --- N1, N2: recurring types dedupe, and say whether they queued ----------------------

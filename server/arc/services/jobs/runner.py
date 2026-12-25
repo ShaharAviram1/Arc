@@ -163,7 +163,7 @@ def claim_statement(exclude_types: Collection[str] = ()) -> Select[tuple[Job]]:
     nothing else: the ordering, the ``LIMIT 1`` and the ``SKIP LOCKED`` are
     untouched, so an excluded type keeps its place in the queue and is claimed
     in the usual order as soon as the cap frees up. Empty by default, and the
-    statement is then exactly the one it has always been.
+    statement then has no ``NOT IN`` at all.
 
     **A paused type is never claimed** (M22, FR-D6): ``job_type_pauses`` is
     read inside this same statement (``NOT EXISTS``), so a pause is as fresh
