@@ -15,8 +15,11 @@ re-exports them, so ``--check`` and its tests are unchanged.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -96,12 +99,74 @@ def check_heartbeat(settings: Settings, *, now: float | None = None) -> bool:
     return age <= HEARTBEAT_STALE_AFTER
 
 
+#: The worker's scheduler, as it stands (M22, FR-D6): each scheduler entry's
+#: next run, rewritten on every heartbeat. APScheduler keeps its schedule in
+#: the worker's memory only, and the admin Jobs tab's "next run" has nowhere
+#: else to come from.
+SCHEDULE_FILENAME: Final[str] = "worker.schedule.json"
+
+
+def schedule_path(settings: Settings) -> Path:
+    """Where the schedule file lives: beside the heartbeat."""
+    return settings.data_dir / SCHEDULE_FILENAME
+
+
+def write_schedule(settings: Settings, entries: Mapping[str, datetime | None]) -> None:
+    """Record each scheduler entry's next run (``None`` for a paused entry). Never raises.
+
+    Written to a sibling and renamed into place, so a reader never sees half
+    a file.
+    """
+    path = schedule_path(settings)
+    body = {
+        name: (when.astimezone(UTC).isoformat() if when is not None else None)
+        for name, when in sorted(entries.items())
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staging = path.with_name(f".{path.name}.tmp")
+        staging.write_text(json.dumps(body), encoding="utf-8")
+        os.replace(staging, path)
+    except OSError as exc:  # pragma: no cover - depends on the filesystem
+        log.warning(
+            "could not write the schedule file", extra={"path": str(path), "error": str(exc)}
+        )
+
+
+def read_schedule(settings: Settings) -> dict[str, datetime]:
+    """Each scheduler entry's next run, by entry id; empty when there is no file.
+
+    A missing, unreadable or malformed file is an empty answer, never an
+    error: the page shows "unknown" rather than failing.
+    """
+    try:
+        raw = json.loads(schedule_path(settings).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    found: dict[str, datetime] = {}
+    for name, value in raw.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            continue
+        try:
+            when = datetime.fromisoformat(value)
+        except ValueError:
+            continue
+        found[name] = when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+    return found
+
+
 __all__ = [
     "HEARTBEAT_FILENAME",
     "HEARTBEAT_SECONDS",
     "HEARTBEAT_STALE_AFTER",
+    "SCHEDULE_FILENAME",
     "check_heartbeat",
     "heartbeat_at",
     "heartbeat_path",
+    "read_schedule",
+    "schedule_path",
     "touch_heartbeat",
+    "write_schedule",
 ]
