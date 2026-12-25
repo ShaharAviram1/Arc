@@ -19,13 +19,11 @@ export function RouteError() {
 
   return (
     <section className="mx-auto flex min-h-[52vh] max-w-[52ch] flex-col items-center justify-center text-center">
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
+      <h1 className="animate-rise font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
         Something went wrong
       </h1>
-      <p className="mt-3 text-[16px] leading-[1.6] text-[var(--arc-text-muted)]">
-        {messageOf(error)}
-      </p>
-      <Link className={buttonClass('secondary', 'mt-7')} to="/">
+      <p className="mt-3 text-[15px] leading-[1.6] break-words text-soft">{messageOf(error)}</p>
+      <Link className={buttonClass('primary', 'mt-8')} to="/">
         Back to home
       </Link>
     </section>

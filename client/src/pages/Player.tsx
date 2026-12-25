@@ -7,13 +7,21 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
+import { m } from 'motion/react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ErrorState } from '@/components/ErrorState'
 import { OfflineButton, OfflineReason } from '@/components/OfflineButton'
 import { OpenDemandLinks } from '@/components/OpenDemandLinks'
 import { buttonClass, cx, FOCUS_RING } from '@/components/ui'
-import { listErrorMessage, rewatchErrorMessage, useRewatch, useSetListEntry } from '@/lib/anime'
+import {
+  listErrorMessage,
+  rewatchErrorMessage,
+  useRewatch,
+  useSetListEntry,
+  type EpisodeRendition,
+} from '@/lib/anime'
 import { isStatus, useMe } from '@/lib/auth'
+import { DURATION, EASE_ARC, useReducedMotion } from '@/lib/motion'
 import { SEASON_PACKS_PATH } from '@/lib/review'
 import {
   alreadyDemanded,
@@ -57,7 +65,9 @@ import {
   type PendingVerdict,
 } from '@/player/liveSeek'
 import { chooseSource, useLocalCopy } from '@/player/source'
+import { SpeedMenu } from '@/player/SpeedMenu'
 import { rememberSubtitles, subtitlesRemembered } from '@/player/subtitles'
+import { useBarClearance } from '@/player/useBarClearance'
 
 /**
  * The player (spec §4.5 FR-S1–FR-S6, roadmap M8; chrome redesigned in M15).
@@ -71,30 +81,22 @@ import { rememberSubtitles, subtitlesRemembered } from '@/player/subtitles'
  * the source of truth for position; the server's `duration` only stands in
  * while the media has not reported its own.
  *
- * The controls are the page's own rather than the browser's (M15). Words that
- * a glyph says better — previous, next, watched, fullscreen, ±10s — are
- * glyphs, with the words moved into `aria-label` and `title` so nothing is
- * lost to a screen reader or a hover. The row reads in three groups, on a
- * three-column grid so the middle one is centred on the picture rather than on
- * whatever is left over: transport on the left (back 10, play/pause, forward
- * 10), what-to-watch in the middle (previous, next, watched), and fullscreen
- * on its own at the right.
+ * The controls are the page's own rather than the browser's (M15), and since
+ * M22 (T9) they wear the redesign: glass pills floating over the picture, no
+ * panel behind them. A **top bar** (back, the title, the rendition chip, the
+ * download button), the **centre transport** (back 10, play/pause, forward
+ * 10, flanked by the previous and next episode), and the **bottom block** —
+ * the scrubber, then a row of pills: Skip 1:25 and Mark watched on the left;
+ * CC, the audio chip, the speed menu and fullscreen on the right. Words that
+ * a glyph says better are glyphs, with the words in `aria-label` and
+ * `title`. The whole chrome fades and slides 8 px in and out with Motion
+ * (none under reduced motion), and takes itself away after a second and a
+ * half of an idle pointer — playing or paused alike. The keyboard hints live
+ * in the play button's tooltip.
  *
- * The end of an episode is **two moments**, not one (owner, 2026-09-17). The
- * completion mark (FR-S4, 90 %) is bookkeeping: Arc has recorded the episode,
- * and all the viewer needs is a receipt, so it gets a small "Marked as
- * watched" toast for four seconds and nothing else. The *end* is the decision
- * — with 1:30 left, and again once the media ends, a card offers the next
- * episode, staying put, and the show page. The overlay used to arrive at the
- * completion mark, which put a decision on screen ten minutes before there was
- * anything to decide.
- *
- * The bar's second pass is about what it *covers*. It sits 12px off the
- * bottom edge, is barely there (0.22, carried by the blur rather than the fill, with the
- * hairline left at full strength to draw the edge), is under 84px tall on a
- * desktop, and takes itself away after a second and a half of an idle pointer
- * — playing or paused alike. The line of keyboard hints that used to sit under
- * the controls is gone from the screen and lives in the play button's tooltip.
+ * The bottom block is the "bar" every measurement means (`barRef`): the
+ * subtitles, the toasts and the end card all sit above its top edge, read
+ * from layout offsets so the slide (a transform) never moves them.
  *
  * Subtitles are never behind the bar (FR-S11, M22 T3). A text track is drawn
  * by Arc (`player/SubtitleOverlay.tsx`), lifted a gap above the bar's top
@@ -129,6 +131,21 @@ const FEW_SEEDERS_NOTE = 'Few seeders — the download may be slow.'
 
 /** ± this many on the two round skip buttons. */
 const SKIP_STEP = 10
+
+/**
+ * The "Skip 1:25" pill (M22, the orchestrator's call on decision 7): Arc has
+ * no intro markers, so the pill says exactly what it does — 85 seconds ahead
+ * — and is offered only during the first five minutes, where an opening is.
+ */
+const SKIP_AHEAD_SECONDS = 85
+const SKIP_AHEAD_LABEL = 'Skip 1:25'
+const SKIP_AHEAD_WINDOW_SECONDS = 300
+
+/**
+ * The end card's auto-advance (FR-S5, M22): once the media ends, ten seconds
+ * and then the next episode, unless the viewer says otherwise.
+ */
+const COUNTDOWN_SECONDS = 10
 
 /** How long the chrome waits, with nothing moving, before it gets out of the way. */
 const CHROME_HIDE_MS = 1500
@@ -301,37 +318,69 @@ const PROGRESS_UNSAVED = 'Progress isn’t being saved — check your connection
 /* --- The clothes the player's own controls wear ------------------------ */
 
 /**
- * A glass disc, brighter than the app's chips: it sits over moving video.
- *
- * 36px on a pointer, 40px on a phone. The phone size is the one number in the
- * bar that had to give: seven controls in one row inside a bar inset 12px from
- * a 360px screen do not all fit at 44, and the owner's brief is explicitly
- * that this row holds three groups on a phone as well as a desktop. 40 still
- * clears WCAG's target-size minimum by a wide margin, and the one control a
- * thumb reaches for in the dark — play/pause — keeps its 44.
- *
- * A tablet is the third case (M18): desktop widths, but a finger. On a coarse
- * pointer at `md` and up there is room for the full 44, so it gets it.
+ * Glass over moving video (M22 mock): white at 12 %, a 12 px blur, no
+ * hairline. Each pill blurs on its own and nothing blurred sits on another
+ * blurred layer, which is the iPad's main cost (architecture §3).
  */
-const PLAYER_ICON = cx(
-  'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-[0.5px]',
-  'md:h-9 md:w-9 pointer-coarse:md:h-11 pointer-coarse:md:w-11',
-  'border-[rgba(255,255,255,0.18)] bg-[rgba(255,255,255,0.12)] text-white',
+const GLASS = cx(
+  'bg-[rgba(255,255,255,0.12)] text-[var(--arc-text)] backdrop-blur-[12px]',
   'transition-colors duration-200 hover:bg-[rgba(255,255,255,0.2)]',
   'disabled:cursor-not-allowed disabled:opacity-40',
   FOCUS_RING,
 )
 
+/** A round glass control, 44 px: the bottom row's icons, the episode arrows. */
+const PLAYER_ICON = cx(
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
+  GLASS,
+)
+
+/** A glass pill, 44 px tall, before its padding. */
+const PILL_BASE = cx(
+  'inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full text-[15px] font-semibold',
+  GLASS,
+)
+
+/** A glass pill with a word in it: Skip, speed. */
+const PLAYER_PILL = cx(PILL_BASE, 'px-3.5 md:px-[18px]')
+
+/** A pill that is a 44 px disc on a phone and grows its word from `sm`: Mark watched. */
+const PILL_FROM_SM = cx(PILL_BASE, 'w-11 sm:w-auto sm:px-[18px]')
+
+/** The same, growing its word from `md`: CC. */
+const PILL_FROM_MD = cx(PILL_BASE, 'w-11 md:w-auto md:px-[18px]')
+
+/** The top bar's two round ends, 48 px (44 on a phone). */
+const TOP_ROUND = cx(
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full md:h-12 md:w-12',
+  GLASS,
+)
+
+/** The ±10 s discs either side of play: 52 px on a phone, 60 from `md`. */
+const TRANSPORT_ROUND = cx(
+  'inline-flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full md:h-[60px] md:w-[60px]',
+  GLASS,
+)
+
 /**
- * The clothes both of the small corner messages wear — the completion receipt
- * and the unmute offer. One class list because they share a shelf above the
- * control bar and a pill that is nearly the same as its neighbour is worse
- * than one that is identical.
+ * The clothes the small messages over the picture wear — the completion
+ * receipt, the unmute offer, the refused fullscreen, the live line. One class
+ * list because they share a shelf above the bottom block.
  */
 const PILL = cx(
-  'rounded-full border-[0.5px] border-[rgba(255,255,255,0.16)] px-4 py-2 text-[13px]',
-  'bg-[rgba(18,23,34,0.72)] text-[var(--arc-text-muted)] shadow-bar backdrop-blur-bar',
+  'rounded-full border-[0.5px] border-hairline-strong px-4 py-2 text-[13px]',
+  'bg-[rgba(17,25,22,0.78)] text-[var(--arc-soft)] shadow-bar backdrop-blur-bar',
 )
+
+/**
+ * The chrome's fade and 8 px slide (M22): Motion, opacity and transform
+ * only. `initial={false}` so the first paint is already in place; under
+ * reduced motion `MotionProvider` skips the animation and it simply jumps.
+ */
+const CHROME_TRANSITION = { duration: DURATION[2], ease: EASE_ARC }
+
+/** How far the chrome slides as it goes. */
+const CHROME_SLIDE_PX = 8
 
 /* --- Glyphs ------------------------------------------------------------
  *
@@ -341,17 +390,17 @@ const PILL = cx(
  * `aria-hidden`; the button around it carries the name.
  */
 
-const STROKE_ICON = 'h-[17px] w-[17px] fill-none stroke-current md:h-4 md:w-4'
-const SOLID_ICON = 'h-[17px] w-[17px] fill-current md:h-4 md:w-4'
+const STROKE_ICON = 'h-[18px] w-[18px] fill-none stroke-current'
+const SOLID_ICON = 'h-[18px] w-[18px] fill-current'
 
-/** ▶ / ❙❙, on the one white circle in the bar. */
+/** ▶ / ❙❙, on the one teal disc in the middle of the picture. */
 function PlayPauseGlyph({ playing }: { playing: boolean }) {
   return (
     <svg
       aria-hidden
       focusable="false"
       viewBox="0 0 24 24"
-      className="h-[15px] w-[15px] fill-current"
+      className="h-6 w-6 fill-current md:h-[30px] md:w-[30px]"
     >
       {playing ? (
         <>
@@ -451,7 +500,7 @@ function SkipSecondsGlyph({ back }: { back: boolean }) {
       aria-hidden
       focusable="false"
       viewBox="0 0 24 24"
-      className="h-[19px] w-[19px] md:h-[18px] md:w-[18px]"
+      className="h-6 w-6 md:h-[26px] md:w-[26px]"
     >
       <g
         className="fill-none stroke-current"
@@ -514,7 +563,7 @@ function SkipForwardGlyph() {
  * than drawn in white, which would disappear into it.
  */
 function WatchedGlyph({ filled, cross = false }: { filled: boolean; cross?: boolean }) {
-  const ink = filled ? 'fill-none stroke-[#121722]' : 'fill-none stroke-current'
+  const ink = filled ? 'fill-none stroke-[var(--arc-ground)]' : 'fill-none stroke-current'
   return (
     <svg
       aria-hidden
@@ -523,7 +572,7 @@ function WatchedGlyph({ filled, cross = false }: { filled: boolean; cross?: bool
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="h-[18px] w-[18px] md:h-[17px] md:w-[17px]"
+      className="h-[18px] w-[18px]"
     >
       <circle
         cx="12"
@@ -577,6 +626,56 @@ function bufferedFraction(video: HTMLVideoElement | null, total: number): number
   } catch {
     return 0
   }
+}
+
+/** "Japanese" for `ja` or `jpn`; the code itself where the browser has no name for it. */
+function languageName(code: string): string {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+/**
+ * The top bar's rendition chip (M22): what is playing, in a few words —
+ * "1080p · original" for a remux, "1080p · converted" for the burn-in
+ * transcode (with its subtitle language, since there is no CC button to say
+ * it), "Device copy" for this device's own smaller file. Null with nothing
+ * worth saying.
+ */
+function renditionChip(
+  rendition: EpisodeRendition | null,
+  fromDevice: boolean,
+  burnedIn: boolean,
+): string | null {
+  if (fromDevice) return 'Device copy'
+  if (rendition === null) return null
+  const parts: string[] = []
+  if (rendition.height > 0) parts.push(`${String(rendition.height)}p`)
+  if (rendition.kind === 'remux') parts.push('original')
+  if (rendition.kind === 'transcode') parts.push('converted')
+  if (burnedIn && rendition.subtitle_lang !== null && rendition.subtitle_lang !== '') {
+    parts.push(`${languageName(rendition.subtitle_lang)} subtitles in the picture`)
+  }
+  return parts.length === 0 ? null : parts.join(' · ')
+}
+
+/** ‹ — the top bar's way back. */
+function BackGlyph() {
+  return (
+    <svg
+      aria-hidden
+      focusable="false"
+      viewBox="0 0 24 24"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5 fill-none stroke-current"
+    >
+      <path d="m14 6-6 6 6 6" />
+    </svg>
+  )
 }
 
 function NotReady({ message }: { message: string }) {
@@ -974,10 +1073,10 @@ function Notice({
       role="status"
       className={cx(
         'pointer-events-auto flex items-center gap-4 rounded-full border-[0.5px] px-5 py-2.5 text-[13px]',
-        'bg-[rgba(18,23,34,0.72)] shadow-bar backdrop-blur-bar',
+        'bg-[rgba(17,25,22,0.78)] shadow-bar backdrop-blur-bar',
         tone === 'warn'
           ? 'border-[color-mix(in_srgb,var(--arc-warn)_40%,transparent)] text-[var(--arc-warn)]'
-          : 'border-[rgba(255,255,255,0.16)] text-[var(--arc-text-muted)]',
+          : 'border-hairline-strong text-[var(--arc-soft)]',
       )}
     >
       <span>{children}</span>
@@ -1115,26 +1214,85 @@ function UnmutePill({ onUnmute }: { onUnmute: () => void }) {
 }
 
 /**
- * What happens next, with the episode nearly over (FR-S5, owner 2026-09-17).
+ * The countdown ring (FR-S5, M22): an SVG circle emptying over the countdown.
  *
- * A card rather than the black wash it replaces: the video is still playing
- * underneath during the last ninety seconds, and blanking the picture to ask a
- * question about it is the wrong trade. The wash is a gradient off the bottom
- * edge, the card sits above the control bar on the side the toast does not
- * use, and the whole scrim is `pointer-events-none` so a click on the picture
- * still plays and pauses it.
+ * Its `stroke-dashoffset` is driven by a CSS animation the length of the
+ * countdown (`arc-countdown` in `index.css`) — the one non-transform
+ * property the redesign animates, on a 40 px element. Under reduced motion
+ * there is no animation and the ring steps with the seconds instead, from
+ * the same inline offset the animation overrides while it runs.
+ */
+function CountdownRing({ left, total }: { left: number; total: number }) {
+  const reduced = useReducedMotion()
+  const radius = 17
+  const length = 2 * Math.PI * radius
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center"
+    >
+      <svg viewBox="0 0 40 40" className="absolute inset-0 h-full w-full -rotate-90">
+        <circle
+          cx="20"
+          cy="20"
+          r={radius}
+          strokeWidth="3"
+          className="fill-none stroke-[rgba(255,255,255,0.16)]"
+        />
+        <circle
+          cx="20"
+          cy="20"
+          r={radius}
+          strokeWidth="3"
+          strokeLinecap="round"
+          data-testid="countdown-ring"
+          className="fill-none stroke-[var(--arc-accent)]"
+          strokeDasharray={length}
+          style={{
+            strokeDashoffset: length * (1 - left / total),
+            ['--ring-length' as string]: String(length),
+            animation: reduced ? undefined : `arc-countdown ${String(total)}s linear forwards`,
+          }}
+        />
+      </svg>
+      <span className="text-[13px] font-semibold tabular-nums text-[var(--arc-text)]">
+        {String(left)}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * What happens next, with the episode nearly over (FR-S5, owner 2026-09-17;
+ * the M22 card).
+ *
+ * A glass card above the bottom block, on the right, rather than a wash: the
+ * video is still playing underneath during the last ninety seconds, and
+ * blanking the picture to ask a question about it is the wrong trade. The
+ * scrim is `pointer-events-none` so a click on the picture still plays and
+ * pauses it.
  *
  * Three actions, in the order a viewer wants them. **Next episode** is the
  * primary and appears only when there is one and it is ready, or can be
  * fetched on demand (`next.fetchable`, M20: the button asks the server, then
- * opens the waiting player); when the next
- * episode exists but is still being prepared, or there is no next episode, the
- * line above says which, and no dead button is drawn under a sentence that has
- * already explained itself. At a finished season's last episode, where there
- * is no next row, the primary is **Next season** instead — the sequel's first
- * episode (`next_season`, FR-S5 item 3), on the same ready / fetchable rule,
- * pressed through {@link useNextSeasonPress}. **Keep watching** puts the card away for the rest
- * of this playback. **Back to the show** leaves.
+ * opens the waiting player); when the next episode exists but is still being
+ * prepared, or there is no next episode, the line above says which, and no
+ * dead button is drawn under a sentence that has already explained itself.
+ * At a finished season's last episode, where there is no next row, the
+ * primary is **Next season** instead — the sequel's first episode
+ * (`next_season`, FR-S5 item 3), on the same ready / fetchable rule, pressed
+ * through {@link useNextSeasonPress}. **Keep watching** puts the card away
+ * for the rest of this playback. **Back to the show** leaves.
+ *
+ * **Auto-advance** (FR-S5, M22): once the media has *ended* (`countdown`),
+ * and only while Next episode is on offer, the card counts ten seconds down
+ * — "Next in 10 s" with the ring — and then opens it, **only when it is
+ * ready** (here or on the server). One that would have to be fetched gets
+ * the ordinary Next button and no countdown: the countdown is not a press,
+ * and nothing but an explicit press may demand an episode.
+ * Keep watching or Escape cancels it with the card. Never for Next season
+ * (no countdown at a season's end), never at the end of a rewatch pass (the
+ * player says so through `countdown`), and never with no next episode.
  *
  * Nothing here is focused on mount: the playback shortcuts live on the window
  * and must keep working (FR-S6), and space landing on a focused button instead
@@ -1144,11 +1302,17 @@ function EndOverlay({
   info,
   sequel,
   onKeepWatching,
+  countdown,
+  bottom,
 }: {
   info: PlayInfo
   /** The player's one {@link useNextSeasonPress}, shared with the Next glyph. */
   sequel: NextSeasonPress
   onKeepWatching: () => void
+  /** The media ended and nothing rules a countdown out (see above). */
+  countdown: boolean
+  /** Pixels from the player's bottom edge: above the bottom block. */
+  bottom: number
 }) {
   const next = info.next
   /** Only where the show itself has no next row (FR-S5 item 3). */
@@ -1190,74 +1354,108 @@ function EndOverlay({
     )
   }
 
+  /**
+   * The countdown leads only to a next episode that is **ready** — on the
+   * server, or on this device (`loadPlayInfo` marks a downloaded neighbour
+   * ready). A countdown reaching zero is not a press, so it never demands an
+   * episode (the acquisition non-negotiable: a fetch on demand needs the
+   * viewer's explicit play); a fetchable one gets the ordinary Next button
+   * and waits for it.
+   */
+  const counting = countdown && next !== null && next.ready
+  const [left, setLeft] = useState(COUNTDOWN_SECONDS)
+  // One second at a time; at zero, the ready episode opens. Every state
+  // change and the navigation happen in the timer, never in the body.
+  useEffect(() => {
+    if (!counting) return
+    const timer = window.setTimeout(() => {
+      if (left > 1) {
+        setLeft(left - 1)
+        return
+      }
+      setLeft(0)
+      void navigate(`/watch/${String(next.id)}`)
+    }, 1000)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [counting, left, next, navigate])
+
   return (
-    <div
-      className={cx(
-        'pointer-events-none absolute inset-0 z-20 flex items-end justify-end p-3 md:p-6',
-        'bg-gradient-to-t from-[rgba(0,0,0,0.72)] via-[rgba(0,0,0,0.22)] to-transparent',
-      )}
-    >
+    <div className="pointer-events-none absolute inset-0 z-20">
       <div
         role="group"
         aria-label="End of episode"
+        style={{ bottom }}
         className={cx(
-          'pointer-events-auto mb-[calc(96px+env(safe-area-inset-bottom))] w-full max-w-[26rem] rounded-card border-[0.5px]',
-          'border-[rgba(255,255,255,0.16)] bg-[rgba(18,23,34,0.72)] p-5 shadow-bar backdrop-blur-bar',
+          'pointer-events-auto absolute right-[max(12px,env(safe-area-inset-right))] left-[max(12px,env(safe-area-inset-left))]',
+          'md:right-[max(28px,env(safe-area-inset-right))] md:left-auto md:w-[26rem]',
+          'flex items-start gap-3.5 rounded-tile border-[0.5px] border-hairline-strong p-4',
+          'bg-[rgba(17,25,22,0.78)] shadow-bar backdrop-blur-[16px]',
         )}
       >
-        <p className="text-[17px] font-semibold text-[var(--arc-text)]">{heading}</p>
-        {(refused ?? sequel.refused) === null ? null : (
-          <p role="alert" className="mt-2 text-[14px] leading-[1.5] text-[var(--arc-warn)]">
-            {refused ?? sequel.refused}
+        {counting ? <CountdownRing left={left} total={COUNTDOWN_SECONDS} /> : null}
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-semibold tracking-[0.1em] text-[var(--arc-muted)] uppercase">
+            {counting ? `Next in ${String(left)} s` : 'Up next'}
           </p>
-        )}
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          {season !== null && sequel.offered && sequel.direct ? (
-            <Link
-              to={`/watch/${String(season.episode.id)}`}
-              className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
-            >
-              {NEXT_SEASON}
-            </Link>
-          ) : season !== null && sequel.offered && sequel.refused === null ? (
+          <p className="mt-0.5 font-display text-[17px] font-semibold text-[var(--arc-text)]">
+            {heading}
+          </p>
+          {(refused ?? sequel.refused) === null ? null : (
+            <p role="alert" className="mt-2 text-[14px] leading-[1.5] text-[var(--arc-warn)]">
+              {refused ?? sequel.refused}
+            </p>
+          )}
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            {season !== null && sequel.offered && sequel.direct ? (
+              <Link
+                to={`/watch/${String(season.episode.id)}`}
+                className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
+              >
+                {NEXT_SEASON}
+              </Link>
+            ) : season !== null && sequel.offered && sequel.refused === null ? (
+              <button
+                type="button"
+                onClick={sequel.press}
+                disabled={sequel.asking}
+                className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
+              >
+                {sequel.asking ? 'Starting…' : NEXT_SEASON}
+              </button>
+            ) : next !== null && next.ready ? (
+              <Link
+                to={`/watch/${String(next.id)}`}
+                className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
+              >
+                Next episode
+              </Link>
+            ) : fetchable && refused === null ? (
+              <button
+                type="button"
+                onClick={fetchNext}
+                disabled={asking}
+                className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
+              >
+                {asking ? 'Starting…' : 'Next episode'}
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={sequel.press}
-              disabled={sequel.asking}
-              className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
+              onClick={onKeepWatching}
+              // Not `secondary`: its own blur would stack on the card's.
+              className={buttonClass('chip', 'text-[var(--arc-text)]')}
             >
-              {sequel.asking ? 'Starting…' : NEXT_SEASON}
+              Keep watching
             </button>
-          ) : next !== null && next.ready ? (
             <Link
-              to={`/watch/${String(next.id)}`}
-              className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
+              to={`/anime/${String(info.anime.id)}`}
+              className={buttonClass('ghost', 'h-11 px-3 text-[15px]')}
             >
-              Next episode
+              Back to the show
             </Link>
-          ) : fetchable && refused === null ? (
-            <button
-              type="button"
-              onClick={fetchNext}
-              disabled={asking}
-              className={buttonClass('primary', 'h-11 px-5 text-[15px]')}
-            >
-              {asking ? 'Starting…' : 'Next episode'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onKeepWatching}
-            className={buttonClass('chip', 'text-[var(--arc-text)]')}
-          >
-            Keep watching
-          </button>
-          <Link
-            to={`/anime/${String(info.anime.id)}`}
-            className={buttonClass('chip', 'text-[var(--arc-text)]')}
-          >
-            Back to the show
-          </Link>
+          </div>
         </div>
       </div>
     </div>
@@ -1350,6 +1548,17 @@ function PlayerView({ id }: { id: number }) {
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
+  /**
+   * The player element as state as well as a ref: the page mounts on its
+   * loading view, so the bar measurement below has to start again when the
+   * player itself appears, which a ref alone would not tell it.
+   */
+  const [containerElement, setContainerElement] = useState<HTMLDivElement | null>(null)
+  const attachContainer = useCallback((node: HTMLDivElement | null) => {
+    containerRef.current = node
+    setContainerElement(node)
+  }, [])
+  const measuredContainer = useMemo(() => ({ current: containerElement }), [containerElement])
   const barRef = useRef<HTMLDivElement | null>(null)
   const reporterRef = useRef<ProgressReporter | null>(null)
   /** A resume is a one-off: re-seeking on every metadata event would trap the viewer. */
@@ -1443,6 +1652,23 @@ function PlayerView({ id }: { id: number }) {
   const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null)
   /** The offline control's menu is open: the chrome stays while it is. */
   const [offlineMenuOpen, setOfflineMenuOpen] = useState(false)
+  /**
+   * The speed menu (M22): the rate, on this device and this playback only —
+   * nothing is stored or sent — and whether the menu is open, which holds
+   * the chrome like the offline menu does.
+   */
+  const [rate, setRate] = useState(1)
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
+  /**
+   * The server said a report or a mark ended the rewatch pass (FR-W7): this
+   * was the pass's last episode, so the end card counts nothing down (FR-S5).
+   */
+  const [passEnded, setPassEnded] = useState(false)
+  /**
+   * Playback started again after the media ended (a seek back, play): the
+   * viewer is watching, so the countdown stops for the rest of this page.
+   */
+  const [countdownCancelled, setCountdownCancelled] = useState(false)
 
   /**
    * A stream still being cut from a download (M20): its media duration grows
@@ -1651,6 +1877,7 @@ function PlayerView({ id }: { id: number }) {
             // no overlay (owner, 2026-09-17).
             const said = receiptFor(result)
             if (said !== null) setReceipt(said)
+            if (result.rewatch_ended) setPassEnded(true)
           },
           onError: () => {
             setProgressFailures((count) => count + 1)
@@ -1671,6 +1898,30 @@ function PlayerView({ id }: { id: number }) {
       reporter.destroy()
     }
   }, [id, report])
+
+  /**
+   * How far the bottom block reaches up from the player's bottom edge: the
+   * same measurement the subtitles use (FR-S11), so the toasts and the end
+   * card sit above the block wherever it is.
+   */
+  const playerBox = useBarClearance(measuredContainer, barRef)
+
+  /**
+   * The chosen speed, on the element. `defaultPlaybackRate` too, because a
+   * load (a Retry rebuilding the stream) resets the rate to it; `onReady`
+   * puts it back as well for the browsers that do not.
+   */
+  const applyRate = useCallback(
+    (video: HTMLVideoElement | null) => {
+      if (video === null) return
+      video.defaultPlaybackRate = rate
+      video.playbackRate = rate
+    },
+    [rate],
+  )
+  useEffect(() => {
+    applyRate(videoRef.current)
+  }, [applyRate])
 
   const clearFullscreenGrace = useCallback(() => {
     if (fullscreenGraceRef.current !== null) {
@@ -2053,7 +2304,8 @@ function PlayerView({ id }: { id: number }) {
    * are up.
    */
   const progressWarning = progressFailures >= PROGRESS_FAILURE_LIMIT && !progressWarningDismissed
-  const chromeHeld = scrubbing || endOverlayShown || progressWarning || offlineMenuOpen
+  const chromeHeld =
+    scrubbing || endOverlayShown || progressWarning || offlineMenuOpen || speedMenuOpen
   useEffect(() => {
     chromeHeldRef.current = chromeHeld
   }, [chromeHeld])
@@ -2290,18 +2542,8 @@ function PlayerView({ id }: { id: number }) {
       ? MARK_WATCHED_FAILED
       : null
 
-  /** "The Sword Saint · subs en, audio ja" — what this file actually is. */
   const episodeTitle = episode.title ?? null
   const rendition = episode.rendition
-  const languages =
-    rendition === null
-      ? ''
-      : [
-          rendition.subtitle_lang === null ? null : `subs ${rendition.subtitle_lang}`,
-          rendition.audio_lang === null ? null : `audio ${rendition.audio_lang}`,
-        ]
-          .filter((part): part is string => part !== null)
-          .join(', ')
 
   const played = total > 0 ? Math.min(1, Math.max(0, position / total)) : 0
 
@@ -2324,6 +2566,31 @@ function PlayerView({ id }: { id: number }) {
       rendition.subtitle_lang !== null &&
       rendition.subtitle_lang !== '' &&
       rendition.kind !== 'remux')
+  /** The top bar's rendition chip (M22). */
+  const chip = renditionChip(rendition, source.kind === 'file', burnedIn)
+  /** The CC pill's and the audio chip's languages, by name (M22). */
+  const subtitlesName =
+    info.subtitles?.lang === undefined || info.subtitles.lang === ''
+      ? null
+      : languageName(info.subtitles.lang)
+  const audioName =
+    rendition === null || rendition.audio_lang === null || rendition.audio_lang === ''
+      ? null
+      : languageName(rendition.audio_lang)
+  /**
+   * Skip 1:25 (M22): during the first five minutes, and only where 85 s
+   * ahead is still inside the episode.
+   */
+  const skipOffered =
+    position < SKIP_AHEAD_WINDOW_SECONDS && (total <= 0 || position + SKIP_AHEAD_SECONDS < total)
+  /**
+   * Where the toasts and the end card sit: 16 px above the bottom block's
+   * measured top, or above where it usually reaches before it has been
+   * measured.
+   */
+  const aboveBar = (playerBox.clearance > 0 ? playerBox.clearance : 116) + 16
+  /** The centre's controls take presses only while the chrome shows. */
+  const pressable = chromeShown ? 'pointer-events-auto' : ''
   /**
    * Where hls.js starts loading: the resume, by the same rule as the seek —
    * held to the front while the download is going (a resume past it waits as
@@ -2362,6 +2629,7 @@ function PlayerView({ id }: { id: number }) {
     if (video === null) return
 
     setMediaDuration(measure(duration, 0))
+    applyRate(video)
 
     // A second `loadedmetadata` means the stream was rebuilt — a Retry after a
     // fatal error. The fresh media starts at zero, which would throw away the
@@ -2426,13 +2694,16 @@ function PlayerView({ id }: { id: number }) {
       onSuccess: (result) => {
         setWatchedOverride(true)
         // Marking a pass's last episode by hand ends the pass too (FR-W7).
-        if (result.rewatch_ended) setReceipt(REWATCH_FINISHED)
+        if (result.rewatch_ended) {
+          setReceipt(REWATCH_FINISHED)
+          setPassEnded(true)
+        }
       },
     })
   }
 
   return (
-    <div ref={containerRef} className="fixed inset-0 overflow-hidden bg-black">
+    <div ref={attachContainer} className="fixed inset-0 overflow-hidden bg-black">
       <HlsVideo
         src={source.url}
         kind={source.kind === 'file' ? 'file' : 'hls'}
@@ -2476,6 +2747,8 @@ function PlayerView({ id }: { id: number }) {
             measure(duration, serverDuration),
           )
           setPlaying(true)
+          // Back to watching after the end: no countdown pulls them away.
+          if (ended) setCountdownCancelled(true)
         }}
         onPause={(nextPosition, duration) => {
           reporterRef.current?.pause(
@@ -2516,10 +2789,10 @@ function PlayerView({ id }: { id: number }) {
       />
 
       {/*
-        The two strips that are not chrome: they say something playback itself
+        The strips that are not chrome: they say something playback itself
         cannot, so they stay on screen while the controls fade away.
       */}
-      <div className="pointer-events-none absolute inset-x-0 top-[96px] z-10 flex flex-col items-center gap-2.5 px-7">
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(96px+env(safe-area-inset-top))] z-10 flex flex-col items-center gap-2.5 px-7">
         {progressWarning ? (
           <Notice
             tone="warn"
@@ -2556,55 +2829,76 @@ function PlayerView({ id }: { id: number }) {
         ) : null}
       </div>
 
-      <div
-        aria-hidden={!chromeShown}
-        className={cx(
-          'transition-opacity duration-200',
-          chromeShown ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-      >
-        {/*
-          Same wash as before, a quarter opaque at its darkest; the rest is
-          blur. Padded by the safe-area insets as well (M18): the installed
-          app draws edge to edge (`viewport-fit=cover`), and on a notched
-          phone held sideways the back button would sit under the notch.
-        */}
-        <div className="absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-[rgba(0,0,0,0.25)] to-transparent pt-[calc(20px+env(safe-area-inset-top))] pr-[max(24px,env(safe-area-inset-right))] pb-5 pl-[max(24px,env(safe-area-inset-left))] md:gap-3.5">
+      {/*
+        The chrome (M22). A box-less wrapper: hidden, it is `aria-hidden` and
+        takes the pointer away from everything inside it; shown, only the
+        controls themselves take presses, so a tap anywhere else still reaches
+        the picture. Every piece fades, and the two bars slide 8 px, through
+        Motion — opacity and transform only, `initial={false}` so the first
+        paint is in place. The safe-area insets (M18) keep the bars off the
+        notch and the home indicator in an installed app held sideways.
+      */}
+      <div aria-hidden={!chromeShown} className={chromeShown ? undefined : 'pointer-events-none'}>
+        <m.div
+          aria-hidden="true"
+          data-testid="player-wash"
+          initial={false}
+          animate={{ opacity: chromeShown ? 1 : 0 }}
+          transition={CHROME_TRANSITION}
+          className="pointer-events-none absolute inset-0"
+        >
+          {/*
+            The washes that make the glass readable. The bottom one is kept
+            light where burned-in subtitles sit, just above the block.
+          */}
+          <div className="absolute inset-x-0 top-0 h-[170px] bg-gradient-to-b from-[rgba(0,0,0,0.72)] to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-[200px] bg-gradient-to-t from-[rgba(0,0,0,0.7)] via-[rgba(0,0,0,0.3)] to-transparent" />
+        </m.div>
+
+        <m.div
+          data-testid="player-top-bar"
+          initial={false}
+          animate={{ opacity: chromeShown ? 1 : 0, y: chromeShown ? 0 : -CHROME_SLIDE_PX }}
+          transition={CHROME_TRANSITION}
+          className={cx(
+            'absolute inset-x-0 top-0 z-10 flex items-center gap-3 md:gap-4',
+            'pt-[calc(16px+env(safe-area-inset-top))] pr-[max(16px,env(safe-area-inset-right))] pl-[max(16px,env(safe-area-inset-left))]',
+            'md:pt-[calc(24px+env(safe-area-inset-top))] md:pr-[max(28px,env(safe-area-inset-right))] md:pl-[max(28px,env(safe-area-inset-left))]',
+          )}
+        >
           <Link
             to={`/anime/${String(anime.id)}`}
             aria-label="Back to show"
             title="Back to show"
-            className={cx(
-              'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full md:h-9 md:w-9',
-              'pointer-coarse:md:h-11 pointer-coarse:md:w-11',
-              'border-[0.5px] border-[rgba(255,255,255,0.2)] bg-[rgba(18,23,34,0.6)] backdrop-blur-glass',
-              'text-[17px] leading-none text-white transition-colors duration-200 hover:bg-[rgba(18,23,34,0.78)]',
-              FOCUS_RING,
-            )}
+            className={TOP_ROUND}
           >
-            ‹
+            <BackGlyph />
           </Link>
           {/*
-            `flex-1` so the title takes what is left between the two buttons
-            and truncates there, rather than pushing the offline control off
-            the edge on a phone.
+            `flex-1` so the title takes what is left between the ends and
+            truncates there, rather than pushing the download button off the
+            edge on a phone.
           */}
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[15px] font-semibold text-white">
+          <div className="min-w-0 flex-1 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">
+            <h1 className="truncate font-display text-[16px] font-semibold text-[var(--arc-text)] md:text-[20px]">
               {anime.title.preferred}
             </h1>
-            <p className="mt-0.5 truncate text-[13px] text-[rgba(235,239,245,0.82)]">
+            <p className="truncate text-[13px] text-[var(--arc-soft)] md:text-[14px]">
               <span>{episodeLabel}</span>
               {episodeTitle === null ? null : ` · ${episodeTitle}`}
-              {languages === '' ? null : ` · ${languages}`}
             </p>
             {canKeepOffline ? (
-              <OfflineReason
-                episodeId={episode.id}
-                className="mt-0.5 block truncate text-[12px] [text-shadow:0_1px_6px_rgba(0,0,0,0.6)]"
-              />
+              <OfflineReason episodeId={episode.id} className="block truncate text-[12px]" />
             ) : null}
           </div>
+          {chip === null ? null : (
+            <span
+              data-testid="rendition-chip"
+              className="hidden h-8 shrink-0 items-center rounded-full bg-[rgba(47,214,195,0.18)] px-3.5 text-[13px] font-semibold whitespace-nowrap text-[var(--arc-accent)] backdrop-blur-[12px] md:inline-flex"
+            >
+              {chip}
+            </span>
+          )}
           {/*
             Keep offline (FR-S9), opposite the way back. Downloading the
             episode being streamed does not touch playback: the source was
@@ -2619,43 +2913,128 @@ function PlayerView({ id }: { id: number }) {
               onMenuOpenChange={setOfflineMenuOpen}
             />
           ) : null}
-        </div>
+        </m.div>
 
-        <div
+        {/*
+          The centre transport: back 10, play/pause, forward 10, with the
+          previous and next episode at its ends. The Episodes nav comes after
+          the transport in the document (the ±10 and play are what a keyboard
+          viewer reaches first) and lays its two links over the row's ends.
+          The row's box takes no presses; the controls do.
+        */}
+        <m.div
+          initial={false}
+          animate={{ opacity: chromeShown ? 1 : 0 }}
+          transition={CHROME_TRANSITION}
+          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+        >
+          <div
+            data-testid="player-transport"
+            className="relative flex items-center px-[60px] md:px-[80px]"
+          >
+            <div className="flex items-center gap-4 md:gap-11">
+              <button
+                type="button"
+                aria-label={`Back ${String(SKIP_STEP)} seconds`}
+                title={`Back ${String(SKIP_STEP)} seconds`}
+                onClick={() => {
+                  skip(-SKIP_STEP)
+                }}
+                className={cx(TRANSPORT_ROUND, pressable)}
+              >
+                <SkipSecondsGlyph back />
+              </button>
+
+              <button
+                type="button"
+                aria-label="Play or pause"
+                // The shortcut line used to live under the bar; it lives here
+                // now, behind the one control everybody hovers.
+                title={`${playing ? 'Pause' : 'Play'} · ${KEY_HINT}`}
+                onClick={togglePlay}
+                className={cx(
+                  'inline-flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full md:h-[88px] md:w-[88px]',
+                  'bg-[var(--arc-accent)] text-[var(--arc-on-accent)] shadow-glow',
+                  'transition-transform duration-200 ease-arc motion-safe:hover:scale-[1.04] motion-safe:active:scale-[0.97]',
+                  FOCUS_RING,
+                  pressable,
+                )}
+              >
+                <PlayPauseGlyph playing={playing} />
+              </button>
+
+              <button
+                type="button"
+                aria-label={`Forward ${String(SKIP_STEP)} seconds`}
+                title={`Forward ${String(SKIP_STEP)} seconds`}
+                onClick={() => {
+                  skip(SKIP_STEP)
+                }}
+                className={cx(TRANSPORT_ROUND, pressable)}
+              >
+                <SkipSecondsGlyph back={false} />
+              </button>
+            </div>
+
+            {/* Exactly the two episode links, and nothing else, are the nav. */}
+            <nav
+              aria-label="Episodes"
+              className="pointer-events-none absolute inset-0 flex items-center justify-between"
+            >
+              <span className={cx('inline-flex', pressable)}>
+                <NeighbourLink
+                  episode={previous}
+                  label="Previous episode"
+                  glyph={<SkipBackGlyph />}
+                />
+              </span>
+              <span className={cx('inline-flex', pressable)}>
+                {sequel.season !== null ? (
+                  <NextSeasonLink
+                    season={sequel.season}
+                    sequel={sequel}
+                    announce={!endOverlayShown}
+                    glyph={<SkipForwardGlyph />}
+                  />
+                ) : (
+                  <NeighbourLink episode={next} label="Next episode" glyph={<SkipForwardGlyph />} />
+                )}
+              </span>
+            </nav>
+          </div>
+        </m.div>
+
+        {/*
+          The bottom block: the scrubber, then the pills. It is the bar every
+          measurement means — the subtitles (FR-S11, through `HlsVideo`), the
+          toasts and the end card sit above its top edge — and it stays
+          mounted while hidden so it can still be measured. Its slide is a
+          transform, which layout offsets ignore, so nothing above it moves
+          with the slide.
+        */}
+        <m.div
           ref={barRef}
           role="group"
           aria-label="Player controls"
+          initial={false}
+          animate={{ opacity: chromeShown ? 1 : 0, y: chromeShown ? 0 : CHROME_SLIDE_PX }}
+          transition={CHROME_TRANSITION}
           className={cx(
-            // 12px off the bottom edge. The subtitles keep clear of the bar
-            // by measuring it (FR-S11), not by where it is parked.
-            // Plus the safe-area insets (M18), which are zero in a browser
-            // tab and keep the bar off the home indicator once installed.
-            'absolute right-[max(12px,env(safe-area-inset-right))] bottom-[calc(12px+env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))]',
-            'md:right-[max(24px,env(safe-area-inset-right))] md:left-[max(24px,env(safe-area-inset-left))]',
-            // The hairline keeps its 0.16: at this fill it is the only thing
-            // telling the eye where the bar ends and the picture starts.
-            'rounded-card border-[0.5px] border-[rgba(255,255,255,0.16)]',
-            // 0.22, down from 0.64 and then 0.35. What makes the bar readable
-            // is the blur behind it, not the fill — the fill only has to keep
-            // the picture from reading as text through the glass.
-            'bg-[rgba(18,23,34,0.22)] px-2 py-2 shadow-bar backdrop-blur-bar md:px-2.5',
+            'absolute flex flex-col gap-3 md:gap-3.5',
+            'right-[max(16px,env(safe-area-inset-right))] bottom-[calc(16px+env(safe-area-inset-bottom))] left-[max(16px,env(safe-area-inset-left))]',
+            'md:right-[max(28px,env(safe-area-inset-right))] md:bottom-[calc(24px+env(safe-area-inset-bottom))] md:left-[max(28px,env(safe-area-inset-left))]',
           )}
         >
-          <div className="flex items-center gap-2.5 md:gap-3">
-            {/*
-              `leading-[16px]`, not the inherited 1.5: the clocks are the only
-              text in the bar, so their line box is the scrubber row's height,
-              and 18px of it against a 4px track is two pixels of the picture
-              covered for nothing. Digits have no descenders to clip.
-            */}
-            <span className="w-[42px] shrink-0 text-[12px] leading-[16px] tabular-nums text-[rgba(235,239,245,0.9)]">
+          <div className="flex items-center gap-3 md:gap-3.5 [text-shadow:0_1px_4px_rgba(0,0,0,0.6)]">
+            <span className="w-[46px] shrink-0 text-[13px] leading-[18px] font-medium tabular-nums text-[var(--arc-text)] md:text-[14px]">
               {formatClock(position)}
             </span>
             {/*
               A slider rather than an `<input type=range>`: the track carries
-              three layers (buffered, played, knob) that a native range cannot
-              draw. Arrow keys are already handled for the whole page, so this
-              adds pointer seeking and nothing else.
+              three layers (front, buffered, played) and a knob that a native
+              range cannot draw. Arrow keys are already handled for the whole
+              page, so this adds pointer seeking and nothing else. The hit
+              area reaches 44 px around the 6 px track.
             */}
             <div
               role="slider"
@@ -2684,8 +3063,8 @@ function PlayerView({ id }: { id: number }) {
                 setScrubbing(false)
               }}
               className={cx(
-                'relative h-1.5 flex-1 cursor-pointer rounded-full bg-[rgba(235,239,245,0.25)] md:h-1',
-                "before:absolute before:inset-x-0 before:-top-4 before:-bottom-4 before:content-['']",
+                'relative h-1.5 flex-1 cursor-pointer touch-none rounded-full bg-[rgba(255,255,255,0.22)]',
+                "before:absolute before:inset-x-0 before:-top-[19px] before:-bottom-[19px] before:content-['']",
                 FOCUS_RING,
               )}
             >
@@ -2697,106 +3076,50 @@ function PlayerView({ id }: { id: number }) {
                 <span
                   aria-hidden
                   data-testid="live-front"
-                  className="absolute inset-y-0 left-0 rounded-full bg-[rgba(235,239,245,0.3)]"
+                  className="absolute inset-y-0 left-0 rounded-full bg-[rgba(245,196,81,0.45)]"
                   style={{ width: `${String(frontFraction * 100)}%` }}
                 />
               )}
               <span
                 aria-hidden
-                className="absolute inset-y-0 left-0 rounded-full bg-[rgba(235,239,245,0.42)]"
+                className="absolute inset-y-0 left-0 rounded-full bg-[rgba(255,255,255,0.3)]"
                 style={{ width: `${String(buffered * 100)}%` }}
               />
               <span
                 aria-hidden
-                className="absolute inset-y-0 left-0 rounded-full bg-white"
+                className="absolute inset-y-0 left-0 rounded-full bg-[var(--arc-accent)]"
                 style={{ width: `${String(played * 100)}%` }}
               />
               <span
                 aria-hidden
-                className={cx(
-                  'absolute -top-[5px] h-4 w-4 -translate-x-2 rounded-full bg-white',
-                  'md:-top-1 md:h-3 md:w-3 md:-translate-x-1.5',
-                  'shadow-[0_2px_8px_rgba(0,0,0,0.6)]',
-                )}
+                className="absolute -top-1.5 h-[18px] w-[18px] -translate-x-[9px] rounded-full bg-[#F2FFFD] shadow-[0_2px_8px_rgba(0,0,0,0.6)]"
                 style={{ left: `${String(played * 100)}%` }}
               />
             </div>
-            <span className="w-[42px] shrink-0 text-right text-[12px] leading-[16px] tabular-nums text-[rgba(235,239,245,0.82)]">
+            <span className="w-[52px] shrink-0 text-right text-[13px] leading-[18px] font-medium tabular-nums text-[var(--arc-soft)] md:text-[14px]">
               {`-${formatClock(remaining)}`}
             </span>
           </div>
 
           {/*
-            Three groups, on a grid rather than a flex row with an `ml-auto`.
-            The middle group is meant to be centred on the *picture*, and a
-            flex row can only centre it in the space the other two leave — with
-            three buttons on the left and one on the right that is visibly off.
-            Two `1fr` columns either side of an `auto` one put it dead centre
-            whatever the side groups weigh.
+            The pills: what to do about this episode on the left, how to watch
+            it on the right. Words shorten to glyphs on a phone; the names
+            never change.
           */}
-          <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-1 md:gap-2">
-            <div className="flex items-center gap-1 justify-self-start md:gap-2">
-              <button
-                type="button"
-                aria-label={`Back ${String(SKIP_STEP)} seconds`}
-                title={`Back ${String(SKIP_STEP)} seconds`}
-                onClick={() => {
-                  skip(-SKIP_STEP)
-                }}
-                className={PLAYER_ICON}
-              >
-                <SkipSecondsGlyph back />
-              </button>
-
-              <button
-                type="button"
-                aria-label="Play or pause"
-                // The shortcut line used to live under the bar; it lives here
-                // now, behind the one control everybody hovers.
-                title={`${playing ? 'Pause' : 'Play'} · ${KEY_HINT}`}
-                onClick={togglePlay}
-                className={cx(
-                  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white',
-                  'md:h-10 md:w-10 pointer-coarse:md:h-11 pointer-coarse:md:w-11',
-                  'text-black transition-transform duration-200 ease-arc hover:scale-[1.04]',
-                  FOCUS_RING,
-                )}
-              >
-                <PlayPauseGlyph playing={playing} />
-              </button>
-
-              <button
-                type="button"
-                aria-label={`Forward ${String(SKIP_STEP)} seconds`}
-                title={`Forward ${String(SKIP_STEP)} seconds`}
-                onClick={() => {
-                  skip(SKIP_STEP)
-                }}
-                className={PLAYER_ICON}
-              >
-                <SkipSecondsGlyph back={false} />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1 justify-self-center md:gap-2">
-              {/* Exactly the two episode links, and nothing else, are the nav. */}
-              <nav aria-label="Episodes" className="flex items-center gap-1 md:gap-2">
-                <NeighbourLink
-                  episode={previous}
-                  label="Previous episode"
-                  glyph={<SkipBackGlyph />}
-                />
-                {sequel.season !== null ? (
-                  <NextSeasonLink
-                    season={sequel.season}
-                    sequel={sequel}
-                    announce={!endOverlayShown}
-                    glyph={<SkipForwardGlyph />}
-                  />
-                ) : (
-                  <NeighbourLink episode={next} label="Next episode" glyph={<SkipForwardGlyph />} />
-                )}
-              </nav>
+          <div data-testid="player-pills" className="flex flex-wrap items-center gap-2 md:gap-2.5">
+            <div className="flex items-center gap-2 md:gap-2.5">
+              {skipOffered ? (
+                <button
+                  type="button"
+                  title="Jump 1 minute 25 seconds ahead"
+                  onClick={() => {
+                    skip(SKIP_AHEAD_SECONDS)
+                  }}
+                  className={PLAYER_PILL}
+                >
+                  {SKIP_AHEAD_LABEL}
+                </button>
+              ) : null}
               {watchedByList ? (
                 <button
                   type="button"
@@ -2804,10 +3127,13 @@ function PlayerView({ id }: { id: number }) {
                   aria-pressed
                   aria-disabled
                   title={WATCHED_BY_PROGRESS_HINT}
-                  className={PLAYER_ICON}
+                  className={PILL_FROM_SM}
                 >
                   {/* A tick, not a cross: there is no action to name here. */}
                   <WatchedGlyph filled />
+                  <span aria-hidden="true" className="hidden sm:inline">
+                    {WATCHED}
+                  </span>
                 </button>
               ) : (
                 <button
@@ -2817,26 +3143,49 @@ function PlayerView({ id }: { id: number }) {
                   title={watched ? MARK_UNWATCHED : MARK_WATCHED}
                   disabled={watchedPending}
                   onClick={toggleWatched}
-                  className={PLAYER_ICON}
+                  className={PILL_FROM_SM}
                 >
                   <WatchedGlyph filled={watched} cross={watched} />
+                  <span aria-hidden="true" className="hidden sm:inline">
+                    {watched ? MARK_UNWATCHED : MARK_WATCHED}
+                  </span>
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-1 justify-self-end md:gap-2">
+            <div className="ml-auto flex items-center gap-2 md:gap-2.5">
               {hasSubtitles ? (
                 <button
                   type="button"
                   aria-label="Subtitles"
                   aria-pressed={subtitlesOn}
-                  title={subtitlesOn ? 'Turn subtitles off' : 'Turn subtitles on'}
+                  title={`${subtitlesOn ? 'Turn subtitles off' : 'Turn subtitles on'}${subtitlesName === null ? '' : ` (${subtitlesName})`}`}
                   onClick={toggleSubtitles}
-                  className={PLAYER_ICON}
+                  className={PILL_FROM_MD}
                 >
                   <SubtitlesGlyph on={subtitlesOn} />
+                  {subtitlesName === null ? null : (
+                    <span aria-hidden="true" className="hidden md:inline">
+                      {subtitlesName}
+                    </span>
+                  )}
                 </button>
               ) : null}
+              {audioName === null ? null : (
+                // Shown, not a control (M22): choosing tracks is out of scope.
+                <span
+                  data-testid="audio-chip"
+                  className="hidden h-9 shrink-0 items-center rounded-full border-[0.5px] border-hairline-strong px-3.5 text-[14px] font-medium text-[var(--arc-soft)] md:inline-flex"
+                >
+                  {`Audio · ${audioName}`}
+                </span>
+              )}
+              <SpeedMenu
+                rate={rate}
+                onChange={setRate}
+                onOpenChange={setSpeedMenuOpen}
+                className={PLAYER_PILL}
+              />
               <button
                 type="button"
                 aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
@@ -2851,27 +3200,30 @@ function PlayerView({ id }: { id: number }) {
           </div>
 
           {watchedError === null ? null : (
-            <p role="alert" className="mt-2 text-[12px] text-[var(--arc-error)]">
+            <p role="alert" className="text-[12px] text-[var(--arc-error)]">
               {watchedError}
             </p>
           )}
-        </div>
+        </m.div>
       </div>
 
       {/*
-        The shelf above the bar, where the page's small messages live: the
-        unmute offer, the completion receipt, and a refused fullscreen. A column rather than one
-        corner each, so that on the occasion both are up neither is sitting on
-        the other — and 108px up, the same shelf the fatal-error strip uses:
-        clear of the bar whether the bar is showing or has faded out from
-        under it.
+        The shelf above the bottom block, where the page's small messages
+        live: the unmute offer, the completion receipt, and a refused
+        fullscreen. A column rather than one corner each, so that on the
+        occasion two are up neither sits on the other, and placed from the
+        block's measured top so it clears the block whether the chrome is
+        showing or has faded out from under it.
 
         The receipt stands down when the end card comes up: the card says more
         than the pill does, and on a narrow screen they want the same corner.
         The unmute pill does not, because muted playback is still wrong while
         the card is up.
       */}
-      <div className="absolute bottom-[108px] left-3 z-10 flex flex-col items-start gap-2 md:left-6">
+      <div
+        style={{ bottom: aboveBar }}
+        className="absolute left-[max(16px,env(safe-area-inset-left))] z-10 flex flex-col items-start gap-2 md:left-[max(28px,env(safe-area-inset-left))]"
+      >
         {autoplayMuted ? <UnmutePill onUnmute={unmute} /> : null}
         {receipt !== null && (!endOverlayShown || receipt === REWATCH_FINISHED) ? (
           <MarkedToast
@@ -2891,7 +3243,13 @@ function PlayerView({ id }: { id: number }) {
       </div>
 
       {endOverlayShown ? (
-        <EndOverlay info={info} sequel={sequel} onKeepWatching={keepWatching} />
+        <EndOverlay
+          info={info}
+          sequel={sequel}
+          onKeepWatching={keepWatching}
+          countdown={ended && !passEnded && !countdownCancelled}
+          bottom={aboveBar}
+        />
       ) : null}
     </div>
   )
