@@ -398,7 +398,8 @@ arc/
       app/                       the route table (router.tsx)
       pages/                     Home, Schedule, Search, List, Show, Player,
                                  Mal, Recs, Review, Admin, HowArcWorks,
-                                 Downloads (FR-S9), Login, Invite, NotFound
+                                 Downloads (FR-S9), Login, Invite, NotFound,
+                                 ForgotPassword, ResetPassword, Account (M22)
       components/                Layout (the app shell), route guards, shared
                                  pieces (CoverThumb, ListStatusControl,
                                  OfflineButton — the Keep offline icon button
@@ -764,7 +765,41 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   rows — 48 px on a phone — Cancel, the offline line's link), since iPads
   get the wide bar. The install hint stays under the
   bar on Home and the offline line at the top of every page but Downloads.
-  Account (change password, FR-E4) joins the sheet with its page in T11.
+  Account (change password, FR-E4) is the sheet's last place (after Admin
+  for an admin), linking to `/account` (as built in T11).
+- **Auth and account pages** (as built in T11; spec FR-E1–FR-E4). Public,
+  outside the layout, each with its own error boundary: `/login`,
+  `/invite/:token`, `/forgot-password`, `/reset-password/:token` and the
+  bare `/reset-password`; `/account` sits inside the layout behind the
+  session. All of them share `AuthShell` (the card) and its `Field` (a real
+  label, the shared input, a hint, and `aria-describedby` naming the hint
+  and the error the field is the subject of, with `aria-invalid`); focus
+  moves to the field an error is about; submit is disabled while in flight;
+  Enter submits. **Login** asks `GET /api/auth/options` and shows "Forgot
+  password?" (to `/forgot-password`) only when `password_reset_email` is
+  true, the line "Forgot your password? Ask the admin for a reset link." when
+  it is false, and neither until it has answered. **Forgot** has one field;
+  after a 202 it shows one fixed sentence written in the client (never read
+  from the response, so nothing on screen can differ by address); a 429 says
+  when to try again (seconds, or minutes rounded up past 90 s); with email
+  off it shows the "ask the admin" line instead of the form. **Reset** reads
+  the token from the route once into component state and immediately calls
+  `history.replaceState(history.state, '', '/reset-password')` — straight on
+  `history`, since a router navigation would re-match the route and drop the
+  page holding the token — so the token leaves the address bar; it is never
+  logged or put in a query string, and its check (`GET`) is never refetched
+  by itself (`staleTime: Infinity`, no refetch on focus or reconnect, `gcTime
+  0`). A 404 on the check or the submit shows the server's sentence with
+  "Ask for a new link" (or the "ask the admin" line with email off); any
+  other failure says the link could not be checked, not that it is dead. The
+  new password follows the invite's rule and messages client-side (10..128,
+  "Passwords do not match."), a 422 shows the server's rule on the field, and
+  success sets `me` and goes Home. A reload lands on the bare
+  `/reset-password`, which says to open the link from the email again.
+  **Account** changes the password (`current`, `new`, confirm; a hidden
+  `username` field for password managers): 400 on the current field, 422 on
+  the new one, 429 with the wait, and on success a status line saying every
+  other device was signed out and this one stays.
   `backdrop-filter` only on the floating bars and the player's pills, blur
   ≤ 20 px, never two blurred layers stacked over a playing video (the iPad's
   main performance risk).
@@ -8731,5 +8766,6 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (Writer, M22 T5 fix round 2) — **Token redaction everywhere, one email per request** (§7 reset tokens, §8 Caddy). Caddy's default logger gets the access log's URI regexp and Referer delete in a global options block, so its error lines (a 502 while the api restarts) no longer print a token; checked live in `caddy:2` with an unreachable upstream. Both Caddy patterns and the app's `SECRET_URL` are case-insensitive. A self-service reset job locks the account row before its quiet-period check, and an unsent link made in the quiet period counts as one on its way, so two jobs for one address send one email and leave one live link. A job without `ttl_minutes` gives the link `PASSWORD_RESET_TTL_MINUTES` (the `expires_at - created_at` fallback is gone).
 - 2026-12-25 (M22 T3) — §5.4a subtitles above the controls updated to the overlay as built: cues rendered from `cue.text` as React nodes (not `getCueAsHTML`), the track `showing` only in picture-in-picture / native fullscreen, `useBarClearance` measuring the bar from layout offsets, one 12 px gap for both the drawn cues and the burned-in fit, burned-in detected from `episode.rendition` (`kind`, `subtitle_lang`).
 - 2026-12-25 (M22 T12a) — **The Admin Jobs tab's controls as built** (§2 "Job control", "The Admin Jobs tab as built"). Client only; no server change. The client computes Release's availability from the summary's `worker.alive` and `stop_requested_at` + 60 s (the server has no per-row `releasable` field and re-checks); the duplicate-run warning for an interruptible type and "Stop records the request without interrupting it." are client sentences (the server sends `release_warning` only for `never` types and `RELEASE_LATER` only in the 409); the typed confirmation is the job's number; the paused-types chip sits at the top of the Jobs tab (the Admin header chip is left to T12b, which owns `Admin.tsx`; `PausedTypesChip` is exported for it).
+- 2026-12-25 (Writer, M22 T11) — **Sign-in, invite, forgot, reset and account pages as built** (§3 layout and "Client shell and design tokens (M22)"; spec FR-E1–FR-E4). Client only. The reset page strips the token from the address bar with `history.replaceState` and keeps it in component state; a bare `/reset-password` route catches a reload. The forgot page's confirmation is a client constant, not the response body. Account is the sheet's last entry. `AuthShell` gained `Field`; `authErrorMessage`'s 429 wait reads in minutes past 90 s (`waitPhrase`). No new dependency, no server change.
 - 2026-12-25 (M22 T2) — **Shell and navigation as built.** Route cross-fades are asked for once, by wrapping `router.navigate` (`withRouteTransitions`, `app/router.tsx`), not per link; no transition into or out of the Player or when only the query changes. The account sheet is a dialog (popover on wide screens, modal bottom sheet on phones, portalled out of the blurred bar); the brake chip sits in the bar and again above Log out; the downloads badge counts this device's queued, preparing and downloading copies; the phone tab bar is named "Main" like the wide nav; "Watch Now" is "Home" in the shell (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").
