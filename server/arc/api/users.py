@@ -23,16 +23,23 @@ Without them the only way back in is a database console.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from arc.api.deps import AdminUser, CurrentUser, SessionDep, UserId
+from arc.api.admin_email import EMAIL_NOT_CONFIGURED
+from arc.api.deps import AdminUser, CurrentUser, SessionDep, SettingsDep, UserId
 from arc.api.schemas import UserAdminOut, UserOut
 from arc.models import User, UserRole
 from arc.services.auth import count_active_admins, lock_admin_changes
+from arc.services.auth import reset as reset_service
+from arc.services.email import names as email_jobs
+from arc.services.email.config import email_configured
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -41,6 +48,9 @@ NO_SELF_DEACTIVATE = "you cannot deactivate your own account"
 NO_SELF_DEMOTE = "you cannot change your own role"
 LAST_ADMIN = "at least one active admin is required"
 UNKNOWN_TIMEZONE = "not an IANA timezone this server knows"
+#: FR-E3: a reset is not offered for a deactivated account (and could not be
+#: used: the claim requires an active one).
+USER_DEACTIVATED = "this account is deactivated"
 
 #: The width of ``users.timezone``. Checked here so an over-long name is a 422
 #: rather than a database error on the way out.
@@ -82,10 +92,44 @@ class ProfilePatch(BaseModel):
         return value
 
 
+async def _admin_views(session: AsyncSession, users: list[User]) -> list[UserAdminOut]:
+    """Each account as the admin sees it, with its last reset email's time."""
+    sent = await reset_service.last_sent_by_user(session)
+    return [
+        UserAdminOut.model_validate(user).model_copy(
+            update={"last_reset_sent_at": sent.get(user.id)}
+        )
+        for user in users
+    ]
+
+
 @router.get("", response_model=list[UserAdminOut], summary="List accounts (admin)")
-async def index(admin: AdminUser, session: SessionDep) -> list[User]:
+async def index(admin: AdminUser, session: SessionDep) -> list[UserAdminOut]:
     rows = await session.scalars(select(User).order_by(User.id))
-    return list(rows.all())
+    return await _admin_views(session, list(rows.all()))
+
+
+class PasswordResetCreate(BaseModel):
+    """An admin's reset for one account (FR-E3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: ``link`` — shown once, to copy; ``email`` — sent by a job, never shown.
+    deliver: Literal["link", "email"] = "link"
+    expires_in_hours: int = Field(
+        default=reset_service.ADMIN_DEFAULT_HOURS,
+        ge=reset_service.ADMIN_MIN_HOURS,
+        le=reset_service.ADMIN_MAX_HOURS,
+    )
+
+
+class PasswordResetCreated(BaseModel):
+    """``url`` is the only sight of a copied link's token, and is ``None``
+    when the link was emailed (the admin never sees an emailed one)."""
+
+    url: str | None
+    expires_at: datetime
+    emailed: bool
 
 
 @router.patch(
@@ -115,7 +159,9 @@ async def update_me(body: ProfilePatch, user: CurrentUser, session: SessionDep) 
         409: {"description": f"{NO_SELF_DEACTIVATE} / {NO_SELF_DEMOTE} / {LAST_ADMIN}"},
     },
 )
-async def update(user_id: UserId, body: UserPatch, admin: AdminUser, session: SessionDep) -> User:
+async def update(
+    user_id: UserId, body: UserPatch, admin: AdminUser, session: SessionDep
+) -> UserAdminOut:
     removes_an_admin = body.is_active is False or (
         body.role is not None and body.role is not UserRole.ADMIN
     )
@@ -140,6 +186,10 @@ async def update(user_id: UserId, body: UserPatch, admin: AdminUser, session: Se
         # request, so a deactivated user's open tabs are logged out on their
         # next call rather than when their session eventually expires.
         user.is_active = body.is_active
+        if not body.is_active:
+            # N5: a deactivated account's reset links die now, so turning it
+            # back on later does not bring an old link back to life.
+            await reset_service.expire_open_resets(session, user.id)
     if body.role is not None:
         user.role = body.role
 
@@ -154,7 +204,63 @@ async def update(user_id: UserId, body: UserPatch, admin: AdminUser, session: Se
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAST_ADMIN)
 
     await session.commit()
-    return user
+    return (await _admin_views(session, [user]))[0]
+
+
+@router.post(
+    "/{user_id}/password-reset",
+    response_model=PasswordResetCreated,
+    status_code=status.HTTP_201_CREATED,
+    summary="Make a password reset link for an account, or email it (admin)",
+    responses={
+        202: {"description": "the link is being emailed"},
+        404: {"description": USER_NOT_FOUND},
+        409: {"description": f"{USER_DEACTIVATED} / {EMAIL_NOT_CONFIGURED}"},
+    },
+)
+async def create_password_reset(
+    user_id: UserId,
+    body: PasswordResetCreate,
+    admin: AdminUser,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+) -> PasswordResetCreated:
+    """FR-E3. ``link`` → 201 with the URL, shown once. ``email`` → 202; the
+    ``password_reset_email`` job mints the token and sends it.
+
+    Either way the account's other unused links die: at most one is live.
+    Making a link changes nothing else — the password and the sessions stay
+    until the link is used — so this cannot lock anybody out, the last admin
+    included.
+    """
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=USER_NOT_FOUND)
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=USER_DEACTIVATED)
+    lifetime = timedelta(hours=body.expires_in_hours)
+
+    if body.deliver == "email":
+        if not email_configured(settings):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_NOT_CONFIGURED)
+        reset = await reset_service.create_email_reset(
+            session, user.id, lifetime=lifetime, created_by=admin.id
+        )
+        await email_jobs.enqueue_reset(session, reset.id, ttl_minutes=body.expires_in_hours * 60)
+        await session.commit()
+        response.status_code = status.HTTP_202_ACCEPTED
+        return PasswordResetCreated(url=None, expires_at=reset.expires_at, emailed=True)
+
+    created = await reset_service.create_link_reset(
+        session, user.id, lifetime=lifetime, created_by=admin.id
+    )
+    await session.commit()
+    return PasswordResetCreated(
+        url=f"{settings.public_url.rstrip('/')}/reset-password/{created.token}",
+        expires_at=created.reset.expires_at,
+        emailed=False,
+    )
 
 
 __all__ = [
@@ -163,6 +269,7 @@ __all__ = [
     "NO_SELF_DEACTIVATE",
     "NO_SELF_DEMOTE",
     "UNKNOWN_TIMEZONE",
+    "USER_DEACTIVATED",
     "USER_NOT_FOUND",
     "router",
 ]

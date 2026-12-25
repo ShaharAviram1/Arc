@@ -152,6 +152,66 @@ describe('Login', () => {
   })
 })
 
+describe('Login: a forgotten password (FR-E1, FR-E2)', () => {
+  it('offers "Forgot password?" when the server can email a reset link', async () => {
+    mockApi({
+      'GET /api/auth/me': NOT_AUTHED,
+      'GET /api/auth/options': { body: { password_reset_email: true } },
+    })
+
+    renderLogin()
+
+    expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    )
+    expect(screen.queryByText(/Ask the admin for a reset link/)).not.toBeInTheDocument()
+  })
+
+  it('says to ask the admin instead when email is not configured', async () => {
+    mockApi({
+      'GET /api/auth/me': NOT_AUTHED,
+      'GET /api/auth/options': { body: { password_reset_email: false } },
+    })
+
+    renderLogin()
+
+    expect(
+      await screen.findByText('Forgot your password? Ask the admin for a reset link.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument()
+  })
+
+  it('offers neither while the server has not said', async () => {
+    mockApi({
+      'GET /api/auth/me': NOT_AUTHED,
+      'GET /api/auth/options': { status: 500, body: { detail: 'boom' } },
+    })
+
+    renderLogin()
+
+    await screen.findByRole('heading', { name: 'Sign in' })
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ask the admin for a reset link/)).not.toBeInTheDocument()
+  })
+
+  it('ties a refused sign-in to the fields and puts focus back on the password', async () => {
+    mockApi({
+      'GET /api/auth/me': NOT_AUTHED,
+      'POST /api/auth/login': { status: 401, body: { detail: 'invalid credentials' } },
+    })
+
+    renderLogin()
+    await fillAndSubmit('viewer@example.com', 'wrongpassword')
+
+    await screen.findByRole('alert')
+    const password = screen.getByLabelText('Password')
+    expect(password).toHaveFocus()
+    expect(password).toHaveAttribute('aria-describedby', 'login-error')
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-describedby', 'login-error')
+  })
+})
+
 /**
  * The post-login redirect is attacker-reachable: whatever path the browser was
  * on lands in router state. Only same-origin paths on this site may be used.

@@ -6,6 +6,7 @@ conventions). Layout:
 * ``users`` — lookup, creation, :func:`authenticate`
 * ``sessions`` — issue/resolve/delete the ``arc_session`` cookie's row
 * ``invites`` — issue, validate, and single-use acceptance
+* ``reset`` — password reset links and password change (M22)
 * ``bootstrap`` — the first admin, from the environment
 * ``ratelimit`` — the in-process login budget
 
@@ -36,6 +37,7 @@ from arc.services.auth.sessions import (
     NewSession,
     create_session,
     delete_session,
+    delete_user_sessions,
     purge_expired,
     resolve_session,
 )
@@ -70,6 +72,7 @@ __all__ = [
     "create_session",
     "create_user",
     "delete_session",
+    "delete_user_sessions",
     "get_by_email",
     "get_valid",
     "invite_status",

@@ -286,6 +286,8 @@ CLEANUP_TABLES = (
     "offline_imports",
     "sessions",
     "invites",
+    # M22 T5: cascades from ``users``; listed so the cleanup reads as complete.
+    "password_resets",
     "users",
 )
 

@@ -1,4 +1,9 @@
-"""Login, logout, and "who am I" (spec §2, roadmap M2).
+"""Login, logout, "who am I", and passwords (spec §2, roadmap M2; M22 FR-E1–E4).
+
+Since M22 this router also carries the password routes: whether email is
+configured (``/options``), "forgot password" (``/password/forgot``), the reset
+link (``/password/reset/{token}``) and a change while signed in
+(``/password``). The business rules are in :mod:`arc.services.auth.reset`.
 
 The cookie is set and cleared in exactly one place — :func:`set_session_cookie`
 and :func:`clear_session_cookie` — so the flags that make it safe
@@ -11,16 +16,24 @@ from __future__ import annotations
 
 import math
 from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
-from arc.api.deps import SESSION_REFRESHED_UNTIL, CurrentUser, SessionDep, SettingsDep
+from arc.api.deps import (
+    SESSION_ID,
+    SESSION_REFRESHED_UNTIL,
+    CurrentUser,
+    SessionDep,
+    SettingsDep,
+)
 from arc.api.schemas import UserOut
 from arc.config import Settings
-from arc.core.security import MAX_PASSWORD_LENGTH
+from arc.core.security import MAX_PASSWORD_LENGTH, PasswordPolicyError
 from arc.models import User
 from arc.services.auth import (
     COOKIE_NAME,
@@ -29,7 +42,10 @@ from arc.services.auth import (
     delete_session,
     normalize_email,
 )
-from arc.services.auth.ratelimit import LoginRateLimiter
+from arc.services.auth import reset as reset_service
+from arc.services.auth.ratelimit import LoginRateLimiter, RateLimitWindow
+from arc.services.email import names as email_jobs
+from arc.services.email.config import email_configured
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -39,6 +55,17 @@ INVALID_CREDENTIALS = "invalid credentials"
 RATE_LIMITED = "too many login attempts"
 
 MAX_EMAIL_LENGTH = 320
+
+#: The one answer "forgot password" ever gives (FR-E2): the same sentence and
+#: status whether or not an active account has the address.
+FORGOT_ACCEPTED = "If an active account has that address, a reset link is on its way."
+#: Every token failure on the reset routes (FR-E2): unknown, used, expired,
+#: superseded, or a deactivated account.
+RESET_NOT_FOUND = "This link has expired or was already used. Ask for a new one."
+FORGOT_RATE_LIMITED = "too many password reset requests"
+RESET_RATE_LIMITED = "too many password reset requests"
+CHANGE_RATE_LIMITED = "too many password change attempts"
+WRONG_PASSWORD = "your current password is not right"
 
 
 class LoginRequest(BaseModel):
@@ -232,10 +259,254 @@ async def me(user: CurrentUser) -> User:
     return user
 
 
+# --- Passwords (M22, spec FR-E1–FR-E4) ----------------------------------------
+
+
+def _too_many(detail: str, wait: float) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=detail,
+        # Rounded up, as login's is: a client obeying a rounded-down value is
+        # refused a second time.
+        headers={"Retry-After": str(max(1, math.ceil(wait)))},
+    )
+
+
+class AuthOptions(BaseModel):
+    """What the sign-in page may offer before anyone is signed in."""
+
+    #: Whether "Forgot password?" is offered (email configured) or the line
+    #: "Forgot your password? Ask the admin for a reset link." (FR-E1).
+    password_reset_email: bool
+
+
+@router.get("/options", response_model=AuthOptions, summary="Sign-in options (public)")
+async def options(settings: SettingsDep) -> AuthOptions:
+    return AuthOptions(password_reset_email=email_configured(settings))
+
+
+class ForgotRequest(BaseModel):
+    """An address to send a reset link to. Not format-validated, like login's:
+    a 422 for one address and a 202 for another would be a difference."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=1, max_length=MAX_EMAIL_LENGTH)
+
+
+def _could_be_an_address(email: str) -> bool:
+    """No control characters (CR, LF, NUL…) and an ``@``: nothing more is asked."""
+    return "@" in email and not any(ord(char) < 32 or ord(char) == 127 for char in email)
+
+
+class Accepted(BaseModel):
+    detail: str
+
+
+@router.post(
+    "/password/forgot",
+    response_model=Accepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Ask for a password reset link by email (public)",
+    responses={429: {"description": FORGOT_RATE_LIMITED}},
+)
+async def forgot_password(
+    body: ForgotRequest, request: Request, session: SessionDep, settings: SettingsDep
+) -> Accepted:
+    """Always 202 with the same body (FR-E2).
+
+    No account lookup happens here: the request always queues the same job
+    (deduplicated on the address), and the job decides, out of band, whether
+    there is an active account to send to. So neither the body, the status nor
+    the timing says whether the address has an account. Rate-limited per
+    network address and per address asked about, counted before anything else.
+    """
+    limiter: LoginRateLimiter = request.app.state.forgot_rate_limiter
+    ip = client_ip(request)
+    email = normalize_email(body.email)
+    wait = limiter.retry_after(ip=ip, email=email)
+    if wait is not None:
+        raise _too_many(FORGOT_RATE_LIMITED, wait)
+    limiter.record(ip=ip, email=email)
+
+    # Queued only while email is configured (a global fact, not a per-address
+    # one, so skipping says nothing about accounts) and only for an address
+    # that could be one: a control character (a NUL cannot even be stored in a
+    # JSON payload) never is, whoever asks. The answer is the same either way.
+    if email_configured(settings) and _could_be_an_address(email):
+        await email_jobs.enqueue_forgot(session, email)
+        await session.commit()
+    return Accepted(detail=FORGOT_ACCEPTED)
+
+
+def check_reset_rate_limit(request: Request) -> None:
+    """Per-IP budget for the two public reset-link routes, like the invite routes'."""
+    limiter: RateLimitWindow = request.app.state.reset_rate_limiter
+    ip = client_ip(request)
+    wait = limiter.retry_after(ip)
+    if wait is not None:
+        raise _too_many(RESET_RATE_LIMITED, wait)
+    limiter.record(ip)
+
+
+ResetRateLimit = Depends(check_reset_rate_limit)
+ResetToken = Annotated[str, Path(min_length=1, max_length=128)]
+
+
+class ResetInfo(BaseModel):
+    """What the reset page may know: whose account, and until when."""
+
+    email: str
+    expires_at: datetime
+
+
+class ResetSubmit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: No ``max_length``: a pydantic length error echoes the value back in the
+    #: 422 body. ``validate_password`` checks both bounds instead.
+    password: str = Field(min_length=1)
+
+
+@router.get(
+    "/password/reset/{token}",
+    response_model=ResetInfo,
+    summary="Check a password reset link (public)",
+    dependencies=[ResetRateLimit],
+    responses={404: {"description": RESET_NOT_FOUND}, 429: {"description": RESET_RATE_LIMITED}},
+)
+async def show_reset(token: ResetToken, session: SessionDep) -> ResetInfo:
+    found = await reset_service.get_valid(session, token)
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=RESET_NOT_FOUND)
+    reset, user = found
+    return ResetInfo(email=user.email, expires_at=reset.expires_at)
+
+
+@router.post(
+    "/password/reset/{token}",
+    response_model=UserOut,
+    summary="Set a new password from a reset link and sign in (public)",
+    dependencies=[ResetRateLimit],
+    responses={
+        404: {"description": RESET_NOT_FOUND},
+        422: {"description": "the password does not meet the rule"},
+        429: {"description": RESET_RATE_LIMITED},
+    },
+)
+async def submit_reset(
+    token: ResetToken,
+    body: ResetSubmit,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> User:
+    """Use the link (FR-E2): new password, every session ended, this device signed in.
+
+    Nothing is committed until all of it has worked, so a rejected password
+    leaves the link unused.
+    """
+    try:
+        user, issued = await reset_service.reset_password(
+            session,
+            token,
+            password=body.password,
+            session_ttl=settings.session_ttl,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except reset_service.ResetNotFound:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=RESET_NOT_FOUND) from None
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from None
+
+    if email_configured(settings):
+        await email_jobs.enqueue_password_changed(session, user.id)
+    await session.commit()
+    set_session_cookie(response, issued.token, settings)
+    return user
+
+
+class PasswordChange(BaseModel):
+    """Current and new password. Neither is length-bounded here (see
+    :class:`ResetSubmit`): the service checks both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current: str = Field(min_length=1)
+    new: str = Field(min_length=1)
+
+
+@router.post(
+    "/password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Change your password (signed in)",
+    responses={
+        400: {"description": WRONG_PASSWORD},
+        422: {"description": "the new password does not meet the rule"},
+        429: {"description": CHANGE_RATE_LIMITED},
+    },
+)
+async def change_password(
+    body: PasswordChange,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> Response:
+    """FR-E4: every *other* session ends; this one stays.
+
+    Rate-limited like login (per network address and per account), counted
+    whatever the outcome, so a stolen session cannot grind through guesses
+    at the current password. A wrong current password is a 400, not a 401:
+    the caller *is* signed in, and a 401 would send the client to the login
+    page.
+    """
+    limiter: LoginRateLimiter = request.app.state.password_change_rate_limiter
+    ip = client_ip(request)
+    key = normalize_email(user.email)
+    wait = limiter.retry_after(ip=ip, email=key)
+    if wait is not None:
+        raise _too_many(CHANGE_RATE_LIMITED, wait)
+    limiter.record(ip=ip, email=key)
+
+    try:
+        await reset_service.change_password(
+            session,
+            user,
+            current=body.current,
+            new=body.new,
+            keep_session_id=getattr(request.state, SESSION_ID, None),
+        )
+    except reset_service.WrongPassword:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_PASSWORD
+        ) from None
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from None
+
+    if email_configured(settings):
+        await email_jobs.enqueue_password_changed(session, user.id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 __all__ = [
+    "CHANGE_RATE_LIMITED",
+    "FORGOT_ACCEPTED",
+    "FORGOT_RATE_LIMITED",
     "INVALID_CREDENTIALS",
     "MAX_EMAIL_LENGTH",
     "RATE_LIMITED",
+    "RESET_NOT_FOUND",
+    "RESET_RATE_LIMITED",
+    "WRONG_PASSWORD",
+    "check_reset_rate_limit",
     "SessionRefreshMiddleware",
     "clear_session_cookie",
     "client_ip",

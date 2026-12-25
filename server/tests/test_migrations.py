@@ -966,9 +966,12 @@ def _m21_state(url: str) -> tuple[bool, ...]:
 
 
 def test_the_m21_revisions_are_the_head_and_a_straight_chain(test_database_url: str) -> None:
-    """M21's chain is straight, and M22's job control (T4) sits directly on it."""
+    """M21's chain is straight, M22's job control (T4) sits directly on it, and
+    T5's password resets on that."""
     script = ScriptDirectory.from_config(alembic_config(test_database_url))
-    assert script.get_current_head() == M22_JOB_CONTROL
+    assert script.get_current_head() == M22_PASSWORD_RESETS
+    resets = script.get_revision(M22_PASSWORD_RESETS)
+    assert resets is not None and resets.down_revision == M22_JOB_CONTROL
     job_control = script.get_revision(M22_JOB_CONTROL)
     assert job_control is not None and job_control.down_revision == M21_ABSENT_SINCE
     for revision, parent in zip(M21_CHAIN, (*M21_CHAIN[1:], BEFORE_M21), strict=True):
@@ -1232,6 +1235,63 @@ def test_the_job_control_revision_goes_up_and_down(
         assert _job_control_state(test_database_url) == (None, None, None, {}, None, None)
         command.upgrade(config, M22_JOB_CONTROL)
         assert _job_control_state(test_database_url) == up
+        # The models describe head, not this revision: diff once at head.
+        command.upgrade(config, "head")
+        assert _diff(test_database_url) == []
+    finally:
+        command.upgrade(config, "head")
+
+
+# --- M22 T5: password resets and emailed invites (spec FR-E2, FR-E3) ----------
+
+M22_PASSWORD_RESETS = "48d8ce63ddee"
+
+
+def _password_reset_state(url: str) -> tuple[Any, ...]:
+    return (
+        _column_types(url, "password_resets"),
+        _column(url, "invites", "sent_at"),
+        _column(url, "invites", "emailed"),
+        _index_definition(url, "password_resets", "ix_password_resets_user_id"),
+        _index_definition(url, "password_resets", "ix_password_resets_created_by"),
+        _index_definition(url, "password_resets", "uq_password_resets_token_hash"),
+    )
+
+
+def test_the_password_reset_revision_goes_up_and_down(
+    pg_engine: AsyncEngine, test_database_url: str
+) -> None:
+    """``password_resets`` (nullable unique ``token_hash``, ``revoked_at``),
+    ``invites.sent_at`` and ``invites.emailed``; reversible, and the models
+    agree with the result."""
+    config = alembic_config(test_database_url)
+    up = (
+        {
+            "id": ("bigint", "NO"),
+            "user_id": ("bigint", "NO"),
+            "token_hash": ("character varying", "YES"),
+            "created_at": ("timestamp with time zone", "NO"),
+            "expires_at": ("timestamp with time zone", "NO"),
+            "used_at": ("timestamp with time zone", "YES"),
+            "revoked_at": ("timestamp with time zone", "YES"),
+            "sent_at": ("timestamp with time zone", "YES"),
+            "created_by": ("bigint", "YES"),
+            "delivery": ("character varying", "NO"),
+        },
+        ("timestamp with time zone", "YES"),
+        ("boolean", "NO"),
+        "CREATE INDEX ix_password_resets_user_id ON public.password_resets USING btree (user_id)",
+        "CREATE INDEX ix_password_resets_created_by ON public.password_resets "
+        "USING btree (created_by)",
+        "CREATE UNIQUE INDEX uq_password_resets_token_hash ON public.password_resets "
+        "USING btree (token_hash)",
+    )
+    assert _password_reset_state(test_database_url) == up
+    try:
+        command.downgrade(config, M22_JOB_CONTROL)
+        assert _password_reset_state(test_database_url) == ({}, None, None, None, None, None)
+        command.upgrade(config, M22_PASSWORD_RESETS)
+        assert _password_reset_state(test_database_url) == up
         assert _diff(test_database_url) == []
     finally:
         command.upgrade(config, "head")

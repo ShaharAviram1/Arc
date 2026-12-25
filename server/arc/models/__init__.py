@@ -37,6 +37,7 @@ from arc.models.enums import (
     MalWriteCause,
     MalWriteStatus,
     OfflineCopyState,
+    ResetDelivery,
     ReviewState,
     TorrentKind,
     TripEpisodeState,
@@ -82,7 +83,7 @@ from arc.models.tracking import (
     WatchProgress,
 )
 from arc.models.trips import ONE_ACTIVE_TRIP_INDEX, TRIP_EPISODE_INDEX, Trip, TripEpisode
-from arc.models.user import Invite, Session, User
+from arc.models.user import Invite, PasswordReset, Session, User
 
 __all__ = [
     "DEFAULT_MAX_ATTEMPTS",
@@ -135,8 +136,10 @@ __all__ = [
     "OfflineId",
     "OfflineImport",
     "PackPick",
+    "PasswordReset",
     "RecRun",
     "Rendition",
+    "ResetDelivery",
     "ReviewState",
     "Rewatch",
     "Session",

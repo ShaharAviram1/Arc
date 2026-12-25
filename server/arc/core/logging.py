@@ -79,8 +79,19 @@ class PrettyFormatter(logging.Formatter):
 #: URLs that carry a live credential. An invite's token is the path of the
 #: link the invited person follows (`/api/invites/<token>`), and MyAnimeList
 #: hands back the OAuth `code` and our `state` in the callback's query string.
+#: Since M22 a password reset token is the last segment of
+#: `/api/auth/password/reset/<token>` (and of the `/reset-password/<token>`
+#: page the email links to), and an invite email links to the
+#: `/invite/<token>` page. One pattern, shared with the job log tail
+#: (:mod:`arc.services.jobs.logtail`), so the two cannot drift apart.
 #: Everything after the prefix goes: nothing to the right of it is worth a log.
-_SECRET_URL = re.compile(r"(/api/invites/|/api/mal/callback\?)[^\s\"]+")
+SECRET_URL = re.compile(
+    r"(/api/invites/|/invite/|/api/mal/callback\?|/reset-password/|/api/auth/password/reset/)"
+    r"[^\s\"']+",
+    # Case-insensitive: the client's router matches `/Invite/<t>` and
+    # `/RESET-PASSWORD/<t>` as well, so a link typed in any case still works.
+    re.I,
+)
 
 
 class RedactSecretUrls(logging.Filter):
@@ -93,11 +104,11 @@ class RedactSecretUrls(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
             record.args = tuple(
-                _SECRET_URL.sub(r"\1REDACTED", arg) if isinstance(arg, str) else arg
+                SECRET_URL.sub(r"\1REDACTED", arg) if isinstance(arg, str) else arg
                 for arg in record.args
             )
         if isinstance(record.msg, str):
-            record.msg = _SECRET_URL.sub(r"\1REDACTED", record.msg)
+            record.msg = SECRET_URL.sub(r"\1REDACTED", record.msg)
         return True
 
 
