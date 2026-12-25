@@ -633,8 +633,12 @@ async def on_prepare_stopped(ctx: JobContext) -> None:
             return
     rendition = await _rendition_for(ctx.session, episode_id)
     output_dir = output_dir_for(ctx.settings, episode_id)
-    if rendition is not None and await validate_output(
-        output_dir, ffprobe=ctx.settings.ffprobe_bin
+    # The row's own playlist must be there too: a stop between a remux's
+    # rename and its row write leaves a valid directory under an older row.
+    if (
+        rendition is not None
+        and Path(rendition.playlist_path).is_file()
+        and await validate_output(output_dir, ffprobe=ctx.settings.ffprobe_bin)
     ):
         transition(episode, EpisodeState.READY, reason=f"{STOPPED_REASON}; the rendition is intact")
     else:
