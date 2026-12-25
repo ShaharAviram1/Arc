@@ -586,7 +586,66 @@ def _publish(staging: Path, output_dir: Path, result: TranscodeResult) -> Transc
     return replace(result, output_dir=output_dir, playlist=output_dir / result.playlist.name)
 
 
-@register(TRANSCODE)
+#: What an episode (and its prepare job's payload) says after an admin stopped
+#: the remux or transcode preparing it (M22, FR-D6).
+STOPPED_REASON: Final[str] = "Stopped by an admin"
+
+
+async def on_prepare_stopped(ctx: JobContext) -> None:
+    """Clean up after an admin stopped a ``transcode`` or ``remux`` (FR-D6).
+
+    Runs in a fresh session once the handler has been interrupted: ffmpeg is
+    already dead (``run_ffmpeg`` kills its process group on cancellation), the
+    staging directory already removed by the handler's ``finally``, the guard
+    session's advisory lock already released, and the handler's uncommitted
+    writes rolled back. What is left is the episode, which the handler had
+    committed as ``preparing``:
+
+    * a rendition row with a playlist that still validates (a stop during a
+      no-op, or before a ``force`` deleted it) — the episode plays, so it goes
+      back to ``ready``;
+    * anything else — ``failed`` with :data:`STOPPED_REASON`, which is
+      ``TRANSCODABLE``/``REMUXABLE``, so Retry prepares it again.
+
+    Only an episode still ``preparing`` with no *other* prepare job working on
+    it is touched: a stop that landed before this job moved the episode, or a
+    transcode the remux handed over to, is left alone. The job's payload gets
+    the reason as its ``error_tail`` so the show page names it. Idempotent.
+    """
+    episode_id = int(ctx.payload[KEY_EPISODE])
+    await ctx.session.execute(
+        update(Job)
+        .where(Job.id == ctx.job.id)
+        .values(payload={**dict(ctx.payload), KEY_ERROR: STOPPED_REASON})
+    )
+    episode = await ctx.session.get(Episode, episode_id, with_for_update=True)
+    if episode is None or episode.state is not EpisodeState.PREPARING:
+        return
+    for other_type, idle in ((TRANSCODE, frozenset({STAGE_DONE})), (REMUX, REMUX_IDLE_STAGES)):
+        other = await running_prepare_job(
+            ctx.session, other_type, episode_id, exclude_job_id=ctx.job.id, idle_stages=idle
+        )
+        if other is not None:
+            ctx.log.info(
+                "another prepare job is working on this episode; leaving it to that one",
+                extra={"episode_id": episode_id, "job_id": ctx.job.id, "other_job_id": other.id},
+            )
+            return
+    rendition = await _rendition_for(ctx.session, episode_id)
+    output_dir = output_dir_for(ctx.settings, episode_id)
+    if rendition is not None and await validate_output(
+        output_dir, ffprobe=ctx.settings.ffprobe_bin
+    ):
+        transition(episode, EpisodeState.READY, reason=f"{STOPPED_REASON}; the rendition is intact")
+    else:
+        transition(episode, EpisodeState.FAILED, reason=STOPPED_REASON)
+    ctx.log.info(
+        "prepare job stopped by an admin",
+        extra={"episode_id": episode_id, "job_id": ctx.job.id, "state": episode.state.value},
+    )
+
+
+@register(TRANSCODE, on_stop=on_prepare_stopped)
 async def transcode_episode(ctx: JobContext) -> None:
     """Prepare one episode for playback (FR-P1 … FR-P5).
 
@@ -935,6 +994,8 @@ __all__ = [
     "KEY_STAGE",
     "MAX_ERROR_TAIL",
     "NO_SOURCE",
+    "STOPPED_REASON",
+    "on_prepare_stopped",
     "PROGRESS_INTERVAL_SECONDS",
     "PROGRESS_STEP",
     "REMUX",

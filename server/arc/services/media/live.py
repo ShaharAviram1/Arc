@@ -69,7 +69,7 @@ from pathlib import Path, PurePosixPath
 from time import monotonic
 from typing import Any, Final, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
@@ -97,7 +97,9 @@ from arc.services.library.prematch import prematch
 from arc.services.media.jobs import (
     KEY_EPISODE,
     KEY_ERROR,
+    KEY_STAGE,
     MAX_ERROR_TAIL,
+    STOPPED_REASON,
     _Reporter,
     episode_lock,
     language_rules,
@@ -617,7 +619,35 @@ def _sibling(directory: Path, suffix: str) -> Path:
 # --- The handler -----------------------------------------------------------------
 
 
-@register(REMUX_LIVE)
+async def on_live_stopped(ctx: JobContext) -> None:
+    """Clean up after an admin stopped a ``remux_live`` (M22, FR-D6).
+
+    ffmpeg is already dead with its process group (``_run_ffmpeg`` kills it on
+    any exit, a cancellation included). The live stream is refused — payload
+    stage ``refused`` with :data:`~arc.services.media.jobs.STOPPED_REASON` —
+    and its directory removed, as every other refusal does. The episode is
+    not touched: it is still downloading, and the ordinary match and remux
+    take it from there when the download finishes. Idempotent.
+    """
+    episode_id = int(ctx.payload[KEY_EPISODE])
+    remove_live_dir(ctx.settings, episode_id)
+    await ctx.session.execute(
+        update(Job)
+        .where(Job.id == ctx.job.id)
+        .values(
+            payload={
+                **dict(ctx.payload),
+                KEY_STAGE: STAGE_LIVE_REFUSED,
+                KEY_LIVE_REASON: STOPPED_REASON,
+            }
+        )
+    )
+    ctx.log.info(
+        "live remux stopped by an admin", extra={"episode_id": episode_id, "job_id": ctx.job.id}
+    )
+
+
+@register(REMUX_LIVE, on_stop=on_live_stopped)
 async def remux_live(ctx: JobContext) -> None:
     """Remux one downloading episode as its bytes arrive (FR-P8).
 
@@ -1457,6 +1487,7 @@ __all__ = [
     "probe_head",
     "publish_adopted",
     "live_has_ended",
+    "on_live_stopped",
     "remove_live_dir",
     "remux_live",
     "running_live_job",
