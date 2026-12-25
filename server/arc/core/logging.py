@@ -79,8 +79,13 @@ class PrettyFormatter(logging.Formatter):
 #: URLs that carry a live credential. An invite's token is the path of the
 #: link the invited person follows (`/api/invites/<token>`), and MyAnimeList
 #: hands back the OAuth `code` and our `state` in the callback's query string.
+#: Since M22 a password reset token is the last segment of
+#: `/api/auth/password/reset/<token>` (and of the `/reset-password/<token>`
+#: page the email links to).
 #: Everything after the prefix goes: nothing to the right of it is worth a log.
-_SECRET_URL = re.compile(r"(/api/invites/|/api/mal/callback\?)[^\s\"]+")
+_SECRET_URL = re.compile(
+    r"(/api/invites/|/api/mal/callback\?|/reset-password/|/api/auth/password/reset/)[^\s\"]+"
+)
 
 
 class RedactSecretUrls(logging.Filter):

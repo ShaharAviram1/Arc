@@ -19,8 +19,8 @@ says credential (``password``, ``token``, ``secret``, ``cookie``, ``api_key``,
 ``authorization``) are replaced — inside nested dicts and lists too — query
 parameters whose name says key, token, secret, password, code, state or
 signature are cut, JSON-shaped ``"token": "…"`` pairs are cut, and the
-credential URL shapes (an invite link, the MyAnimeList callback, a password
-reset link) are redacted.
+credential URL shapes (an invite link and its page, the MyAnimeList callback,
+a password reset link and its API path) are redacted.
 """
 
 from __future__ import annotations
@@ -66,7 +66,10 @@ _SECRET_PAIR = re.compile(
     r"""[^"']*["']\s*:\s*)(["'])(?:\\.|(?!\2).)*\2""",
     re.I,
 )
-_SECRET_URL = re.compile(r"(/api/invites/|/api/mal/callback\?|/reset-password/)[^\s\"']+")
+_SECRET_URL = re.compile(
+    r"(/api/invites/|/invite/|/api/mal/callback\?|/reset-password/|/api/auth/password/reset/)"
+    r"[^\s\"']+"
+)
 _BEARER = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.I)
 
 #: How deep :func:`scrub` walks nested extras before giving up on a value.

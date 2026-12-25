@@ -127,12 +127,14 @@
 		format filter {
 			wrap console
 			fields {
-				# Three URLs carry a live credential: the invite link a person opens
+				# Five URLs carry a live credential: the invite link a person opens
 				# (`/invite/<token>` — a page, served and logged here, which the
-				# api's own redaction never sees), the API call that page makes, and
-				# MyAnimeList's callback with its `code` and `state`. One pattern,
-				# because a field takes one filter.
-				request>uri regexp "^((?:/api)?/invites?/|/api/mal/callback\\?).*$" "${1}REDACTED"
+				# api's own redaction never sees), the API call that page makes,
+				# MyAnimeList's callback with its `code` and `state`, and since M22
+				# the password reset page (`/reset-password/<token>`) and its API
+				# (`/api/auth/password/reset/<token>`). One pattern, because a
+				# field takes one filter.
+				request>uri regexp "^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
 			}
 		}
 	}
