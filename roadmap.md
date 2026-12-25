@@ -2525,7 +2525,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       line; `grep -n "Watch Now" spec.md` only in history; no FR id collides.
 - [x] **T1a — Tokens, fonts, motion layer** (M, Validator). Verified by the orchestrator 2026-12-25: Validator failed round 1 on the test harness (a synchronous frame shim stranded Motion's jobs), fixed with an awaited `flushMotion()` contract; fonts self-hosted (two Latin woff2, no third-party request, seen in a browser); contrast table all above 4.5:1; my own run: client 1547 passed in 72 files, `make lint` clean; Motion costs +32 KB gzip, loaded up front (orchestrator's call).
 - [x] **T1b — Primitives in the new look** (M–L, Validator). Verified by the orchestrator 2026-12-25: Validator failed round 1 (a shared hover class forced `position: relative`, so the rail arrows left their edges), fixed at the root (no class builder sets position) with the pill reworked to slide on `x` only in 240 ms; my own run: client 1618 passed in 73 files twice, `make lint` clean; seen in Chrome on a throwaway page (arrows absolute at the rail edge, pill slides, card lift, chip tones).
-- [ ] **T2 — Shell and navigation** (M, Validator).
+- [x] **T2 — Shell and navigation** (M, Validator). Verified by the orchestrator 2026-12-25: validation found Back out of the player replaying the page cross-fade (fixed: no transition ever runs into or out of `/watch/…`, history steps included), 40 px nav targets (now 44) and a cramped search at 820 px (a search button below 1024 px); my own run: client 1659 passed in 73 files, `make lint` clean; seen in Chrome against mocked data at 1440, 820 and 390 px (glass bar, sliding nav pill, account popover and phone sheet). The logo stays the existing asset and the content width stays 1180 px until the owner says otherwise.
 - [ ] **T3 — Subtitles above the controls** (M, Validator; the owner's iPad
       check) (FR-S11).
 - [x] **T4 — Job control, server** (L; **Reviewer: acquisition +
@@ -2543,7 +2543,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       (FR-A17, FR-S9). Depends on T6, T8, T9.
 - [ ] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M;
       **Reviewer: auth**; Validator) (FR-E2–FR-E4). Depends on T2, T5.
-- [ ] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on
+- [x] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on Verified by the orchestrator 2026-12-25: client only; my own run on the branch with main merged: 1688 passed in 74 files, `make lint` clean; seen in Chrome at 1440 px on fixture data (paused chip, status chips, per-status actions, the Stop confirm for a never-interrupted type with the server's reason, Release disabled until it opens). Not seen at 390 px. Follow-ups: the paused chip moves to the Admin header in T12b; the server should send `releasable`/`release_opens_at`, a release warning for every type and the stopping admin's email so the client stops working them out.
       T4.
 - [ ] **T12b — Admin restyle and Users tab** (M, Validator) (FR-E1, FR-E3).
       Depends on T5.

@@ -225,6 +225,13 @@ export function HlsVideo({
   const box = useBarClearance(rootRef, barRef)
   /** The picture's shape, for fitting a burned-in picture above the bar. */
   const [aspect, setAspect] = useState(Number.NaN)
+  /**
+   * The element is playing the playlist natively, set with its `src`. Not
+   * `mode`: the render that carries `mode === 'native'` can come after the
+   * element's first `loadedmetadata`, and a handler reading the older render's
+   * `mode` would skip the start seek and leave the viewer at Safari's edge.
+   */
+  const nativeRef = useRef(false)
 
   /**
    * The CC switch (FR-S10). hls.js owns the track's mode on its path, so it
@@ -313,8 +320,10 @@ export function HlsVideo({
     // (iOS Safari) gets the native path.
     const hasMse = typeof window.MediaSource === 'function'
     if (!hasMse && video.canPlayType(HLS_MIME) !== '') {
-      video.src = src
+      // Both before the source: the element may answer it at once.
+      nativeRef.current = true
       nativeStartedRef.current = false
+      video.src = src
       setMode('native')
       // Safari may add the subtitle rendition's track after the metadata has
       // loaded; the viewer's choice is applied to it as it appears.
@@ -336,6 +345,7 @@ export function HlsVideo({
           tracks.removeEventListener?.('addtrack', applySubtitles)
           tracks.removeEventListener?.('change', applySubtitles)
         }
+        nativeRef.current = false
         video.removeAttribute('src')
       }
     }
@@ -460,7 +470,7 @@ export function HlsVideo({
           // never the edge, once per source. `duration` is not looked at — it
           // may be Infinity while the stream grows.
           const element = videoRef.current
-          if (mode === 'native' && element !== null && !nativeStartedRef.current) {
+          if (nativeRef.current && element !== null && !nativeStartedRef.current) {
             nativeStartedRef.current = true
             if (Math.abs(element.currentTime - startRef.current) > 0.5) {
               element.currentTime = startRef.current

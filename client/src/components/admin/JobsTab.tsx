@@ -1,6 +1,13 @@
 /**
  * The job queue (spec §4.10 FR-D3, §7 "admin page exposes queue depths",
- * roadmap M14).
+ * roadmap M14), with full job control since M22 (FR-D6): filters by type,
+ * status and stuck; per-row Run now, Cancel, Stop, Release and Retry where the
+ * type's policy allows them (`jobs/JobActions.tsx`); a detail drawer
+ * (`jobs/JobDrawer.tsx`); the recurring sweeps with Run now
+ * (`jobs/RecurringPanel.tsx`); and pausing a type, with a chip naming every
+ * paused type (`jobs/TypesPanel.tsx`). Every sentence about what a control
+ * does or why it is refused is the server's (`GET /api/jobs/types`, a 409's
+ * `detail`), not this page's.
  *
  * Every background action in Arc is a job (`arc/services/jobs`), so this table
  * is the answer to most operational questions: why an episode is not moving,
@@ -11,39 +18,32 @@
  *
  * `last_error` is truncated with an expander rather than wrapped: an ffmpeg
  * stderr tail is a screen of text, and a table where one row is a page is a
- * table nobody scans. Retry and Cancel are rendered only where the server would
- * accept them (`canRetry`, `canCancel`); the 409 is still handled, because
- * between the render and the click the worker may have claimed the row.
+ * table nobody scans; the drawer has the whole of it.
  */
 
 import { useState } from 'react'
 import { ErrorState } from '@/components/ErrorState'
-import {
-  InlineError,
-  Pill,
-  SectionHeading,
-  TableScroll,
-  tdClass,
-  thClass,
-  type Tone,
-} from '@/components/admin/ui'
+import { InlineError, SectionHeading, TableScroll, tdClass, thClass } from '@/components/admin/ui'
 import { inputClass, subtleButtonClass } from '@/components/admin/styles'
-import { LABEL_CLASS } from '@/components/ui'
+import { JobActions } from '@/components/admin/jobs/JobActions'
+import { JobDrawer } from '@/components/admin/jobs/JobDrawer'
+import { RecurringPanel } from '@/components/admin/jobs/RecurringPanel'
+import { PausedTypesChip, TypesPanel } from '@/components/admin/jobs/TypesPanel'
+import { JOB_STATUS_TONES } from '@/components/admin/jobs/tones'
+import { Chip, LABEL_CLASS } from '@/components/ui'
 import {
   JOBS_PAGE_SIZE,
   JOB_STATUSES,
   adminErrorMessage,
   attemptsLabel,
-  canCancel,
-  canRetry,
   formatRelativeTime,
-  useCancelJob,
+  useJobTypes,
   useJobs,
   useJobsSummary,
-  useRetryJob,
   type JobFilter,
   type JobRow,
   type JobStatus,
+  type JobTypeInfo,
   type JobsSummary,
 } from '@/lib/admin'
 
@@ -53,14 +53,6 @@ const EXPLANATION =
 
 /** How much of a stack trace fits in a table cell before it stops helping. */
 const ERROR_PREVIEW = 120
-
-const STATUS_TONES: Record<JobStatus, Tone> = {
-  pending: 'muted',
-  running: 'busy',
-  done: 'ok',
-  failed: 'bad',
-  cancelled: 'warn',
-}
 
 /** Counts by status, plus whether anything is running them at all. */
 function SummaryStrip({ summary }: { summary: JobsSummary }) {
@@ -72,13 +64,13 @@ function SummaryStrip({ summary }: { summary: JobsSummary }) {
     <div className="mt-5 flex flex-col gap-3 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px]">
       <div className="flex flex-wrap items-center gap-2">
         {JOB_STATUSES.map((status) => (
-          <Pill key={status} tone={STATUS_TONES[status]}>
+          <Chip key={status} tone={JOB_STATUS_TONES[status]}>
             {status}: {summary.by_status[status]}
-          </Pill>
+          </Chip>
         ))}
-        <Pill tone={summary.worker.alive ? 'ok' : 'bad'}>
+        <Chip tone={summary.worker.alive ? 'ready' : 'failed'}>
           {summary.worker.alive ? 'worker alive' : 'worker not responding'}
-        </Pill>
+        </Chip>
         <span className="text-[13px] text-[var(--arc-text-muted)]">
           {summary.worker.heartbeat_at === null
             ? 'no heartbeat yet'
@@ -147,16 +139,17 @@ function LastError({ job }: { job: JobRow }) {
   )
 }
 
-function JobsTable({ jobs }: { jobs: JobRow[] }) {
-  const retry = useRetryJob()
-  const cancel = useCancelJob()
-
-  function errorFor(job: JobRow): string | null {
-    if (retry.isError && retry.variables === job.id) return adminErrorMessage(retry.error)
-    if (cancel.isError && cancel.variables === job.id) return adminErrorMessage(cancel.error)
-    return null
-  }
-
+function JobsTable({
+  jobs,
+  types,
+  workerAlive,
+  onDetails,
+}: {
+  jobs: JobRow[]
+  types: Map<string, JobTypeInfo>
+  workerAlive: boolean
+  onDetails: (job: JobRow) => void
+}) {
   return (
     <TableScroll>
       <table className="min-w-full border-collapse">
@@ -174,17 +167,29 @@ function JobsTable({ jobs }: { jobs: JobRow[] }) {
         </thead>
         <tbody>
           {jobs.map((job) => {
-            const error = errorFor(job)
-            const busy =
-              (retry.isPending && retry.variables === job.id) ||
-              (cancel.isPending && cancel.variables === job.id)
-
+            const info = types.get(job.type)
             return (
               <tr key={job.id} className="border-t border-[var(--arc-border)]">
                 <td className={`${tdClass} text-[var(--arc-text-muted)]`}>{job.id}</td>
-                <td className={`${tdClass} whitespace-nowrap`}>{job.type}</td>
+                <td className={`${tdClass} whitespace-nowrap`}>
+                  {info === undefined ? null : <span className="block">{info.label}</span>}
+                  <span
+                    className={
+                      info === undefined
+                        ? undefined
+                        : 'font-mono text-[12px] text-[var(--arc-text-muted)]'
+                    }
+                  >
+                    {job.type}
+                  </span>
+                </td>
                 <td className={tdClass}>
-                  <Pill tone={STATUS_TONES[job.status]}>{job.status}</Pill>
+                  <div className="flex flex-col items-start gap-1">
+                    <Chip tone={JOB_STATUS_TONES[job.status]}>{job.status}</Chip>
+                    {job.status === 'running' && job.stop_requested_at !== null ? (
+                      <Chip tone="demand">stop asked</Chip>
+                    ) : null}
+                  </div>
                 </td>
                 <td className={`${tdClass} whitespace-nowrap`}>{attemptsLabel(job)}</td>
                 <td className={tdClass}>
@@ -194,36 +199,14 @@ function JobsTable({ jobs }: { jobs: JobRow[] }) {
                   <LastError job={job} />
                 </td>
                 <td className={tdClass}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canRetry(job) ? (
-                      <button
-                        type="button"
-                        className={subtleButtonClass}
-                        disabled={busy}
-                        onClick={() => {
-                          retry.mutate(job.id)
-                        }}
-                      >
-                        Retry
-                      </button>
-                    ) : null}
-                    {canCancel(job) ? (
-                      <button
-                        type="button"
-                        className={subtleButtonClass}
-                        disabled={busy}
-                        onClick={() => {
-                          cancel.mutate(job.id)
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    ) : null}
-                    {canRetry(job) || canCancel(job) ? null : (
-                      <span className="text-[13px] text-[var(--arc-text-muted)]">—</span>
-                    )}
-                  </div>
-                  {error === null ? null : <InlineError className="mt-1" message={error} />}
+                  <JobActions
+                    job={job}
+                    info={info}
+                    workerAlive={workerAlive}
+                    onDetails={() => {
+                      onDetails(job)
+                    }}
+                  />
                 </td>
               </tr>
             )
@@ -234,21 +217,54 @@ function JobsTable({ jobs }: { jobs: JobRow[] }) {
   )
 }
 
+/** A sub-heading inside the tab, under the tab's own. */
+function SubHeading({ children }: { children: string }) {
+  return (
+    <h3 className="mt-10 text-[18px] font-semibold tracking-[-0.01em] text-[var(--arc-text)]">
+      {children}
+    </h3>
+  )
+}
+
 export function JobsTab() {
-  const [filter, setFilter] = useState<JobFilter>({ status: 'all', type: 'all', offset: 0 })
+  const [filter, setFilter] = useState<JobFilter>({
+    status: 'all',
+    type: 'all',
+    offset: 0,
+    stuck: false,
+  })
+  const [drawer, setDrawer] = useState<{ id: number | null; open: boolean }>({
+    id: null,
+    open: false,
+  })
   const summary = useJobsSummary()
   const jobs = useJobs(filter)
+  const jobTypes = useJobTypes()
 
-  // Types worth offering: whatever has work queued, plus whatever is on screen.
-  // Derived rather than hard-coded, because the registry lives in the worker's
-  // service packages and a list here would go stale the day one is added.
-  const types = [
+  const typeList = jobTypes.data ?? []
+  const typeMap = new Map(typeList.map((info) => [info.type, info]))
+
+  // The type filter is fed by the server's policy table (FR-D6 item 8), plus
+  // anything on screen or chosen that the table does not know — a row of a
+  // type with no policy is still a row someone may want to find.
+  const extraTypes = [
     ...new Set([
-      ...Object.keys(summary.data?.by_type_pending ?? {}),
       ...(jobs.data ?? []).map((job) => job.type),
       ...(filter.type === 'all' ? [] : [filter.type]),
     ]),
-  ].sort((a, b) => a.localeCompare(b))
+  ]
+    .filter((type) => !typeMap.has(type))
+    .sort((a, b) => a.localeCompare(b))
+
+  const drawerJob = (jobs.data ?? []).find((job) => job.id === drawer.id)
+  const drawerTitle =
+    drawer.id === null
+      ? 'Job'
+      : `Job #${String(drawer.id)}${
+          drawerJob === undefined
+            ? ''
+            : ` · ${typeMap.get(drawerJob.type)?.label ?? drawerJob.type}`
+        }`
 
   const rows = jobs.data ?? []
   const hasNext = rows.length === JOBS_PAGE_SIZE
@@ -260,11 +276,20 @@ export function JobsTab() {
         {EXPLANATION}
       </p>
 
+      {summary.data === undefined || summary.data.paused_types.length === 0 ? null : (
+        <div className="mt-4">
+          <PausedTypesChip paused={summary.data.paused_types} types={typeMap} />
+        </div>
+      )}
+
       {summary.isError ? (
         <InlineError className="mt-4" message={adminErrorMessage(summary.error)} />
       ) : summary.data === undefined ? null : (
         <SummaryStrip summary={summary.data} />
       )}
+      {jobTypes.isError ? (
+        <InlineError className="mt-4" message={adminErrorMessage(jobTypes.error)} />
+      ) : null}
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
@@ -302,14 +327,38 @@ export function JobsTab() {
             }}
           >
             <option value="all">All types</option>
-            {types.map((type) => (
+            {typeList.map((info) => (
+              <option key={info.type} value={info.type}>
+                {info.label} ({info.type})
+              </option>
+            ))}
+            {extraTypes.map((type) => (
               <option key={type} value={type}>
                 {type}
               </option>
             ))}
           </select>
         </div>
+        <div className="flex flex-col gap-1">
+          <span className={LABEL_CLASS} aria-hidden>
+            &nbsp;
+          </span>
+          <Chip
+            active={filter.stuck}
+            onClick={() => {
+              setFilter((current) => ({ ...current, stuck: !current.stuck, offset: 0 }))
+            }}
+          >
+            Stuck only
+          </Chip>
+        </div>
       </div>
+      {filter.stuck ? (
+        <p className="mt-2 max-w-[66ch] text-[13px] text-[var(--arc-text-muted)]">
+          Running jobs with a stop pending, or holding their lock for over 30 minutes while the
+          worker is not responding.
+        </p>
+      ) : null}
 
       {jobs.isPending ? (
         <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
@@ -330,7 +379,14 @@ export function JobsTab() {
         </p>
       ) : (
         <div className="mt-4">
-          <JobsTable jobs={rows} />
+          <JobsTable
+            jobs={rows}
+            types={typeMap}
+            workerAlive={summary.data?.worker.alive ?? true}
+            onDetails={(job) => {
+              setDrawer({ id: job.id, open: true })
+            }}
+          />
         </div>
       )}
 
@@ -364,6 +420,33 @@ export function JobsTab() {
           </span>
         </div>
       ) : null}
+
+      {typeList.length === 0 ? null : (
+        <>
+          <SubHeading>Recurring tasks</SubHeading>
+          <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+            The sweeps the worker runs on a timer. Run now queues one at once, or makes a waiting
+            one due; it changes when a sweep runs, never what it does.
+          </p>
+          <RecurringPanel types={typeList} />
+
+          <SubHeading>Job types</SubHeading>
+          <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+            A paused type starts no new job until it is resumed; one already running finishes.
+          </p>
+          <TypesPanel types={typeList} />
+        </>
+      )}
+
+      <JobDrawer
+        open={drawer.open}
+        jobId={drawer.id}
+        title={drawerTitle}
+        types={typeMap}
+        onClose={() => {
+          setDrawer((current) => ({ ...current, open: false }))
+        }}
+      />
     </div>
   )
 }

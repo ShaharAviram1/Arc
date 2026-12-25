@@ -289,6 +289,46 @@ nothing depends on it — every page that reacts to an event also polls.
   - **Stuck filter.** `GET /api/jobs?stuck=1`: running with
     `stop_requested_at` set, or `locked_at` older than 30 min with a stale
     heartbeat.
+  - **The Admin Jobs tab as built (M22 T12a).** `components/admin/JobsTab.tsx`
+    plus `components/admin/jobs/` (`JobActions`, `JobDrawer`,
+    `RecurringPanel`, `TypesPanel` with `PausedTypesChip`, `Dialog`,
+    `tones.ts`); the wire is `lib/admin.ts` (`useJobTypes`, `useJobDetail`,
+    `useStopJob`, `useReleaseJob`, `useRunJobNow`, `useRunRecurring`,
+    `useSetTypePaused`). The list, summary, types and an open detail poll
+    every 15 s and all sit under `adminJobsQueryKey`, so every control
+    invalidates them together when its request settles; nothing is
+    optimistic. Filters: status, type (fed by `GET /api/jobs/types`,
+    "Label (type)"), and a "Stuck only" filter chip (`stuck=1`). Row
+    controls per status: pending → Run now (disabled with the server's
+    paused sentence while its type is paused) and Cancel; running → Stop and,
+    when releasable, Release; failed/cancelled → Retry; every row → Details.
+    Stop opens a confirmation: an `interrupt` type names its `stop_cleanup`;
+    a `never` type shows its `stop_reason` and "Stop records the request
+    without interrupting it." plus the server's `RELEASE_LATER` sentence, and
+    the expected 409 is shown under the row. Release is shown enabled when
+    the client computes the server's `releasable` rule (worker not alive in
+    the summary, or `stop_requested_at` + 60 s passed; a timer re-renders the
+    row when the 60 s run out) and shown disabled with "Release opens at
+    <time>" while a stop is younger; the server re-checks and its 409 is
+    shown. The Release dialog shows `release_warning` (never types) and the
+    spec's duplicate-run sentence, offers requeue or cancel (cancel
+    preselected for a `never` type, requeue otherwise), and needs the job's
+    number typed. The Recurring panel lists each recurring type with its
+    schedule, last run, next run (or "unknown"/"paused") and Run now, with a
+    distinct message for 202, `already_queued` and `already_running`. The
+    Job types panel groups types by the server's group with counts and a
+    Pause toggle (a confirmation quoting `pause_warning`; Resume is direct),
+    or the `pause_refusal` for a type that may not be paused. A chip
+    "Paused: <labels>" (from the summary's `paused_types`) sits at the top of
+    the tab. The detail drawer shows the status, attempts, priority, worker,
+    every timestamp, the stop (when and by whom, by address from
+    `/api/users`), the payload pretty-printed, the full last error and the
+    `log_tail` (monospace, scrollable, Copy). Dialogs are portalled,
+    `role="dialog"` `aria-modal`, focus moves in and is trapped, Escape and a
+    backdrop click close, focus returns to the opener; they enter and leave
+    through Motion (`fade`, `rise`, a 32 px slide for the drawer), none under
+    reduced motion. Every 404/409/422 from these routes is shown inline with
+    its `detail` (`adminErrorMessage`).
 
 ## 3. Repository layout
 
@@ -658,27 +698,76 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `m.*` has no features and stays at its `initial` style.
   `test/matchMedia.ts` installs a live `matchMedia` stub (every query
   false until `setMediaQuery`/`setReducedMotion`).
-- **Page transitions.** The View Transitions API through React Router 7's
-  `viewTransition` on the shell's `NavLink`/`Link`, guarded: with no
-  `document.startViewTransition` (jsdom, older Safari; same-document
-  transitions need iPadOS 18) it is a plain navigation.
-  `::view-transition-old/new(root)` is a 200 ms cross-fade with a 6 px
-  rise. The Player route opts out.
-- **Shell** (`components/Layout.tsx`). A floating glass top bar: logo,
-  pill search (the existing debounce; the searchbox keeps the name
-  "Search"), the segmented nav Home · Schedule · My list, a downloads icon
-  with a badge while something downloads, and the avatar opening the
-  account sheet (MyAnimeList, Recommendations, Review with its count,
-  Admin, Account, Log out; the acquisition brake as an amber chip for an
-  admin). The nav's active indicator is one absolutely positioned pill
-  moved by `translateX/scaleX` from measured `offsetLeft/offsetWidth`
-  (a `ResizeObserver`); with no measurement (jsdom) there is no indicator
-  element and the active item keeps its own background. Below 768 px a
-  compact top bar (logo, search button, avatar) and a floating pill tab bar
-  Home · Schedule · My list · Offline (Search where FR-S9 cannot keep
-  files). Safe-area insets as in M18. `backdrop-filter` only on the
-  floating bars and the player's pills, blur ≤ 20 px, never two blurred
-  layers stacked over a playing video (the iPad's main performance risk).
+- **Page transitions** (as built in T2, POP guard in its fix round).
+  The View Transitions API through React Router 7, wired in one place,
+  `withRouteTransitions(router)` in `app/router.tsx`, in two halves.
+  *Asking*: it wraps `router.navigate`, which every `<Link>` and
+  `navigate()` goes through, and asks for `viewTransition` when
+  `routeTransitionFor(from, to)` says yes, so every page's links cross-fade
+  without opting in; `replace`, `state` and the rest pass through, a
+  caller's own `viewTransition` is left to it, and history steps
+  (`navigate(-1)`) pass through untouched. *Guarding*: react-router also
+  starts transitions by itself on a POP (Back, Forward, `navigate(-1)`) —
+  it remembers per pathname every path a transition left from (in
+  `sessionStorage`) and replays one whenever the destination has any such
+  record — so the wrapper also wraps `router.subscribe` (how
+  `RouterProvider` learns of a transition) and strips `viewTransitionOpts`
+  from any update the rules refuse. The rules are therefore absolute, POP
+  and a caller's own request included: no transition where there is no
+  `document.startViewTransition` (jsdom, Safari before 18; same-document
+  transitions need iPadOS 18), under reduced motion, into or out of the
+  Player (`/watch/…`), or when the path does not change (a search being
+  refined). Back and Forward between two ordinary pages do fade when
+  react-router offers it. `::view-transition-old/new(root)` is a 200 ms
+  cross-fade with a 6 px rise; the top bar and the phone tab bar carry
+  their own `view-transition-name` (`arc-top-bar`, `arc-tab-bar`) so they
+  hold still while the page changes. Where view transitions are missing,
+  each new route plays the CSS `animate-rise` once instead.
+- **Shell** (`components/Layout.tsx`, as built in T2). Wide screens (768 px
+  and up): a sticky, **floating glass top bar** (`GLASS_BAR`, round, 64 px,
+  12 px under the safe-area top, the same 1180 px width as the content; the
+  strip around it is transparent to the pointer) holding the logo (a link
+  named "Arc — Home"), from 1024 px a pill search field (searchbox
+  "Search", placeholder "Search every show"; the 300 ms debounce to
+  `/search?q=…`, replacing while on Search) — between 768 and 1023 px a
+  44 px search button instead, which opens the field over the bar as on a
+  phone (focus moves in; Cancel or Escape closes it and returns focus to the
+  button; `useIsLarge`, `lib/media.ts`) — the segmented nav **Home · Schedule · My list** (real links in
+  `<nav aria-label="Main">`, `aria-current="page"`, one tab stop with
+  arrows/Home/End moving focus and Enter following, the light pill a
+  `SlidingIndicator`), for an admin the amber **brake chip**
+  (`role="status"`, "Acquisition paused" / "Acquisition held (disk)", shown
+  as "Paused" / "Held" below 1280 px while a screen reader hears the whole
+  phrase), the **downloads icon** (a link to `/downloads`, only where
+  FR-S9 can keep files; a count badge while episodes are queued, preparing
+  or downloading on this device, from the download manager's snapshot —
+  `useDownloadsInFlight` in `offline/useDownloads.ts`; the count is in the
+  link's name, the badge is `aria-hidden`), and the **avatar**
+  (`aria-haspopup="dialog"`). The avatar opens the **account sheet**, a
+  dialog named "Account": the email, MyAnimeList, Recommendations, Review
+  (with the pending count), Admin (admins only), the brake chip again
+  above **Log out**. Opening focuses the first row; arrows/Home/End move
+  and wrap; Escape closes and returns focus to the avatar, as does a click
+  outside on something that does not take focus itself; tabbing out of the
+  wide popover closes it. Wide: a popover under the avatar (opaque, no
+  second blur inside the blurred bar). Below 768 px: a compact bar (logo, a
+  search button that opens the field over the bar with Cancel, the brake
+  chip, the avatar) and the floating `PillTabBar` (also "Main") **Home ·
+  Schedule · My list · Offline** (Search in Offline's place where FR-S9
+  cannot keep files); the account sheet is a modal bottom sheet
+  (`aria-modal`, focus trapped, scrim and Close), portalled to `<body>`
+  because the bar's `backdrop-filter` would contain a `fixed` child. Both
+  shapes enter and leave with Motion (`AnimatePresence`), none under
+  reduced motion. Content is padded so the tab bar never covers the last
+  row (104 px plus the safe-area bottom). Every tappable thing in the shell
+  is at least 44 px (nav links, logo link, icon buttons, avatar, sheet
+  rows — 48 px on a phone — Cancel, the offline line's link), since iPads
+  get the wide bar. The install hint stays under the
+  bar on Home and the offline line at the top of every page but Downloads.
+  Account (change password, FR-E4) joins the sheet with its page in T11.
+  `backdrop-filter` only on the floating bars and the player's pills, blur
+  ≤ 20 px, never two blurred layers stacked over a playing video (the iPad's
+  main performance risk).
 - **Primitives** (`components/ui/*`, every M15 export keeps its name and
   props; as built in T1b): `Button` (variants `primary` teal, `secondary`
   glass, `ghost`, plus the M15 `chip` and `danger`; `size` sm/md/lg;
@@ -8600,3 +8689,6 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T1b fix) — **Primitives never set `position`; the pill slides at its target size.** `HOVER_SHEEN` and the state chip had `relative`, which beat a caller's `absolute` by class order and dropped the rail arrows into the flow; containing blocks now come from `scale-100`. The sliding pill animates only `x` on a kept element (no `scaleX` squash, mid-slide changes continue), measures against an inner track, re-observes added items; `indicatorTransition` is a 240 ms ease-out quint with the ink swap at 40 ms (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
 - 2026-12-25 (M22 T3) — §5.4a subtitles above the controls updated to the overlay as built: cues rendered from `cue.text` as React nodes (not `getCueAsHTML`), the track `showing` only in picture-in-picture / native fullscreen, `useBarClearance` measuring the bar from layout offsets, one 12 px gap for both the drawn cues and the burned-in fit, burned-in detected from `episode.rendition` (`kind`, `subtitle_lang`).
+- 2026-12-25 (M22 T12a) — **The Admin Jobs tab's controls as built** (§2 "Job control", "The Admin Jobs tab as built"). Client only; no server change. The client computes Release's availability from the summary's `worker.alive` and `stop_requested_at` + 60 s (the server has no per-row `releasable` field and re-checks); the duplicate-run warning for an interruptible type and "Stop records the request without interrupting it." are client sentences (the server sends `release_warning` only for `never` types and `RELEASE_LATER` only in the 409); the typed confirmation is the job's number; the paused-types chip sits at the top of the Jobs tab (the Admin header chip is left to T12b, which owns `Admin.tsx`; `PausedTypesChip` is exported for it).
+- 2026-12-25 (M22 T2) — **Shell and navigation as built.** Route cross-fades are asked for once, by wrapping `router.navigate` (`withRouteTransitions`, `app/router.tsx`), not per link; no transition into or out of the Player or when only the query changes. The account sheet is a dialog (popover on wide screens, modal bottom sheet on phones, portalled out of the blurred bar); the brake chip sits in the bar and again above Log out; the downloads badge counts this device's queued, preparing and downloading copies; the phone tab bar is named "Main" like the wide nav; "Watch Now" is "Home" in the shell (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").

@@ -338,6 +338,16 @@ def staging_dirs(root: Path, episode_id: int) -> list[Path]:
     return sorted(root.glob(f"{episode_id}.tmp-*"))
 
 
+def encoding(marker: Path) -> bool:
+    """Whether the fake ffmpeg's encode has started (it notes itself first).
+
+    The staging directory is not that signal: ``transcode`` makes it before a
+    progress write, the font and subtitle extractions and the libass check, so
+    a stop that lands as soon as it appears can find no ffmpeg running at all.
+    """
+    return marker.exists() and "encode" in marker.read_text().split()
+
+
 async def a_source_episode(
     factory: SessionFactory, settings: Settings, *, anilist_id: int, state: EpisodeState
 ) -> int:
@@ -367,7 +377,8 @@ async def test_a_transcode_stopped_mid_encode_kills_ffmpeg_fails_the_episode_and
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = acquisition_settings(tmp_path)
-    install_fake_ffmpeg(tmp_path / "slow", monkeypatch, segments=400, sleep=0.05)
+    marker = tmp_path / "ffmpeg-calls"
+    install_fake_ffmpeg(tmp_path / "slow", monkeypatch, segments=400, sleep=0.05, marker=marker)
     killed: list[int] = []
     kill_group = transcode_module._kill_group
 
@@ -386,9 +397,7 @@ async def test_a_transcode_stopped_mid_encode_kills_ffmpeg_fails_the_episode_and
     job = await claimed(api_factory)
     stops = StopRegistry()
     running = asyncio.create_task(run_job(job, api_factory, settings, stops))
-    await wait_until(
-        lambda: staging_dirs(settings.renditions_dir, episode_id), "the encode to start"
-    )
+    await wait_until(lambda: encoding(marker), "the encode to start")
 
     response = await admin.post(f"/api/jobs/{job.id}/stop")
     assert response.status_code == 202, response.text
@@ -421,6 +430,62 @@ async def test_a_transcode_stopped_mid_encode_kills_ffmpeg_fails_the_episode_and
         assert await session.scalar(select(Rendition).where(Rendition.episode_id == episode_id))
 
 
+async def test_a_transcode_stopped_before_ffmpeg_starts_fails_the_episode_and_cleans_up(
+    admin: AsyncClient,
+    api_factory: SessionFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stop between the staging directory and the encode: nothing to kill."""
+    settings = acquisition_settings(tmp_path)
+    marker = tmp_path / "ffmpeg-calls"
+    install_fake_ffmpeg(tmp_path / "ffmpeg", monkeypatch, marker=marker)
+    killed: list[int] = []
+    kill_group = transcode_module._kill_group
+
+    def spy(process: asyncio.subprocess.Process) -> None:
+        killed.append(process.pid)
+        kill_group(process)
+
+    monkeypatch.setattr(transcode_module, "_kill_group", spy)
+    # Held at the first step after the staging directory is made, before any
+    # ffmpeg is started: the window a stop on a slow machine can land in.
+    held = asyncio.Event()
+
+    async def hold(*_: Any, **__: Any) -> int:
+        held.set()
+        await asyncio.Event().wait()
+        raise AssertionError("never released")
+
+    monkeypatch.setattr(transcode_module, "extract_fonts", hold)
+    episode_id = await a_source_episode(
+        api_factory, settings, anilist_id=982004, state=EpisodeState.MATCHED
+    )
+    async with api_factory() as session:
+        await enqueue_transcode(session, episode_id)
+        await session.commit()
+
+    job = await claimed(api_factory)
+    stops = StopRegistry()
+    running = asyncio.create_task(run_job(job, api_factory, settings, stops))
+    await asyncio.wait_for(held.wait(), timeout=10)
+    assert staging_dirs(settings.renditions_dir, episode_id)
+
+    assert (await admin.post(f"/api/jobs/{job.id}/stop")).status_code == 202
+    assert stops.request(job.id, job.started_at)
+    assert await asyncio.wait_for(running, timeout=10) is JobStatus.CANCELLED
+
+    assert killed == []
+    assert not marker.exists() or "encode" not in marker.read_text().split()
+    assert staging_dirs(settings.renditions_dir, episode_id) == []
+    row = await reload(api_factory, job.id)
+    assert row.last_error is not None and STOPPED_LINE.match(row.last_error)
+    assert row.payload["error_tail"] == STOPPED_REASON
+    async with api_factory() as session:
+        episode = await session.get(Episode, episode_id)
+        assert episode is not None and episode.state is EpisodeState.FAILED
+
+
 async def test_an_offline_encode_stop_marks_the_copy_failed_and_publishes_it(
     admin: AsyncClient,
     api_factory: SessionFactory,
@@ -428,7 +493,8 @@ async def test_an_offline_encode_stop_marks_the_copy_failed_and_publishes_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = acquisition_settings(tmp_path)
-    install_fake_ffmpeg(tmp_path / "slow", monkeypatch, segments=400, sleep=0.05)
+    marker = tmp_path / "ffmpeg-calls"
+    install_fake_ffmpeg(tmp_path / "slow", monkeypatch, segments=400, sleep=0.05, marker=marker)
     published: list[OfflineCopyState] = []
     publish = offline_module.publish_copy
 
@@ -448,7 +514,8 @@ async def test_an_offline_encode_stop_marks_the_copy_failed_and_publishes_it(
     assert job.type == OFFLINE_ENCODE
     stops = StopRegistry()
     running = asyncio.create_task(run_job(job, api_factory, settings, stops))
-    await wait_until(lambda: staging_dirs(settings.offline_dir, episode_id), "the copy to start")
+    await wait_until(lambda: encoding(marker), "the copy's encode to start")
+    assert staging_dirs(settings.offline_dir, episode_id)
 
     assert (await admin.post(f"/api/jobs/{job.id}/stop")).status_code == 202
     assert stops.request(job.id, job.started_at)
