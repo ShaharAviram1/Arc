@@ -1,0 +1,14 @@
+# swift-openapi-generator, types only: the app keeps its own networking layer
+# (auth, background sessions and AVPlayer need control the generated client
+# does not give). Only the operations the app uses are generated; add a path
+# here when a feature starts calling it.
+#
+# The schema is ios/openapi.json, reached through the openapi.json symlink in
+# this folder (the plugin only reads files inside the target).
+generate:
+  - types
+accessModifier: public
+filter:
+  paths:
+    - /api/auth/me
+    - /api/home
