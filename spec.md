@@ -1,7 +1,7 @@
 # Arc — Project Specification
 
 > Living document. Update whenever scope, behaviour, or a decision changes.
-> Last updated: 2026-11-03. Companions: [architecture.md](architecture.md), [roadmap.md](roadmap.md), [CLAUDE.md](CLAUDE.md).
+> Last updated: 2026-12-25. Companions: [architecture.md](architecture.md), [roadmap.md](roadmap.md), [CLAUDE.md](CLAUDE.md).
 
 ## 1. Summary
 
@@ -37,7 +37,10 @@ is its only user, and uses it daily.
   states (watching / planned / dropped / completed / on hold), MAL link,
   recommendations, and acquisition wants.
 - **Auth:** email + password. Registration is invite-only: an admin creates an
-  invite link; the invitee sets a password. No open sign-up.
+  invite link (since M22 it may be emailed); the invitee sets a password. No
+  open sign-up. Since M22 a password can be reset through an emailed link
+  ("Forgot password?") or a link an admin makes, and changed while signed
+  in; a reset or a change ends the user's other sessions (FR-E1–FR-E4).
 - **Roles:** `admin` and `user`.
   - Admin: manage users and invites, edit acquisition rules (preferred
     groups, resolution, look-ahead N), edit retention settings, view storage
@@ -63,7 +66,9 @@ is its only user, and uses it daily.
 - **Rendition** — the browser-ready output for an Episode (HLS playlist plus
   segments): a remux with a WebVTT subtitle track by default, or a burn-in
   transcode as the fallback (FR-P1, FR-P7). One per episode.
-- **User**, **Invite**, **Session**.
+- **User**, **Invite**, **Session**, **PasswordReset** (M22: one reset
+  link's life — who asked, how it was delivered, when it expires, was sent
+  and was used; FR-E2, FR-E3).
 - **ListEntry** — (user, anime) → status, progress (episodes watched), score,
   source of last change (arc / mal), MAL sync state.
 - **WatchProgress** — (user, episode) → position seconds, duration, completed
@@ -80,11 +85,14 @@ is its only user, and uses it daily.
   value, result. Append-only.
 - **AcquisitionWant** — (user, episode) derived interest; drives what to
   fetch. Computed from the user's list status and progress, walks and
-  rewatch passes (FR-A1, FR-W7), plus demands (FR-A14) and trips (FR-A12).
+  rewatch passes (FR-A1, FR-W7), plus demands (FR-A14), keeps (FR-A17,
+  M22) and trips (FR-A12).
 - **Torrent** — a Nyaa release chosen for an Episode: magnet/info hash,
   group, resolution, seeders at pick time, qBittorrent state.
 - **Job** — background unit of work (scan, match, transcode, mal-sync, fetch,
-  cleanup) with status, attempts, error, timestamps.
+  cleanup) with status, attempts, error, timestamps; since M22 also a stop
+  request and the job's last log lines. A **job type pause** stops new jobs of
+  one type from starting (FR-D6).
 - **RecommendationRun** — (user, prompt) → list of picks with argued cases,
   the candidate pool used, model, timestamp.
 
@@ -111,14 +119,15 @@ is its only user, and uses it daily.
   slot one week before its next one once that time has passed — and nothing
   else. A show that has ended is on no day except the dates its episodes
   really aired (a finale this week is on its date); it stays a show of the
-  season for Browse and Watch Now's season listings. A show that has not
+  season for Browse and Home's season listings. A show that has not
   started is on no day until its premiere date, and until then sits beside
   the grid with "Starts 14 Oct" when its date is known; an airing show with
   nothing in the dates on screen reads "Next 13 Oct". Shows count whatever
   season they are tagged with — a two-cour show, a long-runner, or next
   season's premiere in the week the season turns over — and the card names
   that season. Two episodes of one show on one date are both named ("Ep
-  3–4"). Watch Now's "This week" shelf lists the followed shows airing today
+  3–4"). Home's "Airing this week" list (M22; "This week" until then) lists
+  the followed shows airing today
   and on the six dates after it. The prev/next views stay the shows of the
   season being browsed, grouped by weekday.
 - FR-C4 Per followed show, know which episodes have aired and how many the
@@ -557,6 +566,10 @@ is its only user, and uses it daily.
   halfway prefetch** (M20): the extra episode never makes a show hungry for a
   slot or an occupant of one, and is fetched even while the show waits, so the
   show a user is watching right now keeps its next episode when K is full.
+  **Nor does a kept episode (FR-A17, M22)**: like a demand it holds no slot,
+  is never refused one (its own limit is `keep_max_open`), and is fetched
+  while its show waits. So a trip, the halfway prefetch, a demanded episode
+  and a kept episode do not count toward K.
 - FR-A11 A batch taken under FR-A4's exception — or preferred on seeders
   (FR-A4), or preferred for a trip (FR-A4's trip amendment, FR-A12) — is held
   as **one** torrent
@@ -841,7 +854,7 @@ is its only user, and uses it daily.
   pack."; a demanded row reads "Fetching on request" with a ✕ to withdraw;
   an un-aired row is inert; when the server would refuse every click on the
   page (paused, held; at the cap, any row not already demanded), pressing Play shows the sentence in place
-  and does not navigate. Watch Now's Continue watching and Ready to watch
+  and does not navigate. Home's Continue watching and Ready to watch
   tiles demand an episode that is not ready (its files deleted after
   watching, say) when no copy on the device plays it. The player demands the
   episode before loading it, and also when it opens on an episode that is
@@ -888,6 +901,51 @@ is its only user, and uses it daily.
   show is pinned, the row keeps
   "Few seeders (2)" and drops the suggestion. A release Arc has decided
   against, or retention has evicted, warns about nothing.
+- FR-A17 **Keep one episode for a device** (M22, owner 2026-12-25: "an
+  option to download single episode without initiating a trip, just have a
+  download button"). FR-S9's download button is on **every aired episode**,
+  ready or not — the show page's row and the player's waiting view. On a
+  ready episode it is FR-S9 as before and writes no want. On an aired episode
+  that is **not ready**, a press is a **keep**: the server wants the episode
+  for that user whatever their list status, progress, dormancy (FR-A9), slot
+  cap (FR-A10: a kept episode holds no slot and is never refused one) or
+  what a device of theirs holds (no device skip until the device has it),
+  starts its search at the top of the queue (the demand's priority), moves a
+  download already in flight to the top of the torrent client's queue, and
+  prepares it for streaming as normal (FR-P1, FR-P7; the remux takes
+  seconds). The device then asks for the small copy (FR-P6) and downloads it,
+  exactly as for a ready episode. A keep is **not a trip** (FR-A12) and never
+  takes the trip-only path that makes a copy instead of a rendition; it starts
+  no live remux, because nobody is watching. **The cap:** a user has at most
+  `keep_max_open` keeps open at once (default 5, 0..20, 0 = no cap; FR-D2),
+  counted apart from `demand_max_open` (a demand and a keep on one episode
+  coexist and each cap counts its own). Pressing again on an episode already
+  kept restamps it and never counts twice; a press beyond the cap is refused
+  (`keep_cap`) with a sentence and the list of the open keeps, each linking
+  to its episode; the count is taken under the same lock as the write, so two
+  presses at once cannot both take the last place. **Refused** too, with a
+  sentence and a code, for an un-aired episode (`not_aired`), while
+  acquisition is paused (`acquisition_paused`) and while it is held for disk
+  space (`storage_held`, FR-T6) — the last two only for an episode that still
+  has to be fetched. **Lifetime:** a keep is open until (a) a device of the
+  user **reports holding** the episode (FR-A15) in a report made after the
+  press — the keep then ends and the want is shelved with the reason
+  `kept_on_device`, unless something else wants the episode, so the server's
+  files follow FR-T1's G-day grace for a dropped want; (b) the user
+  **finishes** the episode after the press (the want is deleted, as for a
+  demand, and FR-T1's watched grace applies); (c) it has been **untouched for
+  D days** (FR-T2: "touched" means pressed again — a device polling for the
+  episode's state does not count; the download is cancelled); or (d) the user
+  **withdraws** it ("Tap to stop waiting" on the button). **What the user
+  sees:** the button on a not-ready episode reads "Arc is fetching this
+  episode (43 %)" with the ring showing the download percentage, then
+  "Preparing on the server" while the copy is made, then the ordinary
+  download; the device asks again every 20 seconds while Arc is on screen and
+  whenever it comes back on screen or online, and a closed and reopened app
+  resumes waiting. Offline, the wait pauses for a connection and is never
+  dropped. An un-aired row has no button. Nothing here touches a list entry
+  or MyAnimeList. The cap of 5 was proposed to the owner on 2026-12-25 and
+  not objected to.
 
 ### 4.3 Library indexing and matching
 - FR-L1 The server watches the download directory and an optional "manual
@@ -1240,8 +1298,19 @@ is its only user, and uses it daily.
      the overlay says so instead of drawing a dead button), **Keep watching** (puts the overlay away for the rest of that
      playback; Escape does the same) and **Back to the show**. The episode
      keeps playing underneath, the overlay takes no keyboard focus so the
-     shortcuts of FR-S6 keep working, and nothing auto-advances. Both the
+     shortcuts of FR-S6 keep working, and nothing auto-advances while the
+     episode is still playing. Both the
      toast and the overlay render inside the fullscreen element.
+     **Auto-advance at the end** (M22, the orchestrator's call on the
+     owner's delegation, revertible): when the media **ends** (not at 1:30
+     left), and the overlay has not been put away, the Next action becomes
+     **"Next in 10 s"** with a countdown ring; at zero the next episode opens
+     on the same ready-or-fetchable rule as Next (a fetchable one is demanded
+     and opens the waiting player). **Keep watching** or Escape cancels the
+     countdown. There is **no countdown** after the last episode of a rewatch
+     pass (FR-W7) or of a season: at a season's end the card offers Next
+     season (item 3) with no countdown, and with no next episode there is
+     nothing to count down to. The 1:30 card itself is unchanged.
   3. *The end of a season* (owner, 2026-10-18, after the real-iPad check).
      When the episode has no next episode of its own show **and** the show
      is finished there (the episode's number reaches the episode count the
@@ -1333,7 +1402,7 @@ is its only user, and uses it daily.
      the last 30 days and no later than now.
   4. **Nothing is dropped silently.** A record the server can never use (the
      episode no longer exists, an invalid record) stays on the device and is
-     shown in Watch Now's own-failure banner (FR-W6) with its reason until
+     shown in Home's own-failure banner (FR-W6) with its reason until
      the user dismisses it. A record the server could not apply just then is
      kept and sent again; records still failing after ten minutes and three
      attempts are shown in the banner as "not yet synced" with the last
@@ -1372,7 +1441,14 @@ is its only user, and uses it daily.
   player is playing *from* the device copy, Remove is disabled and says why
   (remove it after leaving the player). Hidden,
   with no error, where the browser cannot keep files this way (no
-  origin-private file system or no workers).
+  origin-private file system or no workers). **Since M22 (FR-A17)** the
+  button is on **every aired episode**, not only a ready one, and in the
+  player's waiting view: on an episode the server does not have yet a press
+  asks Arc to fetch it (a keep), and the button reads "Arc is fetching this
+  episode (43 %)" until it is ready, then carries on as above; "Tap to stop
+  waiting" withdraws the keep. In the M22 look the row's button is a
+  "Download" pill (icon and ring) rather than a bare icon; its states and
+  taps are the ones above.
   1. **States**: not downloaded → queued → downloading (a percentage) →
      downloaded ("On this device"), or paused (by the user; when the app was
      closed; waiting for a connection, which carries on by itself) or failed
@@ -1423,9 +1499,9 @@ is its only user, and uses it daily.
      player does not seek to a stored position.
   4. **The app opens with no network.** A failed request is not a sign-out
      (a real "not signed in" answer is): the device remembers the signed-in
-     user, Watch Now and every show page opened, and per downloaded episode
+     user, Home and every show page opened, and per downloaded episode
      the show title, episode number and title, duration and poster. Downloads
-     and the player for downloaded episodes work in full offline; Watch Now
+     and the player for downloaded episodes work in full offline; Home
      and a visited show page show their remembered copy; every page carries
      a "You're offline — your downloads are here" line linking to Downloads.
   5. **Belongs to the account**: downloads, remembered pages and posters are
@@ -1582,7 +1658,10 @@ is its only user, and uses it daily.
      checked, and a delivered trip episode the report leaves out is offered
      to the device again (FR-A12). The download manager keeps a log of its own
      decisions on the device, which **Send report** posts to the server for
-     the operator (FR-A15).
+     the operator (FR-A15). Since M22 the report made once a kept episode
+     (FR-A17) has finished downloading is also what **ends the keep** on the
+     server: a report newer than the press says the device holds it, and the
+     server stops wanting it for that user.
   **A held copy is never removed on doubtful evidence** (M20.4 E, owner
   2026-10-30). A copy kept on a device is removed only by the user (Remove),
   by the watched-removal rule, by the server's own word that it is not the
@@ -1603,8 +1682,36 @@ is its only user, and uses it daily.
   account **on that device** (browser storage; nothing is sent to the server)
   and applies to every episode played there afterwards; a browser that blocks
   storage simply starts with subtitles on. There is no keyboard shortcut for it
-  (FR-S6 is unchanged). Cues are drawn by the browser as white text on a
-  translucent black box, sized to the screen's height so they read on an iPad.
+  (FR-S6 is unchanged). Cues are drawn as white text on a
+  translucent black box, sized to the screen's height so they read on an iPad
+  — by the browser until M22, and by Arc itself since (FR-S11).
+- FR-S11 **Subtitles always sit above the controls** (M22, owner 2026-12-25:
+  the subtitles "need to always be above the playbar when its showing, so
+  they should not be behind it"). Whenever the player's control bar is
+  showing, no subtitle line is behind it or under it; when the bar hides,
+  the subtitles return to their usual place near the bottom. Both kinds of
+  subtitle follow the rule:
+  1. **Text subtitles** (a remux's WebVTT track, FR-S10): Arc draws the cues
+     itself, inside the player (and so inside the fullscreen element), rather
+     than letting the browser draw them. While the controls show, the lowest
+     line sits a small gap above the top of the control bar (the bar's
+     height, plus the gap, plus the screen's bottom safe area); when they
+     hide, it sits at its usual height. It moves with a short slide, not a
+     jump. A cue the release places at the top of the picture (a sign)
+     stays at the top. The look matches FR-S10's (white on a translucent
+     black box, Arc's body font, sized to the screen's height). The cost,
+     accepted: the viewer's own iOS caption style no longer applies.
+  2. **Burned-in subtitles** (the transcode fallback, FR-P7, and every
+     device copy, FR-P6), which are part of the picture: while the controls
+     show, the picture is **fitted into the area above the bar** — scaled
+     down and moved up just enough that its bottom edge sits above the bar,
+     never cropped. When the black band under the picture is already at
+     least as tall as the bar (a 16:9 picture on a 4:3 iPad, usually),
+     nothing moves. When the controls hide, the picture returns to its full
+     size. (Burned-in fit is the orchestrator's call on the owner's
+     delegation, M22, revertible; the alternative was to slide the picture
+     up and crop its top.)
+  The top bar never moves subtitles. The CC button (FR-S10) works as before.
 
 ### 4.6 Watch tracking and list states
 - FR-W1 Home shows **Continue watching** (episodes with a saved position that
@@ -1635,11 +1742,27 @@ is its only user, and uses it daily.
   air day, and a watched tick when the viewer has watched it (FR-W5). The tick
   belongs to **the episode the tile names** and to no other: a slot whose
   broadcast has not happened never carries one, whatever the viewer has watched
-  of the show (owner, 2026-09-17). What Arc
+  of the show (owner, 2026-09-17). **Amended in M22** (the orchestrator's
+  call on the owner's delegation, 2026-12-25, revertible): the shelf becomes
+  the **Airing this week** list, and each row carries one **availability
+  chip** — *Ready*, *Arriving*, *Airs Fri 18:00* (in the viewer's timezone)
+  or *Watched* (the tick above) — and nothing more: never search, download,
+  seeders or preparation detail. What Arc
   is doing about the file belongs to the show page, where FR-A7's per-episode
   state lives in full. The page also
-  opens with a hero of season recommendations, which is presentation over the
-  same caches rather than a requirement of its own (owner, 2026-09-11). The
+  opened with a hero of season recommendations until M22, which is
+  presentation over the same caches rather than a requirement of its own
+  (owner, 2026-09-11). **Since M22** (the orchestrator's call on the owner's
+  delegation, revertible) the hero is **the viewer's next episode** — the
+  first of Continue watching, else of Ready to watch, with a thumbnail strip
+  of the others that cross-fades the hero — and the season recommendations
+  move to a **Picked for you** rail, so nothing is lost; with nothing to
+  watch the hero falls back to those recommendations. Home also gains an
+  **Arriving now** panel: the episodes the viewer has a live want on that
+  are searching, downloading or being prepared, with their progress, and
+  counts of their open demands (FR-A14) and keeps (FR-A17) against each cap.
+  That panel is acquisition state, which is why it is a panel of its own and
+  the Airing this week chips stay availability only. The
   page **updates itself as episodes change state** — a tile appearing, a row
   flipping, a still arriving — with no notifications and no sound (owner,
   2026-09-13). **Rewatch** (FR-W7, M21): for a show in an open pass the
@@ -1704,8 +1827,8 @@ is its only user, and uses it daily.
   until the pass ends — so the rows, the "Watched N / M" line, the home tiles
   and the next-thing pick all start again from episode 1.
 
-- FR-W6 **Own failures on Watch Now** (M16, owner 2026-09-12: "a user's own
-  failures only"). The home page carries, above the hero, a quiet banner of the
+- FR-W6 **Own failures on Home** (M16, owner 2026-09-12: "a user's own
+  failures only"; the page was called Watch Now until M22). The home page carries, above the hero, a quiet banner of the
   things that have stopped **for this viewer**: an episode they hold a live want
   on — a window's (FR-A1: the list's, a walk's or a rewatch pass's) or a
   demand of their own (FR-A14) — whose state is
@@ -1880,7 +2003,9 @@ is its only user, and uses it daily.
   includes the walk's last move and the open pass's start (M21). A demand
   (FR-A14) keeps its own clock: it goes stale D days after the later of its
   last press and the user's last play of that episode, in any episode state
-  — a walk or a pass does not restart it (M21).
+  — a walk or a pass does not restart it (M21). A keep (FR-A17, M22) keeps
+  its own clock too: it goes stale D days after its last press; a device
+  asking after the episode's state does not restart it.
 - FR-T3 Deleting files resets the episode to "not acquired"; if a user later
   rewinds or a new user wants it, it is re-acquired. The small offline copy
   (FR-P6) is deleted with the rest, row and file. **A single is re-acquired
@@ -1983,7 +2108,9 @@ is its only user, and uses it daily.
   pinned show's files.
 
 ### 4.10 Admin (phase 2 UI; the underlying settings exist from phase 1 via config)
-- FR-D1 Users & invites; deactivate a user.
+- FR-D1 Users & invites; deactivate a user. Since M22 also a user's password
+  reset link (copied or emailed), an invite sent by email, and the email
+  configuration's status with a test message (FR-E1, FR-E3).
 - FR-D2 Acquisition rules (groups, resolution, N), retention (G, D), subtitle
   and audio language preferences. The per-show group/resolution overrides of
   FR-A3 are listed here too, and editable: change or remove one from the rules
@@ -2020,7 +2147,12 @@ is its only user, and uses it daily.
     (FR-A14) a user may have open at once.
   - `batch_sweep_dry_run` (bool, default on) — while on, FR-T1's leftover
     sweep only logs what it would delete.
+  M22 (owner 2026-12-25) adds one more:
+  - `keep_max_open` (default 5, 0..20, 0 = no cap) — how many kept episodes
+    (FR-A17) a user may have open at once, counted apart from
+    `demand_max_open`.
 - FR-D3 Job queue view with retry/cancel; qBittorrent status; disk usage.
+  Since M22 the job view is FR-D6's full control.
 - FR-D4 Match-review queue across all users. Since M21 it also lists the
   season packs waiting for a person's file pick (FR-A4), with a count in the
   same summary.
@@ -2035,31 +2167,168 @@ is its only user, and uses it daily.
   installed app still running an older client does not reject the answer.
   Until M21 the flag refused file downloads, small copies, trips, pins,
   device reports and manual release choice, and showed How Arc works.
+- FR-D6 **Full job control** (M22, owner 2026-12-25: "i wanna be able to
+  have full control on everything, start a waiting job, stop a job that is
+  stuck, and so on"). For an admin, on the Admin jobs tab:
+  1. **Every job type has a policy** the API and the worker share: a label,
+     a group, whether a running job of that type may be **interrupted**,
+     whether the type may be **paused** (and the warning shown before
+     pausing it), whether it is **recurring** (and its schedule), and
+     whether it may be **queued by hand**. A test holds every registered
+     type to having one.
+  2. **A waiting job**: **Run now** makes it due at once and puts it at the
+     front of its priority (it never bypasses a pause), and **Cancel** ends
+     it as before.
+  3. **A running job: Stop.** For a type that may be interrupted, the worker
+     is asked to stop it, notices within a few seconds, interrupts it, runs
+     the type's cleanup, and ends it `cancelled` with "Stopped by an admin
+     (<email>) at <time>". The cleanup per type: a remux or transcode leaves
+     the episode `failed` with "Stopped by an admin" (or `ready` if a valid
+     rendition is already on disk) and its ffmpeg is killed with its whole
+     process group; a small-copy encode marks the copy failed, so the device
+     offers Try again and a trip's copy follows its redo path; a live remux
+     is refused and its live directory removed, the episode left
+     downloading; every other interruptible type is rolled back. **Retry**
+     (existing) then runs it again from scratch. A type whose interruption
+     could leave the world half-changed is **never** interrupted and Stop is
+     refused with the reason: a MyAnimeList write (an interrupt between the
+     write and its log row would break FR-M5 and FR-M7), a release search
+     (it adds a torrent before it commits), the qBittorrent changes (they act
+     outside Arc and take seconds), and the deletes (`delete_episode_files`,
+     the retention sweep, a trip's release, `offline_settle`), which remove
+     files before writing the rows. A stop that arrives after the job has
+     finished changes nothing.
+  4. **A stuck job: Release.** A running job whose worker has stopped
+     beating, or whose stop has gone unanswered for 60 seconds, may be
+     released — put back in the queue or cancelled — with a warning, and a
+     typed confirmation, that if the worker is in fact alive the job may run
+     twice (handlers are idempotent). This is the only way to end a stuck job
+     of a type that is never interrupted. Release is refused otherwise.
+  5. **Recurring tasks**: a panel lists each scheduled task with its last
+     run (status and time) and its next run, and **Run now** queues one
+     immediately (deduplicated with a waiting one). Running a task by hand
+     never widens acquisition: it changes when a job runs, never what it
+     does — `compute_wants` run by hand computes exactly the scheduled rule,
+     and a release search still re-checks that somebody wants the episode,
+     and the pause and storage hold, before doing anything.
+  6. **Pause a job type**: while paused no new job of that type starts
+     (running ones finish); the pause is stored, so it survives a restart;
+     the Admin header shows a chip naming the paused types, and the summary
+     lists them. Before pausing, the type's warning is shown — for example
+     `poll_qbit` "finished downloads are not ingested; trips stall",
+     `compute_wants` "list changes are not acted on and nothing is
+     released", `mal_push` "MyAnimeList writes wait", and the remux and
+     transcode types "nothing new becomes playable". Run now on a paused
+     type is refused.
+  7. **Job detail**: a drawer per job with its payload, stage and progress,
+     attempts, timestamps, stop and release information, the full last
+     error, and the job's **last 50 log lines** (at most 4 KB, kept when the
+     job finishes).
+  8. **Filters**: by type, by status, and **stuck** (running with a stop
+     pending, or holding its lock for over 30 minutes while the worker's
+     heartbeat is stale).
+  9. **Queueing by hand is narrowed** to the recurring tasks plus the test
+     types (`noop`, `fail_once`); any other type is refused with "not a job
+     that can be queued by hand" — until M22 an admin could queue any type,
+     including a file deletion or a MyAnimeList write.
+
+### 4.11 Accounts and email (M22)
+- FR-E1 **Email for account events only** (M22, owner 2026-12-25: "password
+  reset with email, we might need to install an smtp server"; the M17 line of
+  2026-09-18 had already fixed its scope). Arc sends email for exactly four
+  things: a password reset link (FR-E2, FR-E3), an invite (FR-E3), "your
+  password was changed" (FR-E2, FR-E4) and an admin's test message. **Never**
+  an episode notification — ready, failed or otherwise; those stay in the app
+  (FR-W6, §8). Mail goes out over SMTP, configured only in the environment
+  (host, port, user, password, sender, TLS mode — STARTTLS, implicit TLS or
+  none — and a timeout); Arc uses no mail library beyond Python's own.
+  Whether that SMTP server is a relay or one Arc's host runs is open (§9) and
+  changes nothing in Arc. Each email is a background job, so a failed send is
+  retried and shows in the jobs view (FR-D6); bodies are plain text. With
+  email **not configured**, nothing breaks: the forgot-password form is not
+  offered (Login says "Forgot your password? Ask the admin for a reset
+  link."), the admin's "email it" choices are disabled with a sentence
+  saying why, and invites are links as before. The Admin page shows whether
+  email is configured (host, port, TLS mode and sender, never the password)
+  and sends a test message to the admin's own address; a half-done
+  configuration (a host with no sender, a user with no password, no TLS in
+  production) is a startup warning.
+- FR-E2 **Forgot password** (M22). "Forgot password?" on the sign-in page
+  asks for an email address and **always** answers with the same sentence
+  and the same status, whether or not an active account has that address —
+  the work and the timing are the same either way, so the page reveals
+  nothing. It is rate-limited per address and per network address. For an
+  active account an email carries a link to `/reset-password/<token>`,
+  valid for **60 minutes** (`PASSWORD_RESET_TTL_MINUTES`); asking again makes
+  every earlier unused link dead. The page shows the account's address and
+  asks for a new password under the invite's password rule. On success the
+  link is used up (single use, even under two presses at once), **every
+  session of that user ends** (every device is signed out), this device is
+  signed in, and the "your password was changed" email is sent. An expired,
+  used or unknown link reads "This link has expired or was already used. Ask
+  for a new one." The token is never stored except as a hash, never put in
+  the job queue, and never written to a log (Arc's or the web server's); a
+  send that is retried after a failure makes a fresh link, so the earlier
+  undelivered one is dead.
+- FR-E3 **Reset and invite by an admin** (M22). On the Users tab, per user,
+  **Reset password** offers **Copy a link** — shown once, valid 24 hours by
+  default (1..72) — or **Email it** (only while email is configured); the
+  link opens FR-E2's page with FR-E2's effects. Not offered for a
+  deactivated user. The tab shows when the user's last reset was sent. An
+  invite bound to an address may be **emailed** instead of shown (while
+  email is configured): the server sends the link and the admin never sees
+  it; otherwise an invite is a link shown once, as before.
+- FR-E4 **Change password while signed in** (M22; the orchestrator's call
+  on the owner's delegation, revertible). The
+  Account page, reached from the account sheet, asks for the current
+  password and a new one. A wrong current password is refused and the form
+  is rate-limited like sign-in. On success **every other session** of the
+  user ends (this one stays) and, while email is configured, the "your
+  password was changed" email is sent.
 
 ## 5. Client pages
 
+Since M22 every page is in the redesigned look (owner 2026-12-25, approved
+from a mock): a near-black green ground (#0A0F0D) with raised surfaces
+(#111916), one teal accent (#2FD6C3) for primary actions and progress, amber
+(#F5C451) for things on their way and for warnings, Sora for headings and
+Inter for text — **self-hosted, served from Arc's own origin, with no
+third-party request** — a floating glass top bar, pill buttons, chips for
+state, and rails of cards. The rows below say what each page holds.
+
 | Page | Phase | Contents |
 |---|---|---|
-| Login / accept invite | 1 | Email + password; invite token flow |
-| Home | 1 | Season recommendations hero; Continue watching, Ready to watch (a tile whose episode is not ready and not on the device opens the player with a demand — FR-A14, M20; a show in a rewatch pass reads its pass and its tiles say "Rewatch" — FR-W1, FR-W7, M21), This week (broadcast times and a watched tick, no acquisition state — FR-W1), Catch up (behind on), Picked for you. Above the hero, the viewer's **own** failures (FR-W6): a quiet row per broken episode or MyAnimeList write, each dismissable on its own and remembered in that browser, linking to the show page or the sync log; nothing when nothing is wrong |
+| Login / accept invite | 1 | Email + password; invite token flow. Since M22 a **Forgot password?** link (FR-E2), or, when email is not configured, the line "Forgot your password? Ask the admin for a reset link." |
+| Forgot password / Reset password | 2 (M22) | Public. Forgot: one address field and always the same confirmation (FR-E2). Reset (`/reset-password/<token>`): the account's address, a new password under the invite's rule, then signed in; an expired or used link says "This link has expired or was already used. Ask for a new one." (FR-E2, FR-E3) |
+| Account | 2 (M22) | Change password: current and new, other sessions signed out on success (FR-E4). Reached from the account sheet |
+| Home | 1 | Since M22: a banner-height **hero for the viewer's next episode** — backdrop, kicker, title, chips for score, episode, length and state, a **Play** pill and a **Show page** pill — with a thumbnail strip of the next few that cross-fades the hero; with nothing to watch, the season recommendations take the hero (FR-W1). Above the hero, the viewer's **own** failures (FR-W6): a quiet row per broken episode or MyAnimeList write, each dismissable on its own and remembered in that browser, linking to the show page or the sync log; nothing when nothing is wrong. Then the rails: **Continue watching** (16:9 tiles with progress), **Ready to watch** (2:3 posters with a badge; a tile whose episode is not ready and not on the device opens the player with a demand — FR-A14, M20; a show in a rewatch pass reads its pass and its tiles say "Rewatch" — FR-W1, FR-W7, M21), **Airing this week** (a list, one availability chip per row — Ready, Arriving, Airs Fri 18:00, Watched — and never acquisition detail; FR-W1 as amended in M22), **Arriving now** (the episodes the viewer is waiting for, with animated progress bars and the counts of open demands and keeps against their caps — FR-W1, FR-A14, FR-A17), Catch up (behind on), and **Picked for you** (the season recommendations that were the hero until M22, and the way to Recommendations). The install hint is one line under the top bar (FR-U1); the TMDB line is in the footer. Until M22: a season-recommendations hero and the This week shelf |
 | Schedule | 1 | Three days at a time, starting with today: a day-and-date bar ("Wed 17 Sep") with chevron arrows at both ends that walk the window through the Mon–Sun week a day at a time (arrow keys too, stopping at the week's ends); today carries an accent underline and a "Today" chip; roomy rows with the whole show name, the air time at 15px, the episode number and the "Since Spring 2026" caveat; a show the viewer follows carries a quiet accent left rule and "On your list" for a screen reader; prev/next season — a browsed season's bar carries weekday names alone, no dates and no today, because it is a set of weekday slots rather than this week; add-to-list actions; the unscheduled block |
-| Search / add | 1 | AniList search, add to list in a status |
-| Show | 1 | Cover, synopsis, list status + score controls, a **Keep files** toggle among the hero's actions that pins the show for the viewer (FR-T8, M20; pressed while pinned), and beside it a **Rewatch** toggle (pressed while a pass is open) with the badge "Rewatching · ep X / Y" and the line "Your list and MyAnimeList are left as they are." (FR-W7, M21), episode list with acquisition/prep state (a batch-backed episode shows its own file's percentage and says `from a batch` — FR-A7, FR-A11) and FR-W5's watched marks ("Unwatch" for Arc's own completion, a non-actionable "Watched" for one the list vouches for), play buttons (on **every aired** not-ready episode a **Play** button that fetches it on demand and opens the waiting player, with the hint "Arc fetches it now; it plays as it downloads, or when the file is complete for a season pack."; a demanded row reads "Fetching on request" with a ✕ that withdraws it; an un-aired row is inert; a refusal — paused, held, at the cap — is a sentence in place with no navigation — FR-A14, M20, M21; the hero's play is the first unwatched aired episode, demanded when not ready; the "Try episode 1" button is gone since M21, FR-A8), and on each ready episode the Keep offline icon button with its download state, beside the Watched control (FR-S9; no file link — FR-S7, owner 2026-10-05). **Prepare for a trip** beside the hero's actions and, while the viewer's trip on the show is active, the trip panel above the episodes; a trip episode's row says where the trip has it and its button follows the trip's phase; somebody else's trip-only episode reads "Not prepared for streaming" (FR-A12, FR-S9 item 8, M19). On an episode the viewer wants that has not arrived yet, a "⋯" menu with **Change release…**, and on the trip panel **Choose pack…** (FR-A13). An episode whose season pack waits for a person's file pick links to Review (FR-A4, M21). An episode whose live download has few seeders reads "Few seeders (2) — pin this show to keep it" under its title, with a **Pin** action (FR-A16, M20; the suggestion and the action are dropped once pinned). On a phone the state and the controls take a line of their own under the episode title. For an admin only, beside the episodes heading: **Release rules for this show** (M16) — a chip with a one-line summary of the override in force ("Overrides: SubsPlease · 720p") that opens an inline form for the preferred groups and the resolution, with Save and Clear |
-| Player | 1 | HLS player (a downloaded episode plays from the device, online or not — FR-S9); gestures on the picture: on touch a tap shows or hides the controls and a double-tap toggles fullscreen, with play/pause on the bar's centre button (a tap never pauses), and with a mouse a click plays/pauses and a double-click toggles fullscreen; autoplay on load (muted fallback with a "Tap to unmute" pill), resume, progress reporting; subtitles on by default for a stream with a text track, and a **CC** button in the control bar (only then) that turns them off and on, remembered on the device (FR-S10, M20); the Keep offline icon button in the top bar, opposite the back button, with a short word beside it on a wide screen ("On this device", "42%", "Preparing" while the server makes the smaller copy) — FR-S9; a ✓/✕ mark-watched control; fullscreen asks the browser (standard, then Safari's prefixed request) and says when the window refuses it, pointing at Safari; a "Marked as watched" toast at the completion mark and an end-of-episode overlay (Next episode · Keep watching · Back to the show) with 1:30 left — FR-S5's two moments; Next is offered on a next episode that can be fetched on demand too; at a finished season's last episode the overlay and the Next glyph offer **Next season** (the sequel's episode 1, FR-S5 item 3). An episode on its way (FR-A14, M20) shows a waiting view — "Searching", "Downloading 43 %" with seeders, "Preparing" — that asks again every 3 s and becomes the player when it streams — since M21 for any aired episode, the player making the demand when `/play` says none was made, with the server's note for a pack ("plays when the file is complete"), "No release found yet; Arc looks again every day" for an episode with none, and a link to Review for a pack waiting for a file pick; a refused demand shows the server's sentence and no spinner, and at the cap lists the open demands with links (M21). At the end of a rewatch pass a toast says "Rewatch finished. Your list was left as it was." (FR-W7, M21). An episode still downloading plays as it arrives (FR-P8, M20 T7): the bar is the whole episode with the download front drawn on it, a seek past the front waits with "Downloading — 43 % · 12 seeders · will jump to 12:30", → and End stop at the front, "Few seeders" shows under 3, and the page asks again every 5 s until the download ends. A trip-only episode (`offline_only`, M19) plays from the device, or says "keep it offline first" with a link to Downloads; previous / next prefer downloaded episodes where the server's are not ready (FR-S9 item 8) |
+| Search / add | 1 | AniList search, add to list in a status. This is also Browse (`/search`); since M22 it is opened from the top bar's pill search field rather than a nav entry of its own |
+| Show | 1 | Since M22 a backdrop header with the poster, meta chips and the pill actions — Play next, list status, Rewatch, Prepare for a trip, Keep files — over the episode rows (number, thumbnail with progress, title, a sub-line, a state chip, a Play pill, the **Download** pill on every aired episode — FR-S9, FR-A17 — the ✕ that withdraws a demand, and a ⋯ overflow menu), and side cards: "On this device" (this show's local downloads), "Asked for on demand" (the viewer's demands and keeps on it) and "Next season" (the sequel). On a phone the side cards stack under the episodes. What each control does: cover, synopsis, list status + score controls, a **Keep files** toggle among the hero's actions that pins the show for the viewer (FR-T8, M20; pressed while pinned), and beside it a **Rewatch** toggle (pressed while a pass is open) with the badge "Rewatching · ep X / Y" and the line "Your list and MyAnimeList are left as they are." (FR-W7, M21), episode list with acquisition/prep state (a batch-backed episode shows its own file's percentage and says `from a batch` — FR-A7, FR-A11) and FR-W5's watched marks ("Unwatch" for Arc's own completion, a non-actionable "Watched" for one the list vouches for), play buttons (on **every aired** not-ready episode a **Play** button that fetches it on demand and opens the waiting player, with the hint "Arc fetches it now; it plays as it downloads, or when the file is complete for a season pack."; a demanded row reads "Fetching on request" with a ✕ that withdraws it; an un-aired row is inert; a refusal — paused, held, at the cap — is a sentence in place with no navigation — FR-A14, M20, M21; the hero's play is the first unwatched aired episode, demanded when not ready; the "Try episode 1" button is gone since M21, FR-A8), and on each aired episode the Keep offline button with its download state, beside the Watched control (FR-S9; on a not-ready episode it asks Arc to fetch it, FR-A17, M22; until M22 ready episodes only; no file link — FR-S7, owner 2026-10-05). **Prepare for a trip** beside the hero's actions and, while the viewer's trip on the show is active, the trip panel above the episodes; a trip episode's row says where the trip has it and its button follows the trip's phase; somebody else's trip-only episode reads "Not prepared for streaming" (FR-A12, FR-S9 item 8, M19). On an episode the viewer wants that has not arrived yet, a "⋯" menu with **Change release…**, and on the trip panel **Choose pack…** (FR-A13). An episode whose season pack waits for a person's file pick links to Review (FR-A4, M21). An episode whose live download has few seeders reads "Few seeders (2) — pin this show to keep it" under its title, with a **Pin** action (FR-A16, M20; the suggestion and the action are dropped once pinned). On a phone the state and the controls take a line of their own under the episode title. For an admin only, beside the episodes heading: **Release rules for this show** (M16) — a chip with a one-line summary of the override in force ("Overrides: SubsPlease · 720p") that opens an inline form for the preferred groups and the resolution, with Save and Clear |
+| Player | 1 | HLS player (a downloaded episode plays from the device, online or not — FR-S9); gestures on the picture: on touch a tap shows or hides the controls and a double-tap toggles fullscreen, with play/pause on the bar's centre button (a tap never pauses), and with a mouse a click plays/pauses and a double-click toggles fullscreen; autoplay on load (muted fallback with a "Tap to unmute" pill), resume, progress reporting; subtitles on by default for a stream with a text track, and a **CC** button in the control bar (only then) that turns them off and on, remembered on the device (FR-S10, M20); the Keep offline icon button in the top bar, opposite the back button, with a short word beside it on a wide screen ("On this device", "42%", "Preparing" while the server makes the smaller copy) — FR-S9; a ✓/✕ mark-watched control; fullscreen asks the browser (standard, then Safari's prefixed request) and says when the window refuses it, pointing at Safari; a "Marked as watched" toast at the completion mark and an end-of-episode overlay (Next episode · Keep watching · Back to the show) with 1:30 left — FR-S5's two moments; Next is offered on a next episode that can be fetched on demand too; at a finished season's last episode the overlay and the Next glyph offer **Next season** (the sequel's episode 1, FR-S5 item 3). An episode on its way (FR-A14, M20) shows a waiting view — "Searching", "Downloading 43 %" with seeders, "Preparing" — that asks again every 3 s and becomes the player when it streams — since M21 for any aired episode, the player making the demand when `/play` says none was made, with the server's note for a pack ("plays when the file is complete"), "No release found yet; Arc looks again every day" for an episode with none, and a link to Review for a pack waiting for a file pick; a refused demand shows the server's sentence and no spinner, and at the cap lists the open demands with links (M21). At the end of a rewatch pass a toast says "Rewatch finished. Your list was left as it was." (FR-W7, M21). An episode still downloading plays as it arrives (FR-P8, M20 T7): the bar is the whole episode with the download front drawn on it, a seek past the front waits with "Downloading — 43 % · 12 seeders · will jump to 12:30", → and End stop at the front, "Few seeders" shows under 3, and the page asks again every 5 s until the download ends. A trip-only episode (`offline_only`, M19) plays from the device, or says "keep it offline first" with a link to Downloads; previous / next prefer downloaded episodes where the server's are not ready (FR-S9 item 8). **M22 chrome**: glass pills that fade and slide in and out with the controls; a top bar with back, the title, a rendition chip and the download button; the centre transport; a bottom block with the scrubber and the pills **Skip 1:25** (jumps 85 seconds ahead, shown during the first five minutes — Arc has no intro markers, so the pill says exactly what it does), Mark watched, CC, an **audio chip** naming the audio language (shown, not a control: choosing tracks stays out of scope, roadmap M17), a **Speed** menu (0.75 · 1 · 1.25 · 1.5 · 2, on this device only) and Fullscreen; the end card's "Next in 10 s" countdown when the media ends (FR-S5); and subtitles always above the bar while it shows (FR-S11). The waiting view carries the Download button too (FR-A17). Skip, the audio chip and the speed menu are the orchestrator's calls on the owner's delegation (M22, revertible) |
 | MAL link / sync log | 1 | Connect MAL, view write log, revert |
 | Recommendations | 2 | Mood prompt, picks with argued cases, add-to-planned |
 | Match review | 2 | Queue of unsure files with candidates and LLM suggestion. Since M21 a **Season packs** section (FR-A4): each pack waiting for a file pick with its show, the wanted episode and why, and its video files with the parser's reading of each — **This is episode N** on a file, and **Dismiss**; the show row and the waiting player link here |
-| Admin | 2 | Users/invites, rules (including the per-show overrides, each editable and removable in its own row — M16; `demand_max_open` and `batch_sweep_dry_run` since M21, FR-D2), jobs, disk (Storage: usage, the pinned shows with their bytes and how many users pinned each, and the next sweep's preview with its reasons in hours or days plus the episodes a hold keeps — FR-T4, FR-T8, M20; the leftover pack files and their bytes — FR-T1, M21), review queue |
+| Admin | 2 | Since M22 the Jobs tab is FR-D6's full control (filters by type, status and stuck; per-row Run now, Cancel, Stop with a confirmation that names the cleanup, Release with the duplicate-run warning, and Retry, each only where the type's policy allows it and otherwise disabled with the reason; a Recurring panel with last and next run and Run now; pause toggles per type with their warnings; a detail drawer; a header chip naming paused types), and the Users tab has the per-user Reset password menu (copy a link or email it), the email status with a test message, and "Email it" on an invite (FR-E1, FR-E3). Users/invites, rules (including the per-show overrides, each editable and removable in its own row — M16; `demand_max_open` and `batch_sweep_dry_run` since M21, FR-D2), jobs, disk (Storage: usage, the pinned shows with their bytes and how many users pinned each, and the next sweep's preview with its reasons in hours or days plus the episodes a hold keeps — FR-T4, FR-T8, M20; the leftover pack files and their bytes — FR-T1, M21), review queue |
 | My List | 2 (M15) | The viewer's list by status with season progress and airing state; the same data the Show page's list control edits |
-| Downloads | 2 (M18) | The episodes kept on this device (FR-S9), from the device alone so it works with no network: show title, episode, size and progress per episode with which copy it is ("smaller copy" / "full size") and "Preparing on the server" for a copy the server is still making (M19), pause / resume / try again, delete with an in-page confirmation, storage used and allowed and whether it is persistent, and the device notes (downloads need Arc on screen; removing the app deletes them; a download outlives the server's copy; offline progress syncs on reconnect). A trip's episodes are one group, "Trip · show · N episodes · total size", with its counts and Cancel trip while active (M19, FR-S9 item 8). The switch **Remove episodes once watched** (per device, on by default) and, while it is on, a **Keep** toggle per row; a row reads "Watched · removing soon" or "Kept" (FR-S9 item 9, owner 2026-10-08). Reached from the account menu and from the offline line on every page |
+| Downloads | 2 (M18) | The episodes kept on this device (FR-S9), from the device alone so it works with no network: show title, episode, size and progress per episode with which copy it is ("smaller copy" / "full size") and "Preparing on the server" for a copy the server is still making (M19), pause / resume / try again, delete with an in-page confirmation, storage used and allowed and whether it is persistent, and the device notes (downloads need Arc on screen; removing the app deletes them; a download outlives the server's copy; offline progress syncs on reconnect). A trip's episodes are one group, "Trip · show · N episodes · total size", with its counts and Cancel trip while active (M19, FR-S9 item 8). The switch **Remove episodes once watched** (per device, on by default) and, while it is on, a **Keep** toggle per row; a row reads "Watched · removing soon" or "Kept" (FR-S9 item 9, owner 2026-10-08). An episode Arc is still fetching for a keep reads "Arc is fetching it on the server" (FR-A17, M22). Reached from the top bar's downloads icon and the phone's Offline tab (M22; the account menu until then) and from the offline line on every page |
 
-Navigation as of M15 (owner decisions 2026-09-11, from the design pass and the
-sign-off on it): a top toolbar with Watch Now (Home), Browse (Search),
-Schedule and the search field; the avatar menu holds My List, MyAnimeList,
-Match review (with the pending count), Admin and Log out; Recommendations is a
-button inside Browse and a shelf action on Home. On phones a bottom tab bar
-(Watch Now · Browse · My List · More) replaces the toolbar nav, with Schedule
-at the top of the "More" sheet.
+Navigation since M22 (the orchestrator's call on the owner's delegation,
+2026-12-25, revertible; it replaces M15's toolbar of Watch Now, Browse and
+Schedule with its four-tab phone bar and "More" sheet). On a wide screen a
+**floating glass top bar** holds the logo (a link home), a **pill search
+field** (it opens Search, which is also where Browse is reached; `/search`
+stays), a **segmented nav** of **Home · Schedule · My list** with a light
+pill that slides to the active item, a **downloads icon** (with a badge
+while something is downloading) and the **avatar**, which opens the
+**account sheet**: MyAnimeList, Recommendations, Review with its pending
+count, Admin (admins only), Account (change password, FR-E4) and **Log
+out**; for an admin the acquisition brake shows as an amber chip in the bar.
+"Watch Now" is renamed **Home**. On a phone a compact top bar (logo, a
+search button, the avatar) sits over a **floating pill tab bar** of **Home ·
+Schedule · My list · Offline**; where the browser cannot keep files (FR-S9),
+**Search** takes Offline's place. Log out is always reachable from the
+account sheet, phone included.
 
 Attribution: where a deployment has a TMDB key (FR-C6), the shell carries
 TMDB's required line — "This product uses the TMDB API but is not endorsed or
@@ -2073,6 +2342,23 @@ with a mouse as well as a trackpad or a thumb: it can be dragged, and hovering
 it raises an arrow at each end that still has somewhere to go (owner,
 2026-09-13).
 
+**Motion** (M22, owner 2026-12-25: "dont forget to add animations to the
+designed site, it can't be boring"). Arc moves: pages cross-fade with a
+small rise when the route changes (the player excepted), the nav's active
+pill slides, rails and cards enter in a short stagger, cards lift a little
+under a pointer and press in under a finger or a click, progress bars grow
+to their value and arriving episodes shimmer, the hero cross-fades between
+items, and the player's chrome fades and slides. Three rules hold
+everywhere: only **transform and opacity** are animated (nothing that
+re-lays out the page); motion **never delays interaction** — nothing waits
+for an animation to finish before it can be pressed, entrances stay within
+about a third of a second, and content shown from a cached answer appears
+at once rather than animating in on first paint; and a viewer whose system
+asks for **reduced motion** gets none of it — every animation and
+transition is off and anything driven by a timer does not start. It is
+CSS only: no animation library (the orchestrator's call on the owner's
+delegation, revertible).
+
 - FR-U1 **Installable web app** (M18, owner 2026-10-04). On an iPad or an
   iPhone, Arc can be added to the Home Screen from Safari or Chrome and then
   opens full screen, without the browser's chrome, as "Arc" with an opaque
@@ -2080,13 +2366,16 @@ it raises an arrow at each end that still has somewhere to go (owner,
   clear of the screen's rounded corners and home indicator, and its controls
   are usable by touch at tablet widths (44 px targets where they were
   smaller; the player's controls come back on a tap). Safari and Chrome users
-  on iOS who have not installed it see one dismissable line above Watch Now
-  saying how (Share → Add to Home Screen); nobody else sees it, and it never
+  on iOS who have not installed it see one dismissable line on Home (under
+  the top bar since M22; above Watch Now until then) saying how (Share → Add to Home Screen); nobody else sees it, and it never
   shows inside the installed app. A service worker keeps the app's own shell
   so a launch with no connection still opens, but it never caches or answers
   API data or video. A deploy never reloads a page in use: an online launch
   shows the new build, and the installed shell catches up on the following
-  launch.
+  launch. **A native iPad and iPhone app is planned as M23** (owner
+  2026-12-25, decided; designed in M23, not here): on those devices it will
+  replace this installed web app, while the web app stays for the Mac and for
+  administration.
 
 ## 6. Episode lifecycle
 
@@ -2125,6 +2414,11 @@ through the same edge, without the grace period.
 - **Security:** all API and media routes require a session; media URLs are
   not guessable without auth; secrets (MAL tokens, model API keys) stored
   encrypted at rest / in env; invite tokens single-use and expiring.
+  Password reset tokens (M22, FR-E2, FR-E3) likewise: single use, expiring
+  (60 minutes for a self-service link, 24 hours by default for an admin's),
+  stored only as a hash, never in the job queue and never in a log; a reset
+  ends every session of the user. "Forgot password?" answers identically for
+  every address, so it cannot be used to learn who has an account.
 - **Observability:** structured logs; every job records duration and outcome;
   admin page exposes queue depths.
 - **Tests:** unit tests for the filename parser and matcher (with a corpus of
@@ -2136,8 +2430,11 @@ through the same edge, without the grace period.
 
 ## 8. Out of scope (for now)
 
-- Native mobile apps (App Store / Play Store), Chromecast/AirPlay. An
-  installable web app is in scope (FR-U1, owner 2026-10-04).
+- Native mobile apps, except the native iPad and iPhone app **planned as
+  M23** (owner 2026-12-25; it will replace the installed web app on those
+  devices, the web app staying for the Mac and admin; no Android app);
+  Chromecast/AirPlay. An installable web app is in scope (FR-U1, owner
+  2026-10-04).
 - Downloading whole seasons or a general "download anything" UI. (FR-S9 is
   not that: it is a per-episode copy of a file Arc has already prepared for
   streaming. A trip, FR-A12, is not that either: it is the next X aired
@@ -2149,14 +2446,18 @@ through the same edge, without the grace period.
   inside the user's window): it fetches the one aired episode a user pressed
   play on, at most `demand_max_open` of them unfinished at once, and the
   windows that follow a play — a walk, a rewatch pass — are the ordinary
-  next N of FR-A1, never a season.) A
+  next N of FR-A1, never a season. Nor is FR-A17's kept episode (M22): one
+  aired episode a user asked to keep on a device, at most `keep_max_open`
+  of them open at once.) A
   "save the MP4 to Files" link is out too (owner, 2026-10-05).
 - ASS styling and positioning in the streamed rendition (M20 shows dialogue
   as plain WebVTT; only the burn-in fallback, FR-P7, and the small copy,
   FR-P6, keep the styling).
 - Per-user private libraries.
 - Non-anime media.
-- Notifications (email/push). Possible later.
+- Episode notifications (email or push) remain out: nothing tells a user an
+  episode is ready or has failed except the app itself (FR-W6). Account
+  email is in scope since M22 (FR-E1).
 
 ## 9. Open decisions
 
@@ -2167,6 +2468,9 @@ through the same edge, without the grace period.
 | Legal/ToS | Owner's call, mitigated | Copyright notices reach the host via swarm monitoring; mitigations chosen: no seeding, upload capped, qBittorrent bound to a VPN with a kill switch, Arc isolated in its own project. Notices, if any, are the owner's to answer. |
 | Retention defaults G=7, D=21 | Provisional | Admin-configurable; revisit after use. |
 | Subtitle language default | Provisional: English | Configurable. |
+| Mail provider for account email (FR-E1) | **Open** (2026-12-25) | Arc speaks SMTP from env only (STARTTLS, implicit TLS or none), so the choice changes no code. Recommended: a **relay on port 587** — Hetzner Cloud blocks outbound ports 25 and 465 by default on new projects (to be checked against its current policy), and a mail server of Arc's own also needs rDNS, SPF, DKIM and DMARC to stay out of the spam folder. Needed before the M22 deploy sends a real reset email. |
+| Webfont packaging (M22) | **Open** (2026-12-25) | Decided: Inter and Sora, self-hosted, served same-origin, no third-party requests. How the font files come into the build is still the owner's to settle (M22 T1a). |
+| Native iPad/iPhone app | **Decided 2026-12-25** (owner) | A full native app for iPad and iPhone as **M23**, replacing the installed web app on those devices; the web app stays for the Mac and admin; Audiosey is not part of it. Token sign-in for it is deferred to M23. Designed in M23. |
 | Hardware transcoding | Open | Depends on host. Software x264 assumed, `fast` preset / CRF 19 / `-tune animation` since 2026-09-11 (~1.5–2× real time on 2 vCPU). |
 
 ## 10. Decision log
@@ -3544,3 +3848,67 @@ through the same edge, without the grace period.
 - 2026-11-04 (orchestrator's call) — M21 T7 fix round 1: FR-A4's pick clause also dismisses a pick nobody can make (no one wants the episode, or it is coming from another release), and a pick is refused while acquisition is paused or held, like any fetch.
 - 2026-11-04 — M21 T9: the demo removal landed as FR-D5's retirement note says (wording moved to the past tense). Every former demo refusal now applies the normal rule to every account; `is_demo` is no longer a field anybody may set (a PATCH carrying it is a 422), and `/api/auth/me` still answers `is_demo: false` until the next release.
 - 2026-11-04 (orchestrator's call, reported to the owner) — M21 T10: FR-W1's rewatch sentence and the Home row of the page table gain the "Rewatch" label on the Continue watching and Ready to watch tiles of a show in an open pass (the plan's optional item; built now). FR-A4 is unchanged: a pick whose pack left the client is still dismissed on its own, now only after two listings an hour apart both miss it (architecture §5.1).
+- 2026-12-25 (owner) — **M22: redesign with motion, subtitles above the
+  bar, password reset by email, full job control, download one episode
+  without a trip** (§5 page table, navigation and Motion, FR-W1, FR-S5,
+  FR-S9, FR-S10, new FR-S11, new §4.11 FR-E1–FR-E4, §2, §3, new FR-D6,
+  FR-D1, FR-D2, FR-D3, new FR-A17, FR-A10, FR-T2, FR-U1, §7, §8, §9; CLAUDE.md
+  acquisition rule (e)). The owner's words: a redesign of everything after
+  a mock in the approved style ("looks good, i trust you to make it
+  awesome") with animations ("it can't be boring"); "the subtitles need to
+  always be above the playbar when its showing, so they should not be
+  behind it"; "password reset with email, we might need to install an smtp
+  server"; "full control on everything, start a waiting job, stop a job
+  that is stuck, and so on"; "an option to download single episode without
+  initiating a trip, just have a download button". Decided by the owner:
+  every page redesigned — ground #0A0F0D, surface #111916, accent #2FD6C3,
+  amber #F5C451, Sora headings and Inter body (self-hosted, same origin,
+  no third-party request), a floating glass top bar with a pill segmented
+  nav, a phone bottom pill tab bar, a banner hero for the next episode,
+  rails, chips and pill buttons (§5); motion required, CSS only, honouring
+  reduced motion (§5 Motion); subtitles above the bar in both the WebVTT
+  and the burned-in case (FR-S11); reset with email, self-service and by
+  an admin, invites by email (FR-E1–FR-E3); full job control (FR-D6);
+  download one episode without a trip (FR-A17); a native iPad/iPhone app
+  as M23, replacing the installed web app there (FR-U1, §8, §9). The text
+  describes the target; "(M22)" marks what is not live until M22 ships.
+- 2026-12-25 (orchestrator's call on the owner's delegation, revertible) —
+  the plan's recommendations, adopted on "i trust you to make it awesome":
+  (1) the Home hero is the next episode and the season recommendations
+  become a "Picked for you" rail (FR-W1, §5); (2) the navigation labels
+  Home · Schedule · My list, the downloads icon, the phone tabs Home ·
+  Schedule · My list · Offline (Search where files cannot be kept) and the
+  account sheet with Log out; "Watch Now" renamed Home (§5); (3) additive
+  `arriving`, `demand` and `keep` fields on `GET /api/home` for the
+  Arriving now panel (architecture §5b); (4) FR-W1 amended: the Airing this
+  week chips show availability only (Ready, Arriving, Airs Fri 18:00,
+  Watched); (5) an auto-advance countdown of 10 s from media `ended`,
+  cancellable, never after a pass's or a season's last episode (FR-S5);
+  (6) a "Skip 1:25" pill (+85 s, first five minutes); (7) a speed menu,
+  client only; (8) the audio language as a non-interactive chip; (9)
+  burned-in subtitles handled by fitting the picture above the bar, never
+  cropping (FR-S11); (10) change password while signed in with a notice
+  email (FR-E4); (11) link lifetimes 60 minutes self-service and 24 hours
+  by default for an admin's, 1..72 (FR-E2, FR-E3); (12) email through
+  Python's own `smtplib` in a thread, no new dependency, SMTP from env only
+  (FR-E1); (13) the job-control schema with the log tail and a stored
+  pause per type, and (14) `POST /api/jobs` narrowed to an allow-list
+  (FR-D6); (15) the keep's own cap `keep_max_open`, default 5 — offered to
+  the owner, who did not object — refused while paused or held, stale after
+  D days untouched, ended by a device report, a finish or a withdraw, and
+  shelved `kept_on_device` so the files follow the G-day grace (FR-A17,
+  FR-D2); (16) a kept episode prepared for streaming as normal, never
+  through the trip-only copy path (FR-A17); (17) token sign-in for native
+  clients deferred to M23.
+- 2026-12-25 (orchestrator, small calls under the above) — a stopped job
+  ends in the existing `cancelled` status with "Stopped by an admin
+  (<email>) at …", no new status; the worker looks for stop requests every
+  2 seconds; Release is offered after a stop unanswered for 60 seconds or a
+  stale worker heartbeat; Run now makes a job due now with a priority of at
+  most 1 and never bypasses a pause; forgot-password limits 5 per network
+  address and 3 per email address per hour; email bodies are plain text
+  (FR-D6, FR-E1, FR-E2).
+- 2026-12-25 — Mail provider for account email recorded as open in §9
+  (relay on 587 recommended); webfont packaging recorded as open in §9.
+  Roadmap M15's design-pass and layout items and M17's email item moved
+  into M22.

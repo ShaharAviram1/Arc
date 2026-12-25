@@ -77,12 +77,17 @@ directly. Anything with logic goes through a Writer.
   FR-W7, M21); (c) any aired episode the user explicitly pressed play on, at
   most `demand_max_open` unfinished at once, wanted until finished or
   untouched for D days and never shelved or cancelled for list status or
-  progress (FR-A14, M21); and (d) the next X aired unwatched episodes of one
+  progress (FR-A14, M21); (d) the next X aired unwatched episodes of one
   show a user explicitly asked for as a trip (FR-A12: at most
-  `trip_max_episodes` per trip, one active trip per show per user). Never
-  fetch whole seasons otherwise; imported list entries stay dormant until
-  touched in Arc (FR-A9), and never more than K shows per user at once
-  (FR-A10; a trip, the halfway prefetch and a demanded episode do not count).
+  `trip_max_episodes` per trip, one active trip per show per user); and (e)
+  any aired episode the user explicitly asked to keep on a device (Keep
+  offline on an episode the server lacks), at most `keep_max_open` open at
+  once, wanted until a device of theirs holds it, they finish it, or
+  untouched for D days, refused while paused or held for storage (FR-A17,
+  M22). Never fetch whole seasons otherwise; imported list entries stay
+  dormant until touched in Arc (FR-A9), and never more than K shows per user
+  at once (FR-A10; a trip, the halfway prefetch, a demanded episode and a
+  kept episode do not count).
 - **Media routes** require a session. Paths are derived from ids, never from
   user input.
 - **Hosting is undecided.** Do not assume a provider; keep everything to a
