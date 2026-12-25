@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useRemoveListEntry, useSetListEntry, type ListStatus } from '@/lib/anime'
 import { createQueryClient } from '@/lib/queryClient'
 import {
+  ARRIVING_REFRESH_MS,
+  arrivingPhase,
   dayLabel,
+  hasMovingArrival,
   homeQueryKey,
   isFollowing,
   parseSeason,
@@ -186,6 +189,43 @@ describe('useHome', () => {
     expect(requestsMade(fetchMock)).toEqual(['GET /api/home'])
     expect(result.current.data?.behind).toHaveLength(1)
   })
+
+  /** How many times the hook asked for the page after `ms` of a fake clock. */
+  async function asksAfter(page: HomePage, ms: number): Promise<number> {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetchMock = mockApi({ 'GET /api/home': { body: page } })
+    const { result } = renderHook(() => useHome(), { wrapper: wrapperFor(createQueryClient()) })
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    return requestsMade(fetchMock).filter((call) => call === 'GET /api/home').length
+  }
+
+  const moving: HomePage = {
+    ...HOME_PAGE,
+    arriving: [
+      {
+        anime: FRIEREN,
+        episode: { id: 1, number: 1, title: null },
+        state: 'downloading',
+        progress: 0.3,
+        seeders: 4,
+        demanded: false,
+        kept: false,
+      },
+    ],
+  }
+
+  it('asks again every 30 s while a download on the Arriving now panel moves (M22)', async () => {
+    expect(await asksAfter(moving, ARRIVING_REFRESH_MS + 1_000)).toBe(2)
+  })
+
+  it('does not poll when nothing is arriving', async () => {
+    expect(await asksAfter(HOME_PAGE, ARRIVING_REFRESH_MS * 3)).toBe(1)
+  })
 })
 
 /**
@@ -363,5 +403,40 @@ describe('list writes patch the M4 caches before the refetch lands', () => {
     const home = client.getQueryData<HomePage>(homeQueryKey)
     expect(home?.behind).toHaveLength(0)
     expect(home?.new_this_week[0]?.anime.list_status).toBeNull()
+  })
+})
+
+describe('the Arriving now panel’s phases and refresh (M22)', () => {
+  const row = (state: string): NonNullable<HomePage['arriving']>[number] => ({
+    anime: FRIEREN,
+    episode: { id: 1, number: 1, title: null },
+    state,
+    progress: null,
+    seeders: null,
+    demanded: false,
+    kept: false,
+  })
+
+  it('folds the episode states into three phases', () => {
+    expect(arrivingPhase('wanted')).toBe('searching')
+    expect(arrivingPhase('searching')).toBe('searching')
+    expect(arrivingPhase('downloading')).toBe('downloading')
+    for (const state of ['downloaded', 'matching', 'matched', 'preparing']) {
+      expect(arrivingPhase(state)).toBe('preparing')
+    }
+    // A state from a newer server promises no number.
+    expect(arrivingPhase('teleporting')).toBe('searching')
+  })
+
+  it('asks again only while a bar is moving, and no faster than every 15 s', () => {
+    expect(ARRIVING_REFRESH_MS).toBeGreaterThanOrEqual(15_000)
+    expect(hasMovingArrival(undefined)).toBe(false)
+    expect(hasMovingArrival(HOME_PAGE)).toBe(false)
+    expect(hasMovingArrival({ ...HOME_PAGE, arriving: [] })).toBe(false)
+    expect(hasMovingArrival({ ...HOME_PAGE, arriving: [row('searching')] })).toBe(false)
+    expect(
+      hasMovingArrival({ ...HOME_PAGE, arriving: [row('searching'), row('downloading')] }),
+    ).toBe(true)
+    expect(hasMovingArrival({ ...HOME_PAGE, arriving: [row('preparing')] })).toBe(true)
   })
 })

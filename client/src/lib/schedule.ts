@@ -250,6 +250,79 @@ export interface FailureEntry {
   new_value: unknown
 }
 
+/** The episode an {@link ArrivingEntry} is about: enough to name it and link to it. */
+export interface ArrivingEpisode {
+  id: number
+  number: number
+  title: string | null
+}
+
+/**
+ * One episode on its way to the viewer (Home's Arriving now panel; FR-W1,
+ * FR-A14, FR-A17; M22). Only the viewer's own live wants, and only episodes
+ * being searched for, downloaded or prepared.
+ *
+ * `state` is the episode's own (`wanted`/`searching`, `downloading`,
+ * `downloaded`/`matching`/`matched`/`preparing`); {@link arrivingPhase} folds
+ * it into the panel's three phases. `progress` is 0–1 — the download's while
+ * downloading, the prepare step's while preparing — or null before anything
+ * reported; `seeders` only while downloading.
+ */
+export interface ArrivingEntry {
+  anime: AnimeSummary
+  episode: ArrivingEpisode
+  state: string
+  progress: number | null
+  seeders: number | null
+  /** The viewer has an open demand on it (FR-A14). */
+  demanded: boolean
+  /** The viewer has an open keep on it (FR-A17). */
+  kept: boolean
+}
+
+/** The viewer's open demands or keeps against the cap (`max` 0 = no cap). */
+export interface OpenCount {
+  open: number
+  max: number
+}
+
+/** The Arriving now panel's three phases, in its order. */
+export type ArrivingPhase = 'downloading' | 'preparing' | 'searching'
+
+const PHASE_OF_STATE: Record<string, ArrivingPhase> = {
+  wanted: 'searching',
+  searching: 'searching',
+  downloading: 'downloading',
+  downloaded: 'preparing',
+  matching: 'preparing',
+  matched: 'preparing',
+  preparing: 'preparing',
+}
+
+/**
+ * Where an arriving episode is. A state this client does not know (a newer
+ * server) reads as searching: the one phase that promises no number.
+ */
+export function arrivingPhase(state: string): ArrivingPhase {
+  return PHASE_OF_STATE[state] ?? 'searching'
+}
+
+/**
+ * How often Home asks again while something on the Arriving now panel is
+ * moving (M22). The episode-state events (§5.9) already refetch on every
+ * state change — a row appearing, flipping to preparing, leaving — but a
+ * download's percentage moves between events, and nothing announces that.
+ * Thirty seconds keeps the bar honest without turning the dashboard into a
+ * poll; nothing is asked while every row is only searching, which has no
+ * number to move, or while the panel is empty.
+ */
+export const ARRIVING_REFRESH_MS = 30_000
+
+/** True when a row on the panel has a number that moves (downloading or preparing). */
+export function hasMovingArrival(page: HomePage | undefined): boolean {
+  return (page?.arriving ?? []).some((entry) => arrivingPhase(entry.state) !== 'searching')
+}
+
 /** `GET /api/home` — the FR-W1 shelves. */
 export interface HomePage {
   /** Most recent first; the server caps the list, the client caps it again. */
@@ -272,6 +345,16 @@ export interface HomePage {
    * cached before M16 still parses; empty is the ordinary answer.
    */
   failures?: FailureEntry[]
+  /**
+   * The Arriving now panel (M22): downloading furthest first, then preparing,
+   * then searching, at most twelve. Optional: a server from before M22 never
+   * sends it, and the page then draws no panel.
+   */
+  arriving?: ArrivingEntry[]
+  /** The viewer's open demands against `demand_max_open` (FR-A14). Optional, as above. */
+  demand?: OpenCount | null
+  /** The viewer's open keeps against `keep_max_open` (FR-A17). Optional, as above. */
+  keep?: OpenCount | null
 }
 
 export const SCHEDULE_QUERY_KEY = 'schedule'
@@ -428,5 +511,11 @@ export function useHome(): UseQueryResult<HomePage, Error> {
     // The last good Watch Now is kept for a launch with no network (FR-S9).
     queryFn: () => withRemembered(HOME_PAYLOAD, () => apiFetch<HomePage>('/api/home')),
     retry: false,
+    // Live updates come from the episode-state events (§5.9). The one thing
+    // they do not carry is a download's percentage between two states, so
+    // while a bar on the Arriving now panel is moving the page asks again,
+    // no faster than every 30 s, and only while the tab is visible (TanStack
+    // Query's default). Nothing arriving, or only searching: no polling.
+    refetchInterval: (query) => (hasMovingArrival(query.state.data) ? ARRIVING_REFRESH_MS : false),
   })
 }
