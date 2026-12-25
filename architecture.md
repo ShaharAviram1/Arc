@@ -289,6 +289,46 @@ nothing depends on it — every page that reacts to an event also polls.
   - **Stuck filter.** `GET /api/jobs?stuck=1`: running with
     `stop_requested_at` set, or `locked_at` older than 30 min with a stale
     heartbeat.
+  - **The Admin Jobs tab as built (M22 T12a).** `components/admin/JobsTab.tsx`
+    plus `components/admin/jobs/` (`JobActions`, `JobDrawer`,
+    `RecurringPanel`, `TypesPanel` with `PausedTypesChip`, `Dialog`,
+    `tones.ts`); the wire is `lib/admin.ts` (`useJobTypes`, `useJobDetail`,
+    `useStopJob`, `useReleaseJob`, `useRunJobNow`, `useRunRecurring`,
+    `useSetTypePaused`). The list, summary, types and an open detail poll
+    every 15 s and all sit under `adminJobsQueryKey`, so every control
+    invalidates them together when its request settles; nothing is
+    optimistic. Filters: status, type (fed by `GET /api/jobs/types`,
+    "Label (type)"), and a "Stuck only" filter chip (`stuck=1`). Row
+    controls per status: pending → Run now (disabled with the server's
+    paused sentence while its type is paused) and Cancel; running → Stop and,
+    when releasable, Release; failed/cancelled → Retry; every row → Details.
+    Stop opens a confirmation: an `interrupt` type names its `stop_cleanup`;
+    a `never` type shows its `stop_reason` and "Stop records the request
+    without interrupting it." plus the server's `RELEASE_LATER` sentence, and
+    the expected 409 is shown under the row. Release is shown enabled when
+    the client computes the server's `releasable` rule (worker not alive in
+    the summary, or `stop_requested_at` + 60 s passed; a timer re-renders the
+    row when the 60 s run out) and shown disabled with "Release opens at
+    <time>" while a stop is younger; the server re-checks and its 409 is
+    shown. The Release dialog shows `release_warning` (never types) and the
+    spec's duplicate-run sentence, offers requeue or cancel (cancel
+    preselected for a `never` type, requeue otherwise), and needs the job's
+    number typed. The Recurring panel lists each recurring type with its
+    schedule, last run, next run (or "unknown"/"paused") and Run now, with a
+    distinct message for 202, `already_queued` and `already_running`. The
+    Job types panel groups types by the server's group with counts and a
+    Pause toggle (a confirmation quoting `pause_warning`; Resume is direct),
+    or the `pause_refusal` for a type that may not be paused. A chip
+    "Paused: <labels>" (from the summary's `paused_types`) sits at the top of
+    the tab. The detail drawer shows the status, attempts, priority, worker,
+    every timestamp, the stop (when and by whom, by address from
+    `/api/users`), the payload pretty-printed, the full last error and the
+    `log_tail` (monospace, scrollable, Copy). Dialogs are portalled,
+    `role="dialog"` `aria-modal`, focus moves in and is trapped, Escape and a
+    backdrop click close, focus returns to the opener; they enter and leave
+    through Motion (`fade`, `rise`, a 32 px slide for the drawer), none under
+    reduced motion. Every 404/409/422 from these routes is shown inline with
+    its `detail` (`adminErrorMessage`).
 
 ## 3. Repository layout
 
@@ -8583,3 +8623,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T1b) — **Primitives as built.** `Chip` gains a state role (`tone`, a labelled `<span>`) beside the M15 filter toggle; `Shelf` becomes `Rail` with `Shelf` kept as an alias; new `IconButton`, `GlassBar`, `PillTabBar`, `ProgressBar`, `PosterCard`, `LandscapeCard`, `SideCard`, `Avatar`, `Stagger`, `SlidingIndicator`. The sliding pill measures in a passive effect (a parent's ref is attached after its children's layout effects) and remounts per change with the old place as `initial` (`x`, `scaleX` ratio); hover is an overlay's opacity, press a motion-safe scale (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1b fix) — **Primitives never set `position`; the pill slides at its target size.** `HOVER_SHEEN` and the state chip had `relative`, which beat a caller's `absolute` by class order and dropped the rail arrows into the flow; containing blocks now come from `scale-100`. The sliding pill animates only `x` on a kept element (no `scaleX` squash, mid-slide changes continue), measures against an inner track, re-observes added items; `indicatorTransition` is a 240 ms ease-out quint with the ink swap at 40 ms (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
+- 2026-12-25 (M22 T12a) — **The Admin Jobs tab's controls as built** (§2 "Job control", "The Admin Jobs tab as built"). Client only; no server change. The client computes Release's availability from the summary's `worker.alive` and `stop_requested_at` + 60 s (the server has no per-row `releasable` field and re-checks); the duplicate-run warning for an interruptible type and "Stop records the request without interrupting it." are client sentences (the server sends `release_warning` only for `never` types and `RELEASE_LATER` only in the 409); the typed confirmation is the job's number; the paused-types chip sits at the top of the Jobs tab (the Admin header chip is left to T12b, which owns `Admin.tsx`; `PausedTypesChip` is exported for it).
