@@ -328,14 +328,29 @@ async def stop_job(
     return "requested" if refusal is None else "recorded"
 
 
+def release_opens_at(job: Job) -> datetime | None:
+    """When an unanswered stop opens Release for a running job, or ``None``.
+
+    ``None`` for a job that is not running or that nobody asked to stop. A
+    stale heartbeat opens Release whatever this says (:func:`releasable`).
+    """
+    if job.status is not JobStatus.RUNNING or job.stop_requested_at is None:
+        return None
+    return job.stop_requested_at + STOP_UNANSWERED_AFTER
+
+
 def releasable(job: Job, *, heartbeat_stale: bool, now: datetime | None = None) -> bool:
-    """Whether a running job may be released (FR-D6 item 4)."""
+    """Whether a running job may be released (FR-D6 item 4).
+
+    The one copy of the rule: :func:`release_job` refuses with it and the job
+    listing reports it per row (``JobOut.releasable``).
+    """
     if job.status is not JobStatus.RUNNING:
         return False
     if heartbeat_stale:
         return True
-    asked = job.stop_requested_at
-    return asked is not None and asked <= (now or datetime.now(UTC)) - STOP_UNANSWERED_AFTER
+    opens = release_opens_at(job)
+    return opens is not None and opens <= (now or datetime.now(UTC))
 
 
 async def release_job(
@@ -469,6 +484,7 @@ __all__ = [
     "is_type_paused",
     "releasable",
     "release_job",
+    "release_opens_at",
     "retry_job",
     "run_now",
     "stop_job",

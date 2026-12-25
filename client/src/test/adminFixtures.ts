@@ -35,6 +35,7 @@ export const ADMIN_SELF: AdminAccount = {
   timezone: 'Europe/Berlin',
   created_at: '2026-08-01T09:00:00Z',
   is_active: true,
+  last_reset_sent_at: null,
 }
 
 export const OTHER_USER: AdminAccount = {
@@ -44,6 +45,7 @@ export const OTHER_USER: AdminAccount = {
   timezone: 'Europe/Berlin',
   created_at: '2026-08-14T09:00:00Z',
   is_active: true,
+  last_reset_sent_at: '2026-09-09T08:00:00Z',
 }
 
 export const DISABLED_USER: AdminAccount = {
@@ -53,6 +55,7 @@ export const DISABLED_USER: AdminAccount = {
   timezone: 'UTC',
   created_at: '2026-08-20T09:00:00Z',
   is_active: false,
+  last_reset_sent_at: null,
 }
 
 export const ACCOUNTS: AdminAccount[] = [ADMIN_SELF, OTHER_USER, DISABLED_USER]
@@ -64,6 +67,8 @@ export const PENDING_INVITE: InviteRow = {
   created_at: '2026-09-08T10:00:00Z',
   expires_at: '2026-09-15T10:00:00Z',
   used_at: null,
+  sent_at: null,
+  emailed: false,
   status: 'pending',
 }
 
@@ -74,6 +79,8 @@ export const USED_INVITE: InviteRow = {
   created_at: '2026-08-14T08:00:00Z',
   expires_at: '2026-08-21T08:00:00Z',
   used_at: '2026-08-14T09:00:00Z',
+  sent_at: null,
+  emailed: false,
   status: 'used',
 }
 
@@ -158,6 +165,9 @@ export function job(overrides: Partial<JobRow>): JobRow {
     finished_at: null,
     stop_requested_at: null,
     stop_requested_by: null,
+    stop_requested_by_email: null,
+    releasable: false,
+    release_opens_at: null,
     ...overrides,
   }
 }
@@ -197,6 +207,11 @@ export const JOBS_SUMMARY: JobsSummary = {
   paused_types: [],
 }
 
+/** `DUPLICATE_RUN_WARNING` in `arc/services/jobs/policy.py`: every type's release warning. */
+export const DUPLICATE_RUN_WARNING =
+  'If the worker is in fact still running it, the job may run twice ' +
+  '(its handler is safe to run again).'
+
 /** One job type as `GET /api/jobs/types` answers it; defaults are an interruptible one-off. */
 export function jobType(overrides: Partial<JobTypeInfo> & Pick<JobTypeInfo, 'type'>): JobTypeInfo {
   return {
@@ -210,7 +225,7 @@ export function jobType(overrides: Partial<JobTypeInfo> & Pick<JobTypeInfo, 'typ
     pause_refusal: null,
     recurring: null,
     manual_enqueue: false,
-    release_warning: null,
+    release_warning: DUPLICATE_RUN_WARNING,
     paused: false,
     paused_at: null,
     pending: 0,
@@ -229,7 +244,8 @@ export const SEARCH_REASON =
   'A release search is never interrupted: it adds the torrent to qBittorrent ' +
   'before it records it, so stopping it could leave a download nobody tracks.'
 export const NEVER_RELEASE_WARNING =
-  'The old run may still complete its step outside Arc; Cancel is the safe choice.'
+  'The old run may still complete its step outside Arc; Cancel is the safe choice. ' +
+  DUPLICATE_RUN_WARNING
 export const WANTS_PAUSE_WARNING =
   'downloads nobody wants any more keep downloading, and nothing new is asked for'
 export const NARROWING_REFUSAL =

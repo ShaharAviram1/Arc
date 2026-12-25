@@ -95,7 +95,7 @@ function PausePanel() {
 
   if (status.isPending) {
     return (
-      <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+      <p role="status" className="mt-4 text-[14px] text-soft">
         Loading acquisition status…
       </p>
     )
@@ -126,7 +126,7 @@ function PausePanel() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Pill tone={paused || held ? 'warn' : 'ok'}>{pill}</Pill>
-          <span className="text-[16px] text-[var(--arc-text)]">
+          <span className="text-[16px] text-text">
             {paused
               ? 'Acquisition is paused.'
               : held
@@ -148,14 +148,12 @@ function PausePanel() {
       </div>
 
       {held ? (
-        <p className="mt-3 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-warn)]">
+        <p className="mt-3 max-w-[66ch] text-[14px] leading-[1.55] text-warn">
           {holdExplanation(status.data.free_bytes ?? 0, status.data.min_free_bytes ?? 0)}
         </p>
       ) : null}
 
-      <p className="mt-3 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {PAUSE_EXPLANATION}
-      </p>
+      <p className="mt-3 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{PAUSE_EXPLANATION}</p>
 
       {setPaused.isError ? (
         <InlineError className="mt-2" message={adminErrorMessage(setPaused.error)} />
@@ -174,21 +172,21 @@ function PausePanel() {
         ].map(([label, value]) => (
           <div
             key={label}
-            className="rounded-row border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3.5 py-3"
+            className="rounded-row border-[0.5px] border-hairline bg-surface px-3.5 py-3"
           >
-            <dt className="text-[12px] font-semibold tracking-[0.08em] text-[var(--arc-text-muted)] uppercase">
+            <dt className="text-[12px] font-semibold tracking-[0.08em] text-soft uppercase">
               {label}
             </dt>
-            <dd className="mt-1 text-[16px] tabular-nums text-[var(--arc-text)]">{value}</dd>
+            <dd className="mt-1 text-[16px] tabular-nums text-text">{value}</dd>
           </div>
         ))}
       </dl>
 
-      <p className="mt-3 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+      <p className="mt-3 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
         {DORMANT_EXPLANATION}
       </p>
 
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
         {WAITING_EXPLANATION}
       </p>
     </div>
@@ -201,12 +199,10 @@ function WantsPanel() {
   return (
     <section className="mt-10">
       <SectionHeading>Active wants</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {WANTS_EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{WANTS_EXPLANATION}</p>
 
       {wants.isPending ? (
-        <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p role="status" className="mt-4 text-[14px] text-soft">
           Loading wants…
         </p>
       ) : wants.isError ? (
@@ -219,7 +215,7 @@ function WantsPanel() {
           }}
         />
       ) : wants.data.length === 0 ? (
-        <p className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p className="mt-4 text-[14px] text-soft">
           Nothing is wanted right now. Wants appear as episodes air for shows people are watching.
         </p>
       ) : (
@@ -239,9 +235,9 @@ function WantsPanel() {
                 {wants.data.map((want) => (
                   <tr
                     key={`${String(want.user_id)}-${String(want.episode_id)}`}
-                    className="border-t border-[var(--arc-border)]"
+                    className="border-t border-hairline"
                   >
-                    <td className={`${tdClass} text-[var(--arc-text-muted)]`}>
+                    <td className={`${tdClass} text-soft`}>
                       {want.user_email ?? `user ${String(want.user_id)}`}
                     </td>
                     <td className={tdClass}>
@@ -257,9 +253,7 @@ function WantsPanel() {
                         {episodeStateLabel(want.state)}
                       </span>
                       {want.unavailable_reason === null ? null : (
-                        <p className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
-                          {want.unavailable_reason}
-                        </p>
+                        <p className="mt-1 text-[13px] text-soft">{want.unavailable_reason}</p>
                       )}
                     </td>
                   </tr>
@@ -284,11 +278,7 @@ function WantsPanel() {
  */
 function TorrentsTable({ status }: { status: QbitStatus }) {
   if (status.torrents.length === 0) {
-    return (
-      <p className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
-        qBittorrent is holding no torrents.
-      </p>
-    )
+    return <p className="mt-4 text-[14px] text-soft">qBittorrent is holding no torrents.</p>
   }
 
   return (
@@ -309,13 +299,11 @@ function TorrentsTable({ status }: { status: QbitStatus }) {
           </thead>
           <tbody>
             {status.torrents.map((torrent) => (
-              <tr key={torrent.hash} className="border-t border-[var(--arc-border)]">
+              <tr key={torrent.hash} className="border-t border-hairline">
                 <td className={`${tdClass} max-w-md break-words`}>
                   {torrent.name}
                   {torrent.kind === 'batch' ? (
-                    <span className="ml-2 text-[13px] text-[var(--arc-text-muted)]">
-                      batch · selected files only
-                    </span>
+                    <span className="ml-2 text-[13px] text-soft">batch · selected files only</span>
                   ) : null}
                 </td>
                 <td className={tdClass}>
@@ -331,7 +319,7 @@ function TorrentsTable({ status }: { status: QbitStatus }) {
                 <td className={`${tdClass} whitespace-nowrap`}>{formatBytes(torrent.upspeed)}/s</td>
                 <td className={tdClass}>
                   {torrent.episode_id === null ? (
-                    <span className="text-[13px] text-[var(--arc-text-muted)]">
+                    <span className="text-[13px] text-soft">
                       {torrent.kind === 'batch' ? 'several' : 'not linked'}
                     </span>
                   ) : (
@@ -355,7 +343,7 @@ function QbitPanel() {
       <SectionHeading>qBittorrent</SectionHeading>
 
       {qbit.isPending ? (
-        <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p role="status" className="mt-4 text-[14px] text-soft">
           Loading qBittorrent status…
         </p>
       ) : qbit.isError ? (
@@ -374,9 +362,7 @@ function QbitPanel() {
               {qbit.data.reachable ? 'reachable' : 'unreachable'}
             </Pill>
             {qbit.data.version === null ? null : (
-              <span className="text-[14px] text-[var(--arc-text-muted)]">
-                version {qbit.data.version}
-              </span>
+              <span className="text-[14px] text-soft">version {qbit.data.version}</span>
             )}
           </div>
           {qbit.data.error === null || qbit.data.error === '' ? null : (

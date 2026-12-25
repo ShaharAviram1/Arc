@@ -9,29 +9,31 @@
  * button that asks first, and a table that scrolls instead of pushing the page
  * sideways on a narrow screen.
  *
- * The design language is M15's (`design/arc-design/.../README.md`): the
- * translucent `--arc-surface` cards, 0.5px hairlines, 44px controls, glass
- * secondaries and a white primary. Tables stay tables — five of them, every
- * column load-bearing — but at 13–14px with hairline row rules instead of
- * boxes, and each scrolls inside itself rather than pushing the page sideways.
+ * The design language is M22's (architecture.md §3 "Client shell and design
+ * tokens (M22)"): surface panels on the ground with a hairline and 20px
+ * corners, Sora headings, pill buttons, and state chips that always carry
+ * words. Tables stay tables — every column load-bearing — but at 13–14px with
+ * hairline row rules instead of boxes, and each scrolls inside itself rather
+ * than pushing the page sideways at 390px.
  */
 
 import { useState, type ReactNode } from 'react'
 import { dangerButtonClass, subtleButtonClass } from '@/components/admin/styles'
+import { CARD_CLASS, chipToneClass, cx, type ChipTone } from '@/components/ui'
 
-export const panelClass =
-  'rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px]'
+/** `CARD_CLASS` (the surface, a hairline, 20px corners) with the panel's padding. */
+export const panelClass = 'rounded-[20px] border-[0.5px] border-hairline bg-surface p-[18px] sm:p-5'
 
 /** The header row reads as an eyebrow, not as a second set of labels. */
 export const thClass =
-  'px-3.5 py-3 text-left text-[12px] font-semibold tracking-[0.08em] text-[var(--arc-text-muted)] uppercase'
+  'px-3.5 py-3 text-left text-[11px] font-semibold tracking-[0.1em] whitespace-nowrap text-muted uppercase'
 
-export const tdClass = 'px-3.5 py-3 align-top text-[14px] text-[var(--arc-text)]'
+export const tdClass = 'px-3.5 py-3 align-top text-[14px] text-text'
 
 /** A section heading, so every tab's headings are the same size and weight. */
 export function SectionHeading({ children }: { children: ReactNode }) {
   return (
-    <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
+    <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.02em] text-text sm:text-[24px]">
       {children}
     </h2>
   )
@@ -46,41 +48,34 @@ export function SectionHeading({ children }: { children: ReactNode }) {
  * is room.
  */
 export function TableScroll({ children }: { children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)]">
-      {children}
-    </div>
-  )
+  return <div className={cx(CARD_CLASS, 'overflow-x-auto')}>{children}</div>
 }
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | 'busy'
 
-// Status only ever speaks in ok / warn / error, plus the cold focus blue for
-// "in flight". Ember is reserved for a broadcast happening tonight and never
-// appears on this page.
-const TONE_CLASSES: Record<Tone, string> = {
-  ok: 'text-[var(--arc-ok)] border-[var(--arc-ok)]/40 bg-[var(--arc-ok)]/10',
-  warn: 'text-[var(--arc-warn)] border-[var(--arc-warn)]/40 bg-[var(--arc-warn)]/10',
-  bad: 'text-[var(--arc-error)] border-[var(--arc-error)]/40 bg-[var(--arc-error)]/10',
-  busy: 'text-[var(--arc-focus)] border-[var(--arc-focus)]/40 bg-[var(--arc-focus)]/10',
-  muted: 'text-[var(--arc-text-muted)] border-[var(--arc-border)] bg-[var(--arc-surface-raised)]',
+/**
+ * The admin tones as the redesign's state chips: fine is the teal `ready`,
+ * worth a look is the amber `airing`, wrong is `failed`, in flight or a role
+ * worth noticing is the brighter teal `on-device`, and a plain fact is the
+ * quiet `soon`. Every chip carries its words; no state is told by colour.
+ */
+const TONE_CHIPS: Record<Tone, ChipTone> = {
+  ok: 'ready',
+  warn: 'airing',
+  bad: 'failed',
+  busy: 'on-device',
+  muted: 'soon',
 }
 
 /** A small coloured label: a status, a count, a state. */
 export function Pill({ tone = 'muted', children }: { tone?: Tone; children: ReactNode }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border-[0.5px] px-2.5 py-0.5 text-[12px] whitespace-nowrap ${TONE_CLASSES[tone]}`}
-    >
-      {children}
-    </span>
-  )
+  return <span className={chipToneClass(TONE_CHIPS[tone])}>{children}</span>
 }
 
 /** One failed action, said next to the control that caused it. */
 export function InlineError({ message, className = '' }: { message: string; className?: string }) {
   return (
-    <p role="alert" className={`text-[13px] text-[var(--arc-error)] ${className}`}>
+    <p role="alert" className={`text-[13px] text-error ${className}`}>
       {message}
     </p>
   )
@@ -89,7 +84,7 @@ export function InlineError({ message, className = '' }: { message: string; clas
 /** One thing that worked, said the same way in every tab. */
 export function Notice({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <p role="status" className={`text-[13px] text-[var(--arc-ok)] ${className}`}>
+    <p role="status" className={`text-[13px] text-ok ${className}`}>
       {children}
     </p>
   )
@@ -141,7 +136,7 @@ export function ConfirmButton({
 
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <span className="text-[13px] text-[var(--arc-text-muted)]">{question}</span>
+      <span className="text-[13px] text-soft">{question}</span>
       <button
         type="button"
         className={dangerButtonClass}
