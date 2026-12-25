@@ -20,7 +20,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from arc.api.deps import AdminUser, JobId, SessionDep, SettingsDep, get_admin_user
@@ -265,7 +265,7 @@ async def list_jobs(
     if type is not None:
         statement = statement.where(Job.type == type)
     if stuck:
-        reasons = [Job.stop_requested_at.is_not(None)]
+        reasons: list[ColumnElement[bool]] = [Job.stop_requested_at.is_not(None)]
         if not check_heartbeat(settings):
             reasons.append(
                 and_(
