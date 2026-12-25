@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from 'react-router-dom'
 import { router } from '@/app/router'
+import { MotionProvider } from '@/components/ui/motion'
 import { watchPendingLogout } from '@/lib/auth'
 import { queryClient } from '@/lib/queryClient'
 import '@/index.css'
@@ -19,7 +20,9 @@ if (!container) {
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>
   </StrictMode>,
 )
