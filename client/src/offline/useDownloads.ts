@@ -66,6 +66,7 @@ export function useDownloads(): Downloads {
 
 /** States of a copy still on its way to this device. */
 const IN_FLIGHT: ReadonlySet<DownloadRecord['state']> = new Set([
+  'fetching',
   'queued',
   'preparing',
   'downloading',

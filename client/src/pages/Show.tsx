@@ -1311,6 +1311,9 @@ function EpisodeRow({
           {canDownload ? (
             <OfflineButton
               episode={episode}
+              // Any aired row keeps (FR-A17), but a trip kept on another
+              // device, or not yet checked here, offers nothing to keep.
+              keepable={trip?.elsewhere !== true && trip?.neutral !== true}
               trip={
                 trip === undefined || trip.elsewhere === true || trip.neutral === true
                   ? null

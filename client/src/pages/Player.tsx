@@ -778,9 +778,27 @@ function PendingView({
           </Link>
         </p>
       ) : null}
-      <Link to={`/anime/${String(info.anime.id)}`} className={buttonClass('secondary', 'mt-7')}>
-        Back to the show
-      </Link>
+      {/*
+        Download (FR-A17, M22): keep this episode for the device while it is
+        still on its way — a press asks Arc to fetch it, and it comes down by
+        itself once the server has it. The same control as on the show page.
+      */}
+      <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+        {me == null ? null : (
+          <span className="relative inline-flex">
+            <OfflineButton episode={info.episode} />
+          </span>
+        )}
+        <Link to={`/anime/${String(info.anime.id)}`} className={buttonClass('secondary')}>
+          Back to the show
+        </Link>
+      </div>
+      {me == null ? null : (
+        <OfflineReason
+          episodeId={info.episode.id}
+          className="mt-3 block max-w-[46ch] text-[13px] leading-[1.55]"
+        />
+      )}
     </div>
   )
 }

@@ -27,6 +27,8 @@ import { coverUrl } from '@/offline/cache'
 import {
   COPY_NOTE,
   downloads,
+  fetchingLine,
+  fetchPercent,
   SCREEN_NOTE,
   watchedNote,
   type DownloadRecord,
@@ -71,7 +73,7 @@ import { useDownloads, useRemoveWatched } from '@/offline/useDownloads'
 const LEDE = 'Episodes kept inside Arc on this device. They play with no connection.'
 
 const EMPTY_MESSAGE =
-  'Nothing is downloaded to this device yet. Tap the download button beside a ready episode on a show page, or in the player.'
+  'Nothing is downloaded to this device yet. Tap the download button beside an episode on a show page, or in the player.'
 
 /** Nothing here, but the account's trips are kept on another device (owner, 2026-10-30). */
 const EMPTY_ELSEWHERE_MESSAGE =
@@ -89,6 +91,7 @@ const NOTES = [
 ]
 
 function percentOf(record: DownloadRecord): number {
+  if (record.state === 'fetching') return fetchPercent(record) ?? 0
   if (record.state === 'preparing') {
     return Math.max(0, Math.min(100, Math.floor((record.serverProgress ?? 0) * 100)))
   }
@@ -96,6 +99,7 @@ function percentOf(record: DownloadRecord): number {
 }
 
 const STATE_LABEL: Record<DownloadRecord['state'], string> = {
+  fetching: 'Fetching on the server',
   preparing: 'Preparing on the server',
   queued: 'Queued',
   downloading: 'Downloading',
@@ -106,6 +110,7 @@ const STATE_LABEL: Record<DownloadRecord['state'], string> = {
 
 /** Each state's chip colour; the words are `STATE_LABEL`'s, so no state is told by colour alone. */
 const STATE_TONE: Record<DownloadRecord['state'], ChipTone> = {
+  fetching: 'arriving',
   preparing: 'arriving',
   queued: 'arriving',
   downloading: 'arriving',
@@ -198,20 +203,29 @@ function DownloadRow({
   const { anime, episode } = record.snapshot
   const percent = percentOf(record)
   const done = record.state === 'downloaded'
-  const preparing = record.state === 'preparing'
-  const serverKnown = preparing && (record.serverProgress ?? null) !== null
+  // A keep (FR-A17, M22): Arc is fetching the episode on the server first.
+  const fetching = record.state === 'fetching'
+  const preparing = record.state === 'preparing' || fetching
+  const serverKnown = fetching
+    ? fetchPercent(record) !== null
+    : preparing && (record.serverProgress ?? null) !== null
   const running =
     record.state === 'downloading' || record.state === 'queued' || record.state === 'preparing'
+  const [stopping, setStopping] = useState(false)
+  /** A keep that ended on the server: only Download on the show page asks again. */
+  const ended = record.state === 'failed' && record.reason === 'unkept'
+  /** Nothing of it was ever downloaded here: no sizes to tell. */
+  const keptOnly = record.serverFetch !== undefined
   const percentText = preparing && !serverKnown ? '' : ` · ${String(percent)}%`
   // The chip carries the state (and, until the copy is whole, how far along);
   // the line beside it the sizes and which copy this is.
   const facts = [
-    preparing
+    preparing || keptOnly
       ? null
       : done
         ? formatSize(record.bytes)
         : `${formatSize(record.bytes)} of ${record.total > 0 ? formatSize(record.total) : '…'}`,
-    preparing ? null : COPY_NOTE[record.variant],
+    preparing || keptOnly ? null : COPY_NOTE[record.variant],
     done && record.confirm === 'pending' ? 'telling Arc it arrived' : null,
   ]
     .filter((fact): fact is string => fact !== null)
@@ -254,6 +268,7 @@ function DownloadRow({
             )}
           </div>
           {note === null ? null : <p className="mt-1 text-[13px] text-soft">{note}</p>}
+          {fetching ? <p className="mt-1 text-[13px] text-muted">{fetchingLine(record)}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2 pl-[62px] sm:pl-0">
           {done ? (
@@ -265,7 +280,21 @@ function DownloadRow({
               <PlayGlyph />
               Play
             </Link>
-          ) : running ? (
+          ) : fetching ? (
+            <Button
+              {...ROW_BUTTON}
+              disabled={stopping}
+              aria-label={`Stop waiting for ${name}`}
+              onClick={() => {
+                setStopping(true)
+                void manager.stopWaiting(record.episodeId).finally(() => {
+                  setStopping(false)
+                })
+              }}
+            >
+              Stop waiting
+            </Button>
+          ) : ended ? null : running ? (
             <Button
               {...ROW_BUTTON}
               aria-label={`Pause ${name}`}
@@ -286,7 +315,7 @@ function DownloadRow({
               {record.state === 'failed' ? 'Try again' : 'Resume'}
             </Button>
           )}
-          {removeWatched ? (
+          {removeWatched && !fetching && !ended ? (
             <Button
               {...ROW_BUTTON}
               pressed={record.keep === true}
@@ -298,23 +327,31 @@ function DownloadRow({
               Keep
             </Button>
           ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Delete ${name}`}
-            aria-expanded={confirming}
-            onClick={confirming ? onCancel : onConfirm}
-          >
-            Delete
-          </Button>
+          {fetching ? null : (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Delete ${name}`}
+              aria-expanded={confirming}
+              onClick={confirming ? onCancel : onConfirm}
+            >
+              Delete
+            </Button>
+          )}
         </div>
       </div>
 
       {done ? null : (
         <ProgressBar
           value={preparing && !serverKnown ? null : percent / 100}
-          label={preparing ? `Preparing ${name} on the server` : `Downloading ${name}`}
-          variant={running ? 'arriving' : 'default'}
+          label={
+            fetching
+              ? `Fetching ${name} on the server`
+              : preparing
+                ? `Preparing ${name} on the server`
+                : `Downloading ${name}`
+          }
+          variant={running || fetching ? 'arriving' : 'default'}
           tone={record.state === 'failed' || record.state === 'paused' ? 'muted' : 'accent'}
           size="md"
           // On the device already: the bar is at its value on the first frame
@@ -322,7 +359,7 @@ function DownloadRow({
           grow={false}
         />
       )}
-      {record.message === null ? null : (
+      {record.message === null || (fetching && record.reason === 'network') ? null : (
         <p className={cx('text-[13px]', record.state === 'failed' ? 'text-error' : 'text-muted')}>
           {record.message}
         </p>
@@ -468,7 +505,7 @@ function tripCounts(records: readonly DownloadRecord[]): string {
   const parts: [number, string][] = [
     [count(['downloaded']), 'on this device'],
     [count(['downloading', 'queued']), 'downloading'],
-    [count(['preparing']), 'waiting for the server'],
+    [count(['preparing', 'fetching']), 'waiting for the server'],
     [count(['paused']), 'paused'],
     [count(['failed']), 'stopped'],
   ]

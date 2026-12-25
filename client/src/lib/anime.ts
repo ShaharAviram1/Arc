@@ -341,6 +341,13 @@ export interface EpisodeOut {
    */
   demanded?: boolean
   /**
+   * The viewer has an open keep on this episode (FR-A17, M22): Download was
+   * pressed while it was not ready, and no device of theirs has reported
+   * holding it since. Show page only; optional on the wire so an older
+   * payload parses as false.
+   */
+  kept?: boolean
+  /**
    * The live torrent has fewer seeders than the admin's `min_seeders_warn`
    * (FR-A16, M20): the row says "Few seeders (2)" and offers the show pin
    * (FR-T8), because a thin swarm may not be there to fetch it again after
@@ -531,6 +538,18 @@ export interface ShowDemand {
 }
 
 /**
+ * `AnimeDetail.keep` (FR-A17, M22): the viewer's open keeps (any show), the
+ * admin's `keep_max_open` (0 = no cap) and the refusal a Download press on a
+ * not-ready row would get now, or null. The `POST …/keep`'s own 409 is still
+ * the truth.
+ */
+export interface ShowKeep {
+  open: OpenDemand[]
+  max: number
+  refusal: DemandRefusalInfo | null
+}
+
+/**
  * The viewer's open rewatch pass on a show (FR-W7, M21): what the badge
  * reads, "Rewatching · ep `position` / `total`". `PUT
  * /api/anime/{id}/rewatch` answers it too.
@@ -582,6 +601,8 @@ export interface AnimeDetail extends Omit<AnimeSummary, 'episodes'> {
    * the wire so an older payload parses as "no refusal".
    */
   demand?: ShowDemand
+  /** Where the viewer stands with Download on a not-ready episode (FR-A17, M22). */
+  keep?: ShowKeep
   /** The viewer's open rewatch pass on this show, or null (FR-W7, M21). */
   rewatch?: Rewatch | null
   /**
