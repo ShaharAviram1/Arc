@@ -2562,11 +2562,12 @@ migrations are three linear revisions, T4 → T5 → T6.
       contrast, focus, reduced motion, 44 px targets, skeletons; before and
       after screenshots of every page at four widths.
       Verified by the orchestrator 2026-12-25: my own run: client 1856 passed in 82 files, `make lint` and the build clean; no server file changed. One width token (`max-w-page`, 1280 px), old aliases gone (the `--arc-accent` token itself stays: it is the M22 name), no builder sets `position`, "Watch Now" is "Home", the season hero no longer rotates by itself. Screenshots of every page at 1440 and 390 px (mocked data) looked at for Home and Show. Not looked at: Player chrome with media, a reduced-motion emulation pass, real hover.
-- [ ] **T16 — Integration and deploy** (M, orchestrator + Validator):
+- [x] **T16 — Integration and deploy** (M, orchestrator + Validator):
       `tests/slow/test_m22_flow.py`, suites green, one Alembic head, docs
       reconciled; deployed with acquisition paused, resumed on the owner's
       word; a test email sent from Admin.
       2026-12-25: `tests/slow/test_m22_flow.py` merged (3 flows; qBittorrent and the indexer faked at the HTTP boundary as in the M20/M21 flows, ffmpeg real); the orchestrator's browser pass on the dev library done (Home, Show, Player, Admin Users and Jobs, Schedule, Downloads at 1440 px; three migrations applied cleanly to the dev database). Deploy waits for the owner's word.
+      2026-12-25 ~14:55 UTC: deployed on the owner's word (backup first; prod on 5ea3e2b; `alembic current` = 658851e3b349; containers healthy; `/api/health` ok with 0 config warnings; no error lines in api, worker or caddy two hours on; `no-referrer` served on `/reset-password/*`; the other sites behind the shared proxy answered 200). Acquisition was left running, not paused, as the owner was told before the deploy. Email goes through a relay on port 587 (the host blocks outbound 25 and 465, tested); the test email from Admin was sent, delivered and opened. Orchestrator's signed-in look at production in Chrome at 1440 px: Home, a show page (Download on not-fetched rows), Schedule, Downloads, Admin Users and Jobs. Not shown: the Player on production, a real reset email end to end, a real kept episode through the torrent client, and the owner's iPad checks (DoD items below stay open).
 - Deferred to M23 (owner 2026-12-25, recommendation adopted): token
   sign-in for native clients (T-opt in the plan).
 - **DoD:** T0–T16 (with T1a/T1b, T7s, T12a/T12b) ticked after the
