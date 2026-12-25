@@ -220,6 +220,18 @@ describe('Chip — state tones', () => {
     expect(screen.getByRole('img', { name: 'Score 9.3' })).toHaveTextContent('9.3')
   })
 
+  it('carries a tooltip on the chip itself, and none unless asked', () => {
+    const { rerender } = render(
+      <Chip tone="failed" title="MAL refused the token">
+        Failed
+      </Chip>,
+    )
+    expect(screen.getByText('Failed')).toHaveAttribute('title', 'MAL refused the token')
+
+    rerender(<Chip tone="failed">Failed</Chip>)
+    expect(screen.getByText('Failed')).not.toHaveAttribute('title')
+  })
+
   it('is still a filter toggle without a tone', () => {
     render(<Chip active>Fantasy</Chip>)
 

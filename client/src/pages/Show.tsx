@@ -1239,17 +1239,16 @@ function EpisodeRow({
           ) : null}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span
-            className="inline-flex max-w-full"
+          <Chip
+            tone={state.tone}
+            className="max-w-full"
             title={state.label === NOT_FOR_STREAMING ? NOT_FOR_STREAMING_HINT : state.label}
           >
-            <Chip tone={state.tone} className="max-w-full">
-              <span className="truncate">{state.label}</span>
-              {problem === null ? null : (
-                <ProblemHint label={problem.label} reason={problem.reason} />
-              )}
-            </Chip>
-          </span>
+            <span className="truncate">{state.label}</span>
+            {problem === null ? null : (
+              <ProblemHint label={problem.label} reason={problem.reason} />
+            )}
+          </Chip>
           {episode.demanded === true ? <DemandedChip episode={episode} /> : null}
         </div>
         {canDownload ? (

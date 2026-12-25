@@ -19,7 +19,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { dangerButtonClass, subtleButtonClass } from '@/components/admin/styles'
-import { CARD_CLASS, chipToneClass, cx, type ChipTone } from '@/components/ui'
+import { CARD_CLASS, Chip, cx, type ChipTone } from '@/components/ui'
 
 /** `CARD_CLASS` (the surface, a hairline, 20px corners) with the panel's padding. */
 export const panelClass = 'rounded-[20px] border-[0.5px] border-hairline bg-surface p-[18px] sm:p-5'
@@ -69,7 +69,7 @@ const TONE_CHIPS: Record<Tone, ChipTone> = {
 
 /** A small coloured label: a status, a count, a state. */
 export function Pill({ tone = 'muted', children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={chipToneClass(TONE_CHIPS[tone])}>{children}</span>
+  return <Chip tone={TONE_CHIPS[tone]}>{children}</Chip>
 }
 
 /** One failed action, said next to the control that caused it. */

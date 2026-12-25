@@ -4,7 +4,7 @@ import { ErrorState } from '@/components/ErrorState'
 import {
   Button,
   buttonClass,
-  chipToneClass,
+  Chip,
   cx,
   EmptyState,
   Eyebrow,
@@ -395,10 +395,9 @@ function WriteRow({ write }: { write: MalWrite }) {
       </td>
       <td className="px-4 py-3.5 text-muted">{MAL_CAUSE_LABELS[write.cause]}</td>
       <td className="px-4 py-3">
-        {/* The chip's classes on a plain span, so the note rides on it as a tooltip. */}
-        <span title={note ?? undefined} className={chipToneClass(WRITE_STATUS_TONE[write.status])}>
+        <Chip tone={WRITE_STATUS_TONE[write.status]} title={note ?? undefined}>
           {MAL_WRITE_STATUS_LABELS[write.status]}
-        </span>
+        </Chip>
         {note === null ? null : (
           <span className={cx('mt-1.5 block max-w-[32ch] text-[13px] leading-[1.45]', noteClass)}>
             {note}
