@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AnimeCard } from '@/components/AnimeCard'
 import { ErrorState } from '@/components/ErrorState'
-import { buttonClass, Chip, EmptyState, Skeleton } from '@/components/ui'
+import { Button, buttonClass, Chip, cx, EmptyState, Stagger } from '@/components/ui'
 import { catalogErrorMessage, isSearchable, useAnimeSearch, type AnimeSummary } from '@/lib/anime'
+import { useEntrance } from '@/lib/entrance'
 import { seasonLabel, useSchedule, type SchedulePage } from '@/lib/schedule'
 
 /**
@@ -66,17 +67,55 @@ function seasonResults(schedule: SchedulePage): AnimeSummary[] {
   return results
 }
 
-function Grid({ results, dim }: { results: readonly AnimeSummary[]; dim: boolean }) {
+/** The grid's columns: posters at least 172px wide, as many as fit. */
+const GRID =
+  'grid gap-x-5 gap-y-8 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(172px,1fr))]'
+
+/** How many placeholder posters the grid shows while it waits. */
+const SKELETON_CARDS = 12
+
+/**
+ * Loading, in the grid's own shape: posters, a title line and the status
+ * control's pill, so nothing moves when the cards land. (`Skeleton`'s `key`
+ * shape is a rail, not a grid, hence the blocks drawn here with the same
+ * `skeleton-sweep` utility.)
+ */
+function GridSkeleton() {
   return (
-    <div
-      className={`mt-7 grid gap-[26px] [grid-template-columns:repeat(auto-fill,minmax(172px,1fr))] ${
-        dim ? 'opacity-60' : ''
-      }`}
+    <div role="status" className="mt-8">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden className={GRID}>
+        {Array.from({ length: SKELETON_CARDS }, (_, i) => (
+          <div key={i}>
+            <div className="skeleton-sweep aspect-[2/3] w-full rounded-card" />
+            <div className="skeleton-sweep mt-2.5 h-3 w-1/2 rounded-thumb" />
+            <div className="skeleton-sweep mt-2.5 h-11 w-full rounded-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Grid({
+  results,
+  dim,
+  appear,
+}: {
+  results: readonly AnimeSummary[]
+  dim: boolean
+  appear: boolean
+}) {
+  return (
+    <Stagger
+      appear={appear}
+      className={cx('mt-8 transition-opacity duration-200', GRID, dim && 'opacity-60')}
+      itemClassName="min-w-0"
     >
       {results.map((anime) => (
         <AnimeCard key={anime.id} anime={anime} />
       ))}
-    </div>
+    </Stagger>
   )
 }
 
@@ -121,17 +160,19 @@ export function Search() {
 
   const pending = searching ? search.isPending : schedule.isPending
   const failed = searching ? search.isError : schedule.isError
+  // A grid drawn from a cached answer (the season, usually) is there at once
+  // on the first paint; one that arrives later, or a new page of results,
+  // enters in a wave. A refetch never replays it.
+  const appear = useEntrance(!pending)
 
   return (
     <section>
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
+      <h1 className="font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
         Browse
       </h1>
-      <p className="mt-2.5 max-w-[66ch] text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {lede}
-      </p>
+      <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{lede}</p>
 
-      <div className="mt-6 flex flex-wrap items-center gap-2.5">
+      <div className="mt-7 flex flex-wrap items-center gap-2.5">
         {genres.length === 0 ? null : (
           <div role="group" aria-label="Filter by genre" className="flex flex-wrap gap-2.5">
             <Chip
@@ -155,14 +196,14 @@ export function Search() {
             ))}
           </div>
         )}
-        <Link to="/recs" className={buttonClass('secondary', 'ml-auto h-11 px-5 text-[15px]')}>
+        <Link to="/recs" className={buttonClass('secondary', 'ml-auto', { size: 'md' })}>
           Recommendations
         </Link>
       </div>
 
       {failed ? (
         <ErrorState
-          className="mt-7"
+          className="mt-8"
           message={
             searching
               ? catalogErrorMessage(search.error, 'Search failed. Try again.')
@@ -174,10 +215,10 @@ export function Search() {
           }}
         />
       ) : pending ? (
-        <Skeleton shape="key" count={6} className="mt-7" />
+        <GridSkeleton />
       ) : shown.length === 0 ? (
         <EmptyState
-          className="mt-7"
+          className="mt-8"
           message={
             searching
               ? page === 1
@@ -187,32 +228,38 @@ export function Search() {
           }
         />
       ) : (
-        <Grid results={shown} dim={searching && (search.isPlaceholderData || search.isFetching)} />
+        <Grid
+          results={shown}
+          dim={searching && (search.isPlaceholderData || search.isFetching)}
+          appear={appear}
+        />
       )}
 
       {searching && search.data !== undefined && (search.data.has_next || page > 1) ? (
-        <div className="mt-7 flex items-center gap-3">
-          <button
-            type="button"
-            className={buttonClass('chip')}
+        <div className="mt-10 flex items-center justify-center gap-3">
+          <Button
+            variant="secondary"
+            size="md"
             disabled={page === 1 || search.isFetching}
             onClick={() => {
               setPage((current) => Math.max(1, current - 1))
             }}
           >
             Previous
-          </button>
-          <span className="text-[14px] text-[var(--arc-text-muted)] tabular-nums">Page {page}</span>
-          <button
-            type="button"
-            className={buttonClass('chip')}
+          </Button>
+          <span className="min-w-[4.5rem] text-center text-[14px] text-muted tabular-nums">
+            Page {page}
+          </span>
+          <Button
+            variant="secondary"
+            size="md"
             disabled={!search.data.has_next || search.isFetching}
             onClick={() => {
               setPage((current) => current + 1)
             }}
           >
             More
-          </button>
+          </Button>
         </div>
       ) : null}
     </section>

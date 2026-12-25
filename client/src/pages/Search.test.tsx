@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/lib/queryClient'
+import { scheduleQueryKey } from '@/lib/schedule'
 import { Search } from '@/pages/Search'
 import {
   EMPTY_SCHEDULE,
@@ -14,9 +15,10 @@ import {
   scheduleEntry,
   SEARCH_PAGE_1,
 } from '@/test/animeFixtures'
+import { MotionProvider } from '@/components/ui/motion'
 import { mockApi, requestsMade } from '@/test/apiMock'
 
-function renderSearch(path = '/search') {
+function renderSearch(path = '/search', client = createQueryClient()) {
   const router = createMemoryRouter(
     [
       { path: '/search', element: <Search /> },
@@ -26,8 +28,10 @@ function renderSearch(path = '/search') {
     { initialEntries: [path] },
   )
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+    <QueryClientProvider client={client}>
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return router
@@ -267,5 +271,18 @@ describe('Browse', () => {
     await screen.findByText('No more results')
     expect(requestsMade(fetchMock)).toContain('GET /api/anime/search?q=frieren&page=2')
     expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled()
+  })
+
+  it('shows a cached season at once on first paint', () => {
+    // Spec §5 "Motion": the season usually comes from Schedule's cache, and a
+    // cached answer appears at once rather than animating in.
+    mockApi({ 'GET /api/schedule': { body: SCHEDULE_PAGE } })
+    const client = createQueryClient()
+    client.setQueryData(scheduleQueryKey(), SCHEDULE_PAGE)
+    renderSearch('/search', client)
+
+    const card = screen.getByRole('link', { name: FRIEREN.title.preferred })
+    const item = card.closest('[data-stagger-item]') as HTMLElement
+    expect(['', '1']).toContain(item.style.opacity)
   })
 })
