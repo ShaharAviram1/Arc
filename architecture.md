@@ -658,28 +658,41 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `m.*` has no features and stays at its `initial` style.
   `test/matchMedia.ts` installs a live `matchMedia` stub (every query
   false until `setMediaQuery`/`setReducedMotion`).
-- **Page transitions** (as built in T2). The View Transitions API through
-  React Router 7's `viewTransition`, asked for in one place:
-  `withRouteTransitions(router)` in `app/router.tsx` wraps
-  `router.navigate`, which every `<Link>` and `navigate()` goes through, so
-  every page's links cross-fade without opting in. `routeTransitionFor(from,
-  to)` says no — a plain navigation — where there is no
+- **Page transitions** (as built in T2, POP guard in its fix round).
+  The View Transitions API through React Router 7, wired in one place,
+  `withRouteTransitions(router)` in `app/router.tsx`, in two halves.
+  *Asking*: it wraps `router.navigate`, which every `<Link>` and
+  `navigate()` goes through, and asks for `viewTransition` when
+  `routeTransitionFor(from, to)` says yes, so every page's links cross-fade
+  without opting in; `replace`, `state` and the rest pass through, a
+  caller's own `viewTransition` is left to it, and history steps
+  (`navigate(-1)`) pass through untouched. *Guarding*: react-router also
+  starts transitions by itself on a POP (Back, Forward, `navigate(-1)`) —
+  it remembers per pathname every path a transition left from (in
+  `sessionStorage`) and replays one whenever the destination has any such
+  record — so the wrapper also wraps `router.subscribe` (how
+  `RouterProvider` learns of a transition) and strips `viewTransitionOpts`
+  from any update the rules refuse. The rules are therefore absolute, POP
+  and a caller's own request included: no transition where there is no
   `document.startViewTransition` (jsdom, Safari before 18; same-document
   transitions need iPadOS 18), under reduced motion, into or out of the
-  Player (`/watch/…`), and when only the query changes (a search being
-  refined). A caller's own `viewTransition` wins; history steps and the
-  browser's back/forward are untouched. `::view-transition-old/new(root)` is
-  a 200 ms cross-fade with a 6 px rise; the top bar and the phone tab bar
-  carry their own `view-transition-name` (`arc-top-bar`, `arc-tab-bar`) so
-  they hold still while the page changes. Where view transitions are
-  missing, each new route plays the CSS `animate-rise` once instead.
+  Player (`/watch/…`), or when the path does not change (a search being
+  refined). Back and Forward between two ordinary pages do fade when
+  react-router offers it. `::view-transition-old/new(root)` is a 200 ms
+  cross-fade with a 6 px rise; the top bar and the phone tab bar carry
+  their own `view-transition-name` (`arc-top-bar`, `arc-tab-bar`) so they
+  hold still while the page changes. Where view transitions are missing,
+  each new route plays the CSS `animate-rise` once instead.
 - **Shell** (`components/Layout.tsx`, as built in T2). Wide screens (768 px
   and up): a sticky, **floating glass top bar** (`GLASS_BAR`, round, 64 px,
   12 px under the safe-area top, the same 1180 px width as the content; the
   strip around it is transparent to the pointer) holding the logo (a link
-  named "Arc — Home"), a pill search field (searchbox "Search", placeholder
-  "Search every show"; the 300 ms debounce to `/search?q=…`, replacing while
-  on Search), the segmented nav **Home · Schedule · My list** (real links in
+  named "Arc — Home"), from 1024 px a pill search field (searchbox
+  "Search", placeholder "Search every show"; the 300 ms debounce to
+  `/search?q=…`, replacing while on Search) — between 768 and 1023 px a
+  44 px search button instead, which opens the field over the bar as on a
+  phone (focus moves in; Cancel or Escape closes it and returns focus to the
+  button; `useIsLarge`, `lib/media.ts`) — the segmented nav **Home · Schedule · My list** (real links in
   `<nav aria-label="Main">`, `aria-current="page"`, one tab stop with
   arrows/Home/End moving focus and Enter following, the light pill a
   `SlidingIndicator`), for an admin the amber **brake chip**
@@ -706,7 +719,10 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   because the bar's `backdrop-filter` would contain a `fixed` child. Both
   shapes enter and leave with Motion (`AnimatePresence`), none under
   reduced motion. Content is padded so the tab bar never covers the last
-  row (104 px plus the safe-area bottom). The install hint stays under the
+  row (104 px plus the safe-area bottom). Every tappable thing in the shell
+  is at least 44 px (nav links, logo link, icon buttons, avatar, sheet
+  rows — 48 px on a phone — Cancel, the offline line's link), since iPads
+  get the wide bar. The install hint stays under the
   bar on Home and the offline line at the top of every page but Downloads.
   Account (change password, FR-E4) joins the sheet with its page in T11.
   `backdrop-filter` only on the floating bars and the player's pills, blur
@@ -8617,3 +8633,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T1b fix) — **Primitives never set `position`; the pill slides at its target size.** `HOVER_SHEEN` and the state chip had `relative`, which beat a caller's `absolute` by class order and dropped the rail arrows into the flow; containing blocks now come from `scale-100`. The sliding pill animates only `x` on a kept element (no `scaleX` squash, mid-slide changes continue), measures against an inner track, re-observes added items; `indicatorTransition` is a 240 ms ease-out quint with the ink swap at 40 ms (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
 - 2026-12-25 (M22 T2) — **Shell and navigation as built.** Route cross-fades are asked for once, by wrapping `router.navigate` (`withRouteTransitions`, `app/router.tsx`), not per link; no transition into or out of the Player or when only the query changes. The account sheet is a dialog (popover on wide screens, modal bottom sheet on phones, portalled out of the blurred bar); the brake chip sits in the bar and again above Log out; the downloads badge counts this device's queued, preparing and downloading copies; the phone tab bar is named "Main" like the wide nav; "Watch Now" is "Home" in the shell (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").
