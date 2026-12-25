@@ -345,3 +345,58 @@ def _caddy_uri_filter() -> tuple[re.Pattern[str], str]:
 def test_caddys_access_log_redacts_reset_links(uri: str, expected: str) -> None:
     pattern, replacement = _caddy_uri_filter()
     assert pattern.sub(replacement, uri) == expected
+
+
+# --- Fix round 1 ---------------------------------------------------------------------
+
+
+def test_caddy_drops_the_referer_from_its_access_log() -> None:
+    """S1: a request made from a token page names that page in its Referer.
+
+    Checked live while fixing (``caddy:2`` with this file): the access line for
+    ``/api/auth/password/reset/<t>`` sent with ``Referer: …/reset-password/<t>``
+    kept neither copy of the token.
+    """
+    text = (REPO / "deploy" / "Caddyfile").read_text()
+    log_block = text[text.index("format filter") :]
+    assert re.search(r"^\s*request>headers>Referer delete\s*$", log_block, re.M)
+
+
+def test_caddy_serves_no_referrer_on_the_token_pages_and_only_there() -> None:
+    """S1: the reset and invite pages send no Referer with anything they load;
+    every other page keeps origin-only referrers. Two disjoint matchers, so
+    neither header can overwrite the other."""
+    text = (REPO / "deploy" / "Caddyfile").read_text()
+    assert re.search(r"^\s*@token_pages path /invite/\* /reset-password/\*\s*$", text, re.M)
+    assert re.search(r'^\s*header @token_pages Referrer-Policy "no-referrer"\s*$', text, re.M)
+    assert re.search(r"^\s*@other_pages not path /invite/\* /reset-password/\*\s*$", text, re.M)
+    assert re.search(
+        r'^\s*header @other_pages Referrer-Policy "strict-origin-when-cross-origin"\s*$', text, re.M
+    )
+    arc_site = text[text.index("{$PUBLIC_HOST} {") : text.index("\n}\n")]
+    assert len(re.findall(r"Referrer-Policy", arc_site)) == 2, "no third, unscoped policy"
+
+
+def test_one_redaction_pattern_serves_the_access_log_and_the_job_log_tail() -> None:
+    """N7."""
+    from arc.core.logging import SECRET_URL
+
+    assert logtail._SECRET_URL is SECRET_URL
+    for path in ("/reset-password/", "/invite/", "/api/auth/password/reset/", "/api/invites/"):
+        assert SECRET_URL.search(f"GET {path}{TOKEN} 200")
+
+
+def test_the_access_log_redacts_the_invite_page_too() -> None:
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/1.1" %d',
+        ("1.2.3.4", "GET", f"/invite/{TOKEN}", 200), None,
+    )  # fmt: skip
+    RedactSecretUrls().filter(record)
+    assert TOKEN not in record.getMessage()
+
+
+def test_the_stop_confirmation_says_a_handed_over_message_may_still_arrive() -> None:
+    """N12."""
+    cleanup = POLICIES[names.PASSWORD_RESET_EMAIL].stop_cleanup or ""
+    assert "may still arrive" in cleanup
+    assert "stays valid" in cleanup
