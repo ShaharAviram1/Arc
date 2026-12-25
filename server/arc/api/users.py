@@ -27,17 +27,22 @@ from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.api.admin_email import EMAIL_NOT_CONFIGURED
-from arc.api.auth import SESSION_NOT_FOUND, SessionRef
-from arc.api.deps import AdminUser, CurrentUser, SessionDep, SettingsDep, UserId
+from arc.api.auth import SESSION_NOT_FOUND, SessionRef, forget_refresh
+from arc.api.deps import SESSION_ID, AdminUser, CurrentUser, SessionDep, SettingsDep, UserId
 from arc.api.schemas import UserAdminOut, UserOut
 from arc.models import User, UserRole
-from arc.services.auth import count_active_admins, lock_admin_changes, revoke_session
+from arc.services.auth import (
+    count_active_admins,
+    delete_user_sessions,
+    lock_admin_changes,
+    revoke_session,
+)
 from arc.services.auth import reset as reset_service
 from arc.services.email import names as email_jobs
 from arc.services.email.config import email_configured
@@ -191,6 +196,10 @@ async def update(
             # N5: a deactivated account's reset links die now, so turning it
             # back on later does not bring an old link back to life.
             await reset_service.expire_open_resets(session, user.id)
+            # M23: and so do its sessions, browser and device alike. They are
+            # refused while it is off anyway, but a device's would otherwise
+            # come back to life with the account, for up to 180 days.
+            await delete_user_sessions(session, user.id)
     if body.role is not None:
         user.role = body.role
 
@@ -272,7 +281,7 @@ async def create_password_reset(
     responses={404: {"description": f"{USER_NOT_FOUND} / {SESSION_NOT_FOUND}"}},
 )
 async def revoke_user_session(
-    user_id: UserId, ref: SessionRef, admin: AdminUser, session: SessionDep
+    user_id: UserId, ref: SessionRef, request: Request, admin: AdminUser, session: SessionDep
 ) -> Response:
     """M23: end one browser or device session of ``user_id``.
 
@@ -282,9 +291,14 @@ async def revoke_user_session(
     """
     if await session.get(User, user_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=USER_NOT_FOUND)
-    if await revoke_session(session, user_id, ref) is None:
+    ended = await revoke_session(session, user_id, ref)
+    if ended is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SESSION_NOT_FOUND)
     await session.commit()
+    if ended == getattr(request.state, SESSION_ID, None):
+        # The admin's own current session: if this request also slid it, the
+        # refresh middleware must not re-set a cookie for a dead token.
+        forget_refresh(request)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

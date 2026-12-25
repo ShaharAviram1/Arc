@@ -36,9 +36,9 @@ from arc.api.deps import (
 from arc.config import Settings
 from arc.core.security import hash_token
 from arc.db import SessionFactory
-from arc.models import Session, SessionKind, User
+from arc.models import Session, SessionKind, User, UserRole
 from arc.services.auth import COOKIE_NAME
-from tests.conftest import ADMIN_EMAIL, add_user, api_transport, login
+from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, add_user, api_transport, login
 
 pytestmark = pytest.mark.pg
 
@@ -664,6 +664,61 @@ async def test_an_admin_can_revoke_a_users_session(
         revoked = await admin_client.delete(f"/api/users/{user.id}/sessions/{ref}")
         assert revoked.status_code == 204
         assert (await app_client.get("/api/auth/me", headers=bearer(token))).status_code == 401
+
+
+async def test_an_admin_ending_their_own_current_session_gets_no_cookie_back(
+    admin_client: AsyncClient, api_factory: SessionFactory, settings: Settings
+) -> None:
+    """Even when the same request slid that session, the refresh middleware
+    must not re-set a cookie holding the token that was just ended."""
+    cookie_token = admin_client.cookies[COOKIE_NAME]
+    ref = (await admin_client.get("/api/auth/sessions")).json()[0]["ref"]
+    async with api_factory() as db:
+        admin_id = await db.scalar(select(User.id).where(User.email == ADMIN_EMAIL))
+    # Due a slide: more than a day since its last extension.
+    await _set_row(
+        api_factory,
+        cookie_token,
+        expires_at=datetime.now(UTC) + settings.session_ttl - timedelta(days=2),
+    )
+
+    response = await admin_client.delete(f"/api/users/{admin_id}/sessions/{ref}")
+
+    assert response.status_code == 204
+    assert not [c for c in set_cookies(response) if cookie_token in c]
+    async with api_factory() as db:
+        assert await db.get(Session, hash_token(cookie_token)) is None
+    assert (await admin_client.get("/api/auth/me")).status_code == 401
+
+
+async def test_deactivating_an_account_ends_its_sessions(
+    api_app: FastAPI, api_factory: SessionFactory
+) -> None:
+    """Turned back on, the account's old cookie and device token stay dead."""
+    user = await add_user(api_factory, USER_EMAIL, USER_PASSWORD)
+    await add_user(api_factory, ADMIN_EMAIL, ADMIN_PASSWORD, role=UserRole.ADMIN)
+    async with (
+        api_transport(api_app) as admin,
+        api_transport(api_app) as browser,
+        api_transport(api_app) as app_client,
+    ):
+        await login(admin, ADMIN_EMAIL, ADMIN_PASSWORD)
+        await login(browser, USER_EMAIL, USER_PASSWORD)
+        token = await device_token(app_client)
+        assert len(await session_rows(api_factory, user.id)) == 2
+
+        off = await admin.patch(f"/api/users/{user.id}", json={"is_active": False})
+        assert off.status_code == 200, off.text
+        assert await session_rows(api_factory, user.id) == []
+        on = await admin.patch(f"/api/users/{user.id}", json={"is_active": True})
+        assert on.status_code == 200, on.text
+
+        assert (await browser.get("/api/auth/me")).status_code == 401
+        assert (await app_client.get("/api/auth/me", headers=bearer(token))).status_code == 401
+        app_client.cookies.set(COOKIE_NAME, token)
+        assert (await app_client.get("/api/auth/me")).status_code == 401
+        # The admin's own session is untouched.
+        assert (await admin.get("/api/auth/me")).status_code == 200
 
 
 async def test_a_non_admin_cannot_use_the_admin_revoke(
