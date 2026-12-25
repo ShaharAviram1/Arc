@@ -57,6 +57,16 @@ TRANSCODE_EPISODE_INDEX = PREPARE_EPISODE_INDEX
 TRANSCODE_EPISODE_EXPRESSION = PREPARE_EPISODE_EXPRESSION
 TRANSCODE_EPISODE_PREDICATE = PREPARE_EPISODE_PREDICATE
 
+#: The index behind the admin Jobs tab's "last run" per type (M22, FR-D6):
+#: the newest finished row of one type is one index probe. Partial on the two
+#: statuses that count as a run, so it stays a fraction of the table.
+LAST_RUN_INDEX = "ix_jobs_type_last_run"
+LAST_RUN_PREDICATE = "status IN ('done', 'failed')"
+
+#: Who asked for a stop; indexed so deleting a user (``SET NULL``) does not
+#: scan the queue.
+STOP_REQUESTED_BY_INDEX = "ix_jobs_stop_requested_by"
+
 
 class Job(Base):
     """One unit of background work."""
@@ -69,6 +79,14 @@ class Job(Base):
             text(PREPARE_EPISODE_EXPRESSION),
             postgresql_where=text(PREPARE_EPISODE_PREDICATE),
         ),
+        Index(
+            LAST_RUN_INDEX,
+            "type",
+            text("finished_at DESC NULLS LAST"),
+            text("id DESC"),
+            postgresql_where=text(LAST_RUN_PREDICATE),
+        ),
+        Index(STOP_REQUESTED_BY_INDEX, "stop_requested_by"),
     )
 
     id: Mapped[int] = bigint_pk()

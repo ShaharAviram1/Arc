@@ -1200,6 +1200,8 @@ def _job_control_state(url: str) -> tuple[Any, ...]:
         _column(url, "jobs", "stop_requested_by"),
         _column(url, "jobs", "log_tail"),
         _column_types(url, "job_type_pauses"),
+        _index_definition(url, "jobs", "ix_jobs_type_last_run"),
+        _index_definition(url, "jobs", "ix_jobs_stop_requested_by"),
     )
 
 
@@ -1218,11 +1220,16 @@ def test_the_job_control_revision_goes_up_and_down(
             "paused_at": ("timestamp with time zone", "NO"),
             "paused_by": ("bigint", "YES"),
         },
+        "CREATE INDEX ix_jobs_type_last_run ON public.jobs USING btree "
+        "(type, finished_at DESC NULLS LAST, id DESC) "
+        "WHERE ((status)::text = ANY ((ARRAY['done'::character varying, "
+        "'failed'::character varying])::text[]))",
+        "CREATE INDEX ix_jobs_stop_requested_by ON public.jobs USING btree (stop_requested_by)",
     )
     assert _job_control_state(test_database_url) == up
     try:
         command.downgrade(config, M21_ABSENT_SINCE)
-        assert _job_control_state(test_database_url) == (None, None, None, {})
+        assert _job_control_state(test_database_url) == (None, None, None, {}, None, None)
         command.upgrade(config, M22_JOB_CONTROL)
         assert _job_control_state(test_database_url) == up
         assert _diff(test_database_url) == []

@@ -10,6 +10,9 @@ M22 T4 (spec FR-D6, architecture §2 "Job control"): three nullable columns on
   finishes.
 * ``job_type_pauses`` — one row per paused job type; the claim statement skips
   those types. Empty on creation: nothing is paused by the upgrade.
+* ``ix_jobs_type_last_run`` — ``(type, finished_at DESC NULLS LAST, id DESC)``
+  partial on ``done``/``failed``: the Jobs tab's last run per type is one
+  probe. ``ix_jobs_stop_requested_by`` — so deleting a user does not scan.
 
 Every existing row starts with nulls, which means "no stop asked, no log kept",
 exactly what a job that ran before M22 is. The downgrade drops them again; a
@@ -64,10 +67,19 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
+    op.create_index(op.f("ix_jobs_stop_requested_by"), "jobs", ["stop_requested_by"])
+    op.create_index(
+        "ix_jobs_type_last_run",
+        "jobs",
+        ["type", sa.text("finished_at DESC NULLS LAST"), sa.text("id DESC")],
+        postgresql_where=sa.text("status IN ('done', 'failed')"),
+    )
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_index("ix_jobs_type_last_run", table_name="jobs")
+    op.drop_index(op.f("ix_jobs_stop_requested_by"), table_name="jobs")
     op.drop_constraint(op.f("fk_jobs_stop_requested_by_users"), "jobs", type_="foreignkey")
     op.drop_column("jobs", "log_tail")
     op.drop_column("jobs", "stop_requested_by")
