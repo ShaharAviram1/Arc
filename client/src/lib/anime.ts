@@ -203,6 +203,12 @@ export interface EpisodeRendition {
   height: number
   subtitle_lang: string | null
   audio_lang: string | null
+  /**
+   * How it was made (M20): `remux` (subtitles as a text track) or `transcode`
+   * (subtitles burned into the picture). Optional on the wire: read only to
+   * tell a burned-in picture apart (FR-S11).
+   */
+  kind?: string
 }
 
 /**
