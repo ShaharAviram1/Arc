@@ -2548,7 +2548,7 @@ migrations are three linear revisions, T4 → T5 → T6.
 - [ ] **T12b — Admin restyle and Users tab** (M, Validator) (FR-E1, FR-E3).
       Depends on T5.
 - [x] **T13 — Schedule, My List, Search, Recommendations** (M, Validator). Verified by the orchestrator 2026-12-25: look only, no behaviour, route or label change; my own run: client 1718 passed in 77 files, `make lint` clean; seen in Chrome by the Writer on mocked data (all four at 1440 px; Schedule, My list and Search at 390 px). Not yet seen by the orchestrator on real data: part of the T16 browser pass.
-- [ ] **T14 — Downloads, MAL, Review, NotFound, RouteError, ErrorState** (M,
+- [x] **T14 — Downloads, MAL, Review, NotFound, RouteError, ErrorState** (M, Verified by the orchestrator 2026-12-25: look only; no file under `client/src/lib` changed, so no request to MyAnimeList or from Review changed; my own run with main merged: client 1749 passed in 80 files, `make lint` clean; seen in Chrome by the Writer on mocked data (Downloads, MyAnimeList, Review, NotFound at desktop; the first three at 390 px). Not yet seen by the orchestrator on real data: part of the T16 browser pass.
       Validator).
 - [ ] **T15 — Consistency pass** (M, Validator): transitional aliases gone,
       contrast, focus, reduced motion, 44 px targets, skeletons; before and
