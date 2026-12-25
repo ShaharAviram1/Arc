@@ -357,7 +357,7 @@ export function EpisodeMoreMenu({
           className={cx(
             // Opaque, no blur (M22: menus never stack a blur on a blur).
             'absolute top-full right-0 z-30 mt-2 w-[13rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar',
-            'border-hairline-strong bg-[rgba(17,25,22,0.98)]',
+            'border-hairline-strong bg-surface',
           )}
         >
           <button

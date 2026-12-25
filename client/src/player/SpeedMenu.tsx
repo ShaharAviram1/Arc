@@ -157,7 +157,7 @@ export function SpeedMenu({
           className={cx(
             'absolute right-0 bottom-full z-30 mb-2 flex w-36 flex-col rounded-card border-[0.5px] p-1.5',
             // Opaque, no second blur over the video (architecture §3).
-            'border-hairline-strong bg-[rgba(17,25,22,0.96)] shadow-bar',
+            'border-hairline-strong bg-surface shadow-bar',
           )}
         >
           {PLAYBACK_RATES.map((value, index) => (

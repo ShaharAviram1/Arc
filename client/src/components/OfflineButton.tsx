@@ -719,7 +719,7 @@ export function OfflineButton({
           data-keep-refusal=""
           className={cx(
             'absolute top-full right-0 z-30 mt-2 w-[17.5rem] rounded-card border-[0.5px] p-3 text-left text-[13px] leading-snug shadow-bar',
-            'border-hairline-strong bg-[rgba(17,25,22,0.98)] text-text',
+            'border-hairline-strong bg-surface text-text',
           )}
         >
           <p>{refused.message}</p>
@@ -775,7 +775,7 @@ export function OfflineButton({
           className={cx(
             // Opaque, so no second blur over the video (M22).
             'absolute top-full right-0 z-30 mt-2 w-[16.5rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar',
-            'border-hairline-strong bg-[rgba(17,25,22,0.98)]',
+            'border-hairline-strong bg-surface',
           )}
         >
           <p className="flex items-center gap-2 px-3 pt-2 pb-1.5 text-[13px] text-text">

@@ -495,7 +495,7 @@ function AccountControl({ account, isPhone }: { account: Account; isPhone: boole
       onKeyDown={onPanelKeyDown}
       {...POPOVER_MOTION}
       style={{ transformOrigin: 'top right' }}
-      className="absolute top-[calc(100%+12px)] right-0 z-40 w-72 rounded-[20px] border-[0.5px] border-hairline-strong bg-[rgba(17,25,22,0.98)] p-2 shadow-bar"
+      className="absolute top-[calc(100%+12px)] right-0 z-40 w-72 rounded-[20px] border-[0.5px] border-hairline-strong bg-surface p-2 shadow-bar"
     >
       {items}
     </m.div>
