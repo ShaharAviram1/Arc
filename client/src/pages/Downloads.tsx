@@ -1,6 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Artwork, buttonClass, Chip, cx, EmptyState, FOCUS_RING, RowGroup } from '@/components/ui'
+import {
+  Artwork,
+  Button,
+  buttonClass,
+  Chip,
+  cx,
+  EmptyState,
+  FOCUS_RING,
+  PlayGlyph,
+  ProgressBar,
+  Stagger,
+  type ChipTone,
+} from '@/components/ui'
 import { useMe } from '@/lib/auth'
 import { formatSize } from '@/lib/review'
 import {
@@ -92,28 +104,57 @@ const STATE_LABEL: Record<DownloadRecord['state'], string> = {
   failed: 'Stopped',
 }
 
+/** Each state's chip colour; the words are `STATE_LABEL`'s, so no state is told by colour alone. */
+const STATE_TONE: Record<DownloadRecord['state'], ChipTone> = {
+  preparing: 'arriving',
+  queued: 'arriving',
+  downloading: 'arriving',
+  paused: 'soon',
+  downloaded: 'on-device',
+  failed: 'failed',
+}
+
+/** The page title, in the redesign's display type (as on My List and Browse). */
+const TITLE_CLASS =
+  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+
+/** The quiet surface every block on this page sits on. */
+const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'
+
+/** A panel's heading: Sora, one step under a section's. */
+const PANEL_HEADING = 'font-display text-[17px] leading-snug font-semibold text-text'
+
+/** The in-page confirmation: raised above the panel it sits in. */
+const CONFIRM_CLASS = 'rounded-[16px] border-[0.5px] border-hairline-strong bg-raised p-4'
+
+/** A row's quiet controls, one size so a row reads as one strip. */
+const ROW_BUTTON = { variant: 'secondary', size: 'sm' } as const
+
 const REMOVE_WATCHED_HELP =
   'Once Arc has your watch of an episode, its copy leaves this device. Episodes you keep stay.'
 
 function RemoveWatchedSwitch() {
   const on = useRemoveWatched()
   return (
-    <label className="flex items-start gap-3 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-4">
+    <label className={cx(PANEL_CLASS, 'flex cursor-pointer items-start gap-3.5 p-4 sm:px-5')}>
       <input
         type="checkbox"
         role="switch"
         checked={on}
         aria-describedby="remove-watched-help"
-        className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--arc-focus)]"
+        className={cx('mt-0.5 h-5 w-5 shrink-0 accent-[var(--arc-accent)]', FOCUS_RING)}
         onChange={(event) => {
           downloads().setRemoveWatched(event.target.checked)
         }}
       />
       <span className="min-w-0">
-        <span className="block text-[15px] font-medium text-[var(--arc-text)]">
+        <span className="block text-[15px] font-semibold text-text">
           Remove episodes once watched
         </span>
-        <span id="remove-watched-help" className="block text-[13px] text-[var(--arc-text-muted)]">
+        <span
+          id="remove-watched-help"
+          className="mt-0.5 block text-[13px] leading-[1.5] text-muted"
+        >
           {REMOVE_WATCHED_HELP}
         </span>
       </span>
@@ -161,12 +202,26 @@ function DownloadRow({
   const serverKnown = preparing && (record.serverProgress ?? null) !== null
   const running =
     record.state === 'downloading' || record.state === 'queued' || record.state === 'preparing'
+  const percentText = preparing && !serverKnown ? '' : ` · ${String(percent)}%`
+  // The chip carries the state (and, until the copy is whole, how far along);
+  // the line beside it the sizes and which copy this is.
+  const facts = [
+    preparing
+      ? null
+      : done
+        ? formatSize(record.bytes)
+        : `${formatSize(record.bytes)} of ${record.total > 0 ? formatSize(record.total) : '…'}`,
+    preparing ? null : COPY_NOTE[record.variant],
+    done && record.confirm === 'pending' ? 'telling Arc it arrived' : null,
+  ]
+    .filter((fact): fact is string => fact !== null)
+    .join(' · ')
   const episodeLabel = `Episode ${String(episode.number)}${episode.title === null ? '' : ` · ${episode.title}`}`
   const name = `${anime.title.preferred} episode ${String(episode.number)}`
   const headline = grouped ? episodeLabel : anime.title.preferred
 
   return (
-    <div className="flex flex-col gap-3 rounded-row p-3.5">
+    <div className="flex flex-col gap-3 rounded-row px-3.5 py-3">
       {/*
         On a phone the buttons take a line of their own under the text, lined
         up with it (as the show page's rows do); from `sm` it is one row.
@@ -174,9 +229,12 @@ function DownloadRow({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 sm:flex-nowrap">
         <Artwork url={cover} shape="thumb" className="w-[46px] shrink-0" />
         <div className="min-w-0 flex-1 basis-[calc(100%-62px)] sm:basis-auto">
-          <p className="truncate text-[16px] font-medium text-[var(--arc-text)]">
+          <p className="truncate font-display text-[16px] font-semibold text-text">
             {done ? (
-              <Link to={`/watch/${String(record.episodeId)}`} className={FOCUS_RING}>
+              <Link
+                to={`/watch/${String(record.episodeId)}`}
+                className={cx('rounded-thumb', FOCUS_RING)}
+              >
                 {headline}
               </Link>
             ) : (
@@ -184,138 +242,117 @@ function DownloadRow({
             )}
           </p>
           {grouped ? null : (
-            <p className="truncate text-[13px] text-[var(--arc-text-muted)]">{episodeLabel}</p>
+            <p className="mt-0.5 truncate text-[13px] text-muted">{episodeLabel}</p>
           )}
-          <p className="text-[13px] tabular-nums text-[var(--arc-text-muted)]">
-            {STATE_LABEL[record.state]}
-            {preparing
-              ? serverKnown
-                ? ` · ${String(percent)}%`
-                : null
-              : ` · ${
-                  done
-                    ? formatSize(record.bytes)
-                    : `${formatSize(record.bytes)} of ${record.total > 0 ? formatSize(record.total) : '…'} · ${String(percent)}%`
-                }`}
-            {preparing ? null : ` · ${COPY_NOTE[record.variant]}`}
-            {done && record.confirm === 'pending' ? ' · telling Arc it arrived' : null}
-          </p>
-          {note === null ? null : (
-            <p className="text-[13px] text-[var(--arc-text-muted)]">{note}</p>
-          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <Chip tone={STATE_TONE[record.state]}>
+              {STATE_LABEL[record.state]}
+              {done ? null : percentText}
+            </Chip>
+            {facts === '' ? null : (
+              <span className="text-[13px] text-muted tabular-nums">{facts}</span>
+            )}
+          </div>
+          {note === null ? null : <p className="mt-1 text-[13px] text-soft">{note}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2 pl-[62px] sm:pl-0">
           {done ? (
             <Link
               to={`/watch/${String(record.episodeId)}`}
               aria-label={`Play ${name}`}
-              className={buttonClass('chip', 'px-4 text-[13px]')}
+              className={buttonClass(ROW_BUTTON.variant, undefined, { size: ROW_BUTTON.size })}
             >
+              <PlayGlyph />
               Play
             </Link>
           ) : running ? (
-            <button
-              type="button"
+            <Button
+              {...ROW_BUTTON}
               aria-label={`Pause ${name}`}
-              className={buttonClass('chip', 'px-4 text-[13px]')}
               onClick={() => {
                 manager.pause(record.episodeId)
               }}
             >
               Pause
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              {...ROW_BUTTON}
               aria-label={`${record.state === 'failed' ? 'Try again' : 'Resume'} ${name}`}
-              className={buttonClass('chip', 'px-4 text-[13px]')}
               onClick={() => {
                 manager.resume(record.episodeId)
               }}
             >
               {record.state === 'failed' ? 'Try again' : 'Resume'}
-            </button>
+            </Button>
           )}
           {removeWatched ? (
-            <Chip
-              active={record.keep === true}
+            <Button
+              {...ROW_BUTTON}
+              pressed={record.keep === true}
               aria-label={`Keep ${name} after watching`}
-              className="px-4 text-[13px]"
               onClick={() => {
                 manager.setKeep(record.episodeId, record.keep !== true)
               }}
             >
               Keep
-            </Chip>
+            </Button>
           ) : null}
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             aria-label={`Delete ${name}`}
             aria-expanded={confirming}
-            className={buttonClass('chip', 'px-4 text-[13px]')}
             onClick={confirming ? onCancel : onConfirm}
           >
             Delete
-          </button>
+          </Button>
         </div>
       </div>
 
       {done ? null : (
-        <span
-          role="progressbar"
-          aria-label={preparing ? `Preparing ${name} on the server` : `Downloading ${name}`}
-          aria-valuenow={preparing && !serverKnown ? undefined : percent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          className="block h-1 overflow-hidden rounded-full bg-[rgba(255,255,255,0.16)]"
-        >
-          <span
-            className="block h-full bg-[var(--arc-text-muted)]"
-            style={{ width: `${String(percent)}%` }}
-          />
-        </span>
+        <ProgressBar
+          value={preparing && !serverKnown ? null : percent / 100}
+          label={preparing ? `Preparing ${name} on the server` : `Downloading ${name}`}
+          variant={running ? 'arriving' : 'default'}
+          tone={record.state === 'failed' || record.state === 'paused' ? 'muted' : 'accent'}
+          size="md"
+          // On the device already: the bar is at its value on the first frame
+          // and moves only when the copy does (spec §5 "Motion").
+          grow={false}
+        />
       )}
       {record.message === null ? null : (
-        <p
-          className={cx(
-            'text-[13px]',
-            record.state === 'failed' ? 'text-[var(--arc-error)]' : 'text-[var(--arc-text-muted)]',
-          )}
-        >
+        <p className={cx('text-[13px]', record.state === 'failed' ? 'text-error' : 'text-muted')}>
           {record.message}
         </p>
       )}
 
       {confirming ? (
-        <div
-          role="group"
-          aria-label={`Delete ${name} from this device?`}
-          className="rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-4"
-        >
-          <p className="text-[14px] text-[var(--arc-text)]">
+        <div role="group" aria-label={`Delete ${name} from this device?`} className={CONFIRM_CLASS}>
+          <p className="text-[14px] font-medium text-text">
             {record.bytes > 0
               ? `Delete from this device? It frees ${formatSize(record.bytes)}.`
               : 'Delete from this device? Nothing of it has downloaded yet.'}
           </p>
-          <p className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
+          <p className="mt-1 text-[13px] leading-[1.5] text-muted">
             {record.tripId === undefined
               ? 'Your progress is kept, and Arc still has the episode if you want it again.'
               : 'Your progress is kept. While the trip lasts, Ask again on the show page fetches it once more.'}
           </p>
-          <div className="mt-3 flex gap-2.5">
-            <button
-              type="button"
-              className={buttonClass('danger')}
+          <div className="mt-3.5 flex flex-wrap gap-2.5">
+            <Button
+              variant="danger"
               onClick={() => {
                 void manager.remove(record.episodeId)
                 onCancel()
               }}
             >
               Delete download
-            </button>
-            <button type="button" className={buttonClass('chip')} onClick={onCancel}>
+            </Button>
+            <Button variant="secondary" size="md" onClick={onCancel}>
               Keep it
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -341,15 +378,25 @@ function StorageCard({ used }: { used: number }) {
   }, [used])
 
   return (
-    <div className="rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-5">
-      <h2 className="text-[16px] font-medium text-[var(--arc-text)]">Storage</h2>
-      <p className="mt-2 text-[14px] tabular-nums text-[var(--arc-text-muted)]">
+    <div className={cx(PANEL_CLASS, 'p-5 sm:p-6')}>
+      <h2 className={PANEL_HEADING}>Storage</h2>
+      {space === null || space.quota <= 0 ? null : (
+        // The browser's own figures, drawn: how much of its allowance Arc holds.
+        <ProgressBar
+          value={space.usage / space.quota}
+          label="Storage Arc is using"
+          valueText={`${formatSize(space.usage)} of ${formatSize(space.quota)}`}
+          size="md"
+          className="mt-3.5"
+        />
+      )}
+      <p className="mt-3 text-[14px] leading-[1.55] text-soft tabular-nums">
         Downloads use {formatSize(used)}.
         {space === null
           ? null
           : ` Arc is using ${formatSize(space.usage)} of the ${formatSize(space.quota)} this browser allows it.`}
       </p>
-      <p className="mt-2 text-[14px] text-[var(--arc-text-muted)]">
+      <p className="mt-2 text-[14px] leading-[1.55] text-muted">
         {durable === true
           ? 'Storage is persistent: the browser has promised not to clear these downloads when space runs low.'
           : durable === false
@@ -371,16 +418,15 @@ function SendReport() {
     { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent'; count: number } | { kind: 'failed' }
   >({ kind: 'idle' })
   return (
-    <div className="rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-5">
-      <h2 className="text-[16px] font-medium text-[var(--arc-text)]">Something went wrong?</h2>
-      <p className="mt-2 text-[14px] text-[var(--arc-text-muted)]">
+    <div className={cx(PANEL_CLASS, 'p-5 sm:p-6')}>
+      <h2 className={PANEL_HEADING}>Something went wrong?</h2>
+      <p className="mt-2 text-[14px] leading-[1.55] text-muted">
         Arc keeps a short diary of what it did with the downloads on this device. Sending it lets
         the server’s owner see what happened. Only your account’s entries are sent.
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={buttonClass('chip', 'px-4 text-[13px]')}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button
+          {...ROW_BUTTON}
           disabled={state.kind === 'sending'}
           onClick={() => {
             setState({ kind: 'sending' })
@@ -397,8 +443,8 @@ function SendReport() {
           }}
         >
           {state.kind === 'sending' ? 'Sending…' : 'Send report'}
-        </button>
-        <span role="status" className="text-[13px] text-[var(--arc-text-muted)]">
+        </Button>
+        <span role="status" className="text-[13px] text-muted">
           {state.kind === 'sent'
             ? `Sent ${String(state.count)} ${state.count === 1 ? 'entry' : 'entries'}.`
             : state.kind === 'failed'
@@ -430,6 +476,19 @@ function tripCounts(records: readonly DownloadRecord[]): string {
     .filter(([n]) => n > 0)
     .map(([n, words]) => `${String(n)} ${words}`)
     .join(' · ')
+}
+
+/**
+ * A stack of download rows. Rows on the page at its first paint are there at
+ * once (they come from the device, spec §5 "Motion"); a row added later — a
+ * new download — rises in.
+ */
+function RowList({ children }: { children: ReactNode }) {
+  return (
+    <Stagger appear={false} className="flex flex-col gap-0.5">
+      {children}
+    </Stagger>
+  )
 }
 
 function TripGroup({
@@ -468,22 +527,12 @@ function TripGroup({
   return (
     <section
       aria-label={`Trip · ${show}`}
-      className={cx(
-        'rounded-card border-[0.5px] border-[var(--arc-border)] sm:p-1.5',
-        elsewhere && 'opacity-70',
-      )}
+      className={cx(PANEL_CLASS, 'p-1.5 sm:p-2', elsewhere && 'opacity-70')}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 pt-2.5 pb-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 pt-3 pb-1.5">
         <div className="min-w-0">
-          <h2
-            className={cx(
-              'text-[16px] font-medium',
-              elsewhere ? 'text-[var(--arc-text-muted)]' : 'text-[var(--arc-text)]',
-            )}
-          >
-            {heading}
-          </h2>
-          <p className="text-[13px] text-[var(--arc-text-muted)] tabular-nums">
+          <h2 className={cx(PANEL_HEADING, elsewhere && 'text-muted')}>{heading}</h2>
+          <p className="mt-0.5 text-[13px] text-muted tabular-nums">
             {elsewhere
               ? KEPT_ELSEWHERE
               : first === undefined
@@ -492,34 +541,32 @@ function TripGroup({
           </p>
         </div>
         {active ? (
-          <button
-            type="button"
+          <Button
+            {...ROW_BUTTON}
             aria-expanded={confirming}
-            className={buttonClass('chip', 'px-4 text-[13px]')}
             onClick={() => {
               cancel.reset()
               setConfirming(!confirming)
             }}
           >
             Cancel trip
-          </button>
+          </Button>
         ) : null}
       </div>
       {confirming && active ? (
         <div
           role="group"
           aria-label="Cancel this trip?"
-          className="mx-3.5 my-2 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-4"
+          className={cx(CONFIRM_CLASS, 'mx-2 my-2 sm:mx-3.5')}
         >
-          <p className="text-[14px] text-[var(--arc-text)]">Cancel this trip?</p>
-          <p className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
+          <p className="text-[14px] font-medium text-text">Cancel this trip?</p>
+          <p className="mt-1 text-[13px] leading-[1.5] text-muted">
             Episodes already on this device stay. Arc stops fetching the rest.
           </p>
-          <div className="mt-3 flex gap-2.5">
-            <button
-              type="button"
+          <div className="mt-3.5 flex flex-wrap gap-2.5">
+            <Button
+              variant="danger"
               disabled={cancel.isPending}
-              className={buttonClass('danger')}
               onClick={() => {
                 cancel.mutate(
                   { tripId, animeId },
@@ -532,25 +579,25 @@ function TripGroup({
               }}
             >
               {cancel.isPending ? 'Cancelling…' : 'Cancel trip'}
-            </button>
-            <button
-              type="button"
-              className={buttonClass('chip')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
               onClick={() => {
                 setConfirming(false)
               }}
             >
               Keep the trip
-            </button>
+            </Button>
           </div>
           {cancel.isError ? (
-            <p role="alert" className="mt-2 text-[13px] text-[var(--arc-error)]">
+            <p role="alert" className="mt-2 text-[13px] text-error">
               Could not cancel the trip. Try again when Arc is reachable.
             </p>
           ) : null}
         </div>
       ) : null}
-      <RowGroup>{records.map(renderRow)}</RowGroup>
+      <RowList>{records.map(renderRow)}</RowList>
     </section>
   )
 }
@@ -603,14 +650,10 @@ export function Downloads() {
 
   return (
     <section>
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
-        Downloads
-      </h1>
-      <p className="mt-2.5 max-w-[66ch] text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {LEDE}
-      </p>
+      <h1 className={TITLE_CLASS}>Downloads</h1>
+      <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{LEDE}</p>
 
-      <div className="mt-7 flex max-w-[1080px] flex-col gap-6">
+      <div className="mt-8 flex max-w-[1080px] flex-col gap-6">
         {items.length === 0 ? null : <RemoveWatchedSwitch />}
         {groups.map(([tripId, group]) => (
           <TripGroup
@@ -637,14 +680,16 @@ export function Downloads() {
             }
           />
         ) : loose.length === 0 ? null : (
-          <RowGroup>{loose.map(renderRow)}</RowGroup>
+          <div className={cx(PANEL_CLASS, 'p-1.5 sm:p-2')}>
+            <RowList>{loose.map(renderRow)}</RowList>
+          </div>
         )}
 
         {elsewhere.length === 0 ? null : (
           <section aria-labelledby="kept-elsewhere" className="flex flex-col gap-3">
             <h2
               id="kept-elsewhere"
-              className="text-[13px] font-medium tracking-[0.02em] text-[var(--arc-text-muted)] uppercase"
+              className="text-[12px] font-semibold tracking-[0.1em] text-muted uppercase"
             >
               {KEPT_ELSEWHERE}
             </h2>
@@ -663,7 +708,7 @@ export function Downloads() {
         <StorageCard used={used} />
         {canDownloadInApp() && me !== undefined && me !== null ? <SendReport /> : null}
 
-        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[13px] text-[var(--arc-text-muted)]">
+        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[13px] leading-[1.5] text-muted marker:text-hairline-strong">
           {NOTES.map((note) => (
             <li key={note}>{note}</li>
           ))}

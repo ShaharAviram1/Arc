@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ErrorState } from '@/components/ErrorState'
 import {
+  Button,
   buttonClass,
+  chipToneClass,
   cx,
   EmptyState,
   Eyebrow,
@@ -10,13 +12,13 @@ import {
   FOCUS_RING,
   inputClass,
   Skeleton,
+  type ChipTone,
 } from '@/components/ui'
 import {
   formatMalDate,
   formatMalValue,
   MAL_CAUSE_LABELS,
   MAL_FIELD_LABELS,
-  MAL_WRITE_STATUS_CLASSES,
   MAL_WRITE_STATUS_LABELS,
   malErrorMessage,
   malLinkErrorMessage,
@@ -29,6 +31,7 @@ import {
   useUnlinkMal,
   type MalStatus,
   type MalWrite,
+  type MalWriteStatus,
 } from '@/lib/mal'
 
 /** What Arc does with a MAL account, said once, before anyone authorises it. */
@@ -50,14 +53,30 @@ const LINKED_MESSAGE = 'MyAnimeList connected.'
 
 const EMPTY_LOG = 'Nothing written to MyAnimeList yet.'
 
-/** The glass secondary every control on this page wears. */
-const glassButtonClass = buttonClass('chip')
+/** The glass pill every control on this page wears. */
+const glassButtonClass = buttonClass('secondary', undefined, { size: 'md' })
 
-/** The one white action: connecting the account. */
+/** The one teal action: connecting the account. */
 const connectButtonClass = buttonClass('primary')
 
-/** Revert is a chip — small, reversible, and never the loudest thing in a row. */
-const revertChipClass = buttonClass('chip', 'h-9 px-3.5 text-[13px]')
+/** The page title, in the redesign's display type (as on My List and Browse). */
+const TITLE_CLASS =
+  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+
+/** The quiet surface the account panel and the log sit on. */
+const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'
+
+/**
+ * A write's state as a state chip (M22): its words are
+ * `MAL_WRITE_STATUS_LABELS`, so no state is told by colour alone. A skipped
+ * write is the FR-M4 rule working, not a failure, so it reads as quiet.
+ */
+const WRITE_STATUS_TONE: Record<MalWriteStatus, ChipTone> = {
+  ok: 'ready',
+  pending: 'airing',
+  failed: 'failed',
+  skipped: 'soon',
+}
 
 /** The three sets of rows the log offers; `all` sends no `status` filter. */
 const LOG_FILTERS = ['all', 'failed', 'pending'] as const
@@ -113,15 +132,20 @@ function useLinkOutcome(): Notice | null {
 
 function NoticeBanner({ notice }: { notice: Notice }) {
   const isError = notice.kind === 'error'
-  const tone = isError
-    ? 'border-[color-mix(in_srgb,var(--arc-error)_32%,transparent)] bg-[color-mix(in_srgb,var(--arc-error)_8%,transparent)] text-[var(--arc-error)]'
-    : 'border-[color-mix(in_srgb,var(--arc-ok)_32%,transparent)] bg-[color-mix(in_srgb,var(--arc-ok)_8%,transparent)] text-[var(--arc-ok)]'
-
   return (
     <p
       role={isError ? 'alert' : 'status'}
-      className={`mt-6 rounded-card border-[0.5px] px-4 py-3 text-[14px] ${tone}`}
+      className={cx(
+        'mt-6 flex items-start gap-3 rounded-card border-[0.5px] bg-surface px-4 py-3.5 text-[14px] text-text',
+        isError
+          ? 'border-[color-mix(in_srgb,var(--arc-error)_28%,transparent)]'
+          : 'border-[rgba(47,214,195,0.32)]',
+      )}
     >
+      <span
+        aria-hidden
+        className={cx('mt-[5px] h-2 w-2 shrink-0 rounded-full', isError ? 'bg-error' : 'bg-accent')}
+      />
       {notice.text}
     </p>
   )
@@ -154,10 +178,8 @@ function ConnectButton({ label, className }: { label: string; className: string 
 
 function NotLinked() {
   return (
-    <div className="mt-6 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px]">
-      <p className="max-w-[66ch] text-[16px] leading-[1.6] text-[var(--arc-text-muted)]">
-        {LINK_EXPLANATION}
-      </p>
+    <div className={cx(PANEL_CLASS, 'mt-8 p-5 sm:p-7')}>
+      <p className="max-w-[66ch] text-[15px] leading-[1.65] text-soft">{LINK_EXPLANATION}</p>
       <div className="mt-6">
         <ConnectButton label="Connect MyAnimeList" className={connectButtonClass} />
       </div>
@@ -190,17 +212,16 @@ function DisconnectControl() {
 
   return (
     <span className="flex flex-wrap items-center gap-2.5">
-      <span className="text-[14px] text-[var(--arc-text)]">Really disconnect?</span>
-      <button
-        type="button"
-        className={buttonClass('danger')}
+      <span className="text-[14px] font-medium text-text">Really disconnect?</span>
+      <Button
+        variant="danger"
         disabled={unlink.isPending}
         onClick={() => {
           unlink.mutate()
         }}
       >
         Yes
-      </button>
+      </Button>
       <button
         type="button"
         className={glassButtonClass}
@@ -240,13 +261,13 @@ function LinkedPanel({ status }: { status: MalStatus }) {
   const push = useMalPush()
 
   return (
-    <div className="mt-6 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px]">
+    <div className={cx(PANEL_CLASS, 'mt-8 p-5 sm:p-7')}>
       {status.needs_relink ? (
         <div
           role="alert"
-          className="mb-5 rounded-card border-[0.5px] border-[color-mix(in_srgb,var(--arc-warn)_36%,transparent)] bg-[color-mix(in_srgb,var(--arc-warn)_9%,transparent)] p-4"
+          className="mb-6 rounded-[16px] border-[0.5px] border-[rgba(245,196,81,0.38)] bg-amber-wash p-4"
         >
-          <p className="text-[14px] text-[var(--arc-warn)]">{NEEDS_RELINK}</p>
+          <p className="text-[14px] leading-[1.55] text-amber">{NEEDS_RELINK}</p>
           <div className="mt-3">
             <ConnectButton label="Reconnect" className={glassButtonClass} />
           </div>
@@ -254,13 +275,15 @@ function LinkedPanel({ status }: { status: MalStatus }) {
       ) : null}
 
       <Eyebrow>Connection</Eyebrow>
-      <p className="mt-2 text-[16px] text-[var(--arc-text)]">
+      <p className="mt-2 text-[16px] text-soft">
         Connected as{' '}
-        <span className="font-medium">{status.mal_username ?? 'your MyAnimeList account'}</span>
+        <span className="font-display text-[18px] font-semibold text-text">
+          {status.mal_username ?? 'your MyAnimeList account'}
+        </span>
       </p>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <span className="text-[14px] text-[var(--arc-text-muted)]">
+      <div className="mt-5 flex flex-wrap items-center gap-3 border-t-[0.5px] border-hairline pt-5">
+        <span className="mr-auto text-[14px] text-muted tabular-nums">
           Last import: {formatMalDate(status.last_import_at)}
         </span>
         <button
@@ -289,7 +312,7 @@ function LinkedPanel({ status }: { status: MalStatus }) {
       </div>
 
       {status.failed_writes > 0 ? (
-        <p className="mt-4 text-[14px] text-[var(--arc-error)]">
+        <p className="mt-4 text-[14px] text-error">
           {status.failed_writes === 1
             ? '1 write failed and was not applied.'
             : `${String(status.failed_writes)} writes failed and were not applied.`}
@@ -320,16 +343,17 @@ function RevertButton({ write }: { write: MalWrite }) {
 
   return (
     <>
-      <button
-        type="button"
-        className={revertChipClass}
+      {/* Small, reversible, and never the loudest thing in a row. */}
+      <Button
+        variant="secondary"
+        size="sm"
         disabled={revert.isPending}
         onClick={() => {
           revert.mutate(write.id)
         }}
       >
         Revert
-      </button>
+      </Button>
       {revert.isError ? (
         <span role="alert" className={`mt-1.5 block ${FIELD_ERROR_CLASS}`}>
           {malErrorMessage(revert.error)}
@@ -347,44 +371,43 @@ function WriteRow({ write }: { write: MalWrite }) {
   // A skipped row's note is an explanation and a pending row's note is the
   // last attempt's error while it is still being retried; only a final
   // failure reads as an error.
-  const noteClass =
-    write.status === 'failed' ? 'text-[var(--arc-error)]' : 'text-[var(--arc-text-muted)]'
+  const noteClass = write.status === 'failed' ? 'text-error' : 'text-muted'
 
   return (
-    <tr className="border-t-[0.5px] border-[var(--arc-border)]">
-      <td className="px-3.5 py-3 whitespace-nowrap tabular-nums text-[var(--arc-text-muted)]">
+    <tr className="border-t-[0.5px] border-hairline align-top">
+      <td className="px-4 py-3.5 whitespace-nowrap text-muted tabular-nums">
         {formatMalDate(write.created_at)}
       </td>
-      <td className="px-3.5 py-3 text-[var(--arc-text)]">
+      <td className="px-4 py-3.5 font-medium text-text">
         {write.anime === null ? (
-          <span className="text-[var(--arc-text-muted)]">{title}</span>
+          <span className="font-normal text-muted">{title}</span>
         ) : (
           <Link
             to={`/anime/${String(write.anime.id)}`}
-            className={cx('hover:underline', FOCUS_RING)}
+            className={cx('rounded-thumb hover:underline', FOCUS_RING)}
           >
             {title}
           </Link>
         )}
       </td>
-      <td className="px-3.5 py-3 text-[var(--arc-text-muted)]">{MAL_FIELD_LABELS[write.field]}</td>
-      <td className="px-3.5 py-3 whitespace-nowrap tabular-nums text-[var(--arc-text)]">
+      <td className="px-4 py-3.5 text-muted">{MAL_FIELD_LABELS[write.field]}</td>
+      <td className="px-4 py-3.5 whitespace-nowrap text-text tabular-nums">
         {formatMalValue(write.field, write.old_value)} →{' '}
         {formatMalValue(write.field, write.new_value)}
       </td>
-      <td className="px-3.5 py-3 text-[var(--arc-text-muted)]">{MAL_CAUSE_LABELS[write.cause]}</td>
-      <td className="px-3.5 py-3">
-        <span
-          title={note ?? undefined}
-          className={`inline-block rounded-full border-[0.5px] px-2.5 py-0.5 text-[12px] ${MAL_WRITE_STATUS_CLASSES[write.status]}`}
-        >
+      <td className="px-4 py-3.5 text-muted">{MAL_CAUSE_LABELS[write.cause]}</td>
+      <td className="px-4 py-3">
+        {/* The chip's classes on a plain span, so the note rides on it as a tooltip. */}
+        <span title={note ?? undefined} className={chipToneClass(WRITE_STATUS_TONE[write.status])}>
           {MAL_WRITE_STATUS_LABELS[write.status]}
         </span>
         {note === null ? null : (
-          <span className={`mt-1.5 block text-[13px] ${noteClass}`}>{note}</span>
+          <span className={cx('mt-1.5 block max-w-[32ch] text-[13px] leading-[1.45]', noteClass)}>
+            {note}
+          </span>
         )}
       </td>
-      <td className="px-3.5 py-3 text-right">
+      <td className="px-4 py-2.5 text-right">
         {write.revertible ? <RevertButton write={write} /> : null}
       </td>
     </tr>
@@ -400,7 +423,7 @@ function WriteLog() {
   return (
     <section className="mt-14">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
+        <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
           Write log
         </h2>
         <select
@@ -429,29 +452,29 @@ function WriteLog() {
       ) : data.length === 0 ? (
         <EmptyState className="mt-5" message={EMPTY_LOG} />
       ) : (
-        <div className="mt-5 overflow-x-auto rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)]">
+        <div className={cx(PANEL_CLASS, 'mt-5 overflow-x-auto')}>
           <table className="w-full min-w-[48rem] text-left text-[14px]">
-            <thead className="text-[12px] font-semibold tracking-[0.08em] text-[var(--arc-text-muted)] uppercase">
+            <thead className="text-[12px] font-semibold tracking-[0.1em] text-muted uppercase">
               <tr>
-                <th scope="col" className="px-3.5 py-3 font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 font-semibold">
                   When
                 </th>
-                <th scope="col" className="px-3.5 py-3 font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 font-semibold">
                   Show
                 </th>
-                <th scope="col" className="px-3.5 py-3 font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 font-semibold">
                   Field
                 </th>
-                <th scope="col" className="px-3.5 py-3 font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 font-semibold">
                   Change
                 </th>
-                <th scope="col" className="px-3.5 py-3 font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 font-semibold">
                   Cause
                 </th>
-                <th scope="col" className="px-3.5 py-3 font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 font-semibold">
                   Status
                 </th>
-                <th scope="col" className="px-3.5 py-3 text-right font-semibold">
+                <th scope="col" className="px-4 pt-4 pb-3 text-right font-semibold">
                   Revert
                 </th>
               </tr>
@@ -479,9 +502,7 @@ export function Mal() {
 
   return (
     <section className="mx-auto max-w-5xl">
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
-        MyAnimeList
-      </h1>
+      <h1 className={TITLE_CLASS}>MyAnimeList</h1>
 
       {notice === null ? null : <NoticeBanner notice={notice} />}
 

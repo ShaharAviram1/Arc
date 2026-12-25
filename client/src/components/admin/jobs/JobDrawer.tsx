@@ -16,7 +16,6 @@ import {
   attemptsLabel,
   formatRelativeTime,
   prettyPayload,
-  useAdminUsers,
   useJobDetail,
   type JobDetail,
   type JobTypeInfo,
@@ -62,13 +61,6 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
       ))}
     </dl>
   )
-}
-
-/** The admin who asked, by address when the accounts list knows them. */
-function StoppedBy({ id }: { id: number }) {
-  const users = useAdminUsers()
-  const email = users.data?.find((account) => account.id === id)?.email
-  return <span>{email ?? `user #${String(id)}`}</span>
 }
 
 function LogTail({ text }: { text: string }) {
@@ -145,11 +137,9 @@ function DetailBody({ job, info }: { job: JobDetail; info: JobTypeInfo | undefin
               ['Asked', <When key="a" at={job.stop_requested_at} />],
               [
                 'By',
-                job.stop_requested_by === null ? (
-                  '—'
-                ) : (
-                  <StoppedBy key="b" id={job.stop_requested_by} />
-                ),
+                job.stop_requested_by === null
+                  ? '—'
+                  : (job.stop_requested_by_email ?? `user #${String(job.stop_requested_by)}`),
               ],
             ]}
           />

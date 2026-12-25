@@ -16,7 +16,8 @@
  * is already refetching does not collect a queue of clicks.
  */
 
-import { buttonClass } from '@/components/ui/styles'
+import { Button } from '@/components/ui/Button'
+import { cx } from '@/components/ui/styles'
 
 const RETRY_LABEL = 'Try again'
 
@@ -30,28 +31,37 @@ export interface ErrorStateProps {
   className?: string
 }
 
+/**
+ * M22: a calm panel rather than a red box — the surface and hairline every
+ * panel wears, the error hue kept to a small mark and a tinted edge, the
+ * sentence in body type, and one glass pill as the way out.
+ */
 export function ErrorState({ message, onRetry, pending = false, className }: ErrorStateProps) {
   return (
     <div
       role="alert"
-      className={`rounded-card border-[0.5px] border-[color-mix(in_srgb,var(--arc-error)_32%,transparent)] bg-[color-mix(in_srgb,var(--arc-error)_8%,transparent)] p-5 ${className ?? ''}`}
+      className={cx(
+        'rounded-card border-[0.5px] border-[color-mix(in_srgb,var(--arc-error)_28%,transparent)] bg-surface p-5',
+        className,
+      )}
     >
-      <p className="flex items-start gap-2.5 text-[14px] text-[var(--arc-error)]">
+      <p className="flex items-start gap-3 text-[15px] leading-[1.55] text-text">
         <span
           aria-hidden
-          className="mt-[6px] h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--arc-error)]"
+          className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-error shadow-[0_0_0_4px_color-mix(in_srgb,var(--arc-error)_18%,transparent)]"
         />
         {message}
       </p>
       {onRetry === undefined ? null : (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
           disabled={pending}
           onClick={onRetry}
-          className={buttonClass('chip', 'mt-3.5')}
+          className="mt-4 ml-5"
         >
           {RETRY_LABEL}
-        </button>
+        </Button>
       )}
     </div>
   )

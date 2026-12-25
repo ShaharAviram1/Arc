@@ -231,10 +231,19 @@ nothing depends on it — every page that reacts to an event also polls.
   - **Release.** `POST /api/jobs/{id}/release {then: requeue|cancel}`:
     allowed only for a running job whose worker heartbeat is stale or whose
     `stop_requested_at` is more than 60 s old, else 409; `runner._reclaim`-
-    style guarded updates. The only way out for a stuck `never` job; its
-    policy's `release_warning` ("The old run may still complete its step
-    outside Arc; Cancel is the safe choice.") is in `GET /api/jobs/types` for
-    the dialog. Release with `cancel` sets `payload.stop_cleanup_pending`;
+    style guarded updates. The only way out for a stuck `never` job. Every
+    type's policy has a `release_warning` (T12b), in `GET /api/jobs/types` for
+    the dialog: `DUPLICATE_RUN_WARNING` ("If the worker is in fact still
+    running it, the job may run twice (its handler is safe to run again).")
+    for an interruptible type, and for a `never` type "The old run may still
+    complete its step outside Arc; Cancel is the safe choice." followed by
+    the same sentence. Every job row (`JobOut`, and so the list, the detail
+    and every action's answer) carries `releasable` — `queue.releasable`
+    itself, the function the route refuses with, against the heartbeat as
+    that request sees it — `release_opens_at` (`queue.release_opens_at`: the
+    stop plus 60 s for a running job with a stop pending, else null; the
+    rule's one copy uses it) and `stop_requested_by_email` (one `users`
+    lookup per response; null when nobody asked or the account is gone). Release with `cancel` sets `payload.stop_cleanup_pending`;
     the worker's stop watcher runs `runner.clean_up_released` at start-up and
     every `RELEASED_CLEANUP_SECONDS` (30 s): each flagged `cancelled` row is
     locked (`SKIP LOCKED`), the type's `on_stop` hook runs with
@@ -279,6 +288,42 @@ nothing depends on it — every page that reacts to an event also polls.
     the type the same way. The last run per type is a `LATERAL … LIMIT 1`
     over the known types, served by `ix_jobs_type_last_run`. `compute_wants`
     run by hand computes exactly the scheduled rule.
+  - **The Admin page and Users tab as built (M22 T12b).** `pages/Admin.tsx`:
+    a Sora title, the explanation, the review-queue line, then — on every
+    tab — the paused-types chip (`useJobsSummary(HEADER_REFETCH_MS)`, a 60 s
+    poll sharing the summary's cache entry with the Jobs tab's 15 s one; the
+    types' labels through `useJobTypeLabels`, enabled only while something is
+    paused and not polled), and the five sections as a `Segmented` named
+    "Admin sections" (the same buttons, `aria-pressed`, `?tab=` as before;
+    it scrolls sideways inside itself at 390 px). Every tab but Jobs is on
+    the M22 tokens; the shared pieces in `components/admin/ui.tsx` and
+    `styles.ts` carry the look: `panelClass` is `CARD_CLASS` with padding,
+    `TableScroll` a card that scrolls sideways, `SectionHeading` Sora, `Pill`
+    a state chip (`chipToneClass`: ok → ready, warn → airing, bad → failed,
+    busy → on-device, muted → soon; words always), the primary a teal pill;
+    the disk bar draws with `scaleX`. Users tab (FR-E3): a **Last reset
+    email** column (`last_reset_sent_at`, "never"); **Reset password** on
+    every active account (none on a deactivated one) opens
+    `PasswordResetDialog` (the jobs `Dialog`): **Copy a link** or, only while
+    `GET /api/admin/email` says `configured`, **Email it to <address>**
+    (otherwise one sentence says the link can only be copied), and **Valid
+    for (hours)** 1..72, default 24, checked client-side (a whole number in
+    range, else the field says so and submit is off). The request's answer
+    lives only in the dialog body's own mutation (`useCreatePasswordReset`,
+    `gcTime: 0`, reset on unmount): the URL is shown once with Copy and the
+    shown-once note, never written to the query cache or logged, and gone
+    when the dialog closes; reopening is a fresh form. A 202 says the link
+    is being emailed and that the send is in Jobs; every 4xx (409
+    deactivated, 409 email not configured) is shown inline in the dialog.
+    Invites: **Send by email** (a checkbox) appears only when an address is
+    typed and email is configured, and adds `send_email: true` (the body is
+    otherwise exactly as before); an emailed answer shows a note instead of a
+    link. A **Delivery** column reads "link", "emailed" with "sent <date>",
+    or "not sent" with the hint to look in Jobs or revoke and re-issue. The
+    **Account email** panel (`EmailPanel`) shows configured or not, host,
+    port, TLS and from (never a password), and **Send a test email** (only
+    while configured): 202 → "queued as job #N … look at that job in Jobs";
+    a 409 is shown. Renamed labels: none.
   - **Log tail.** `run_job` sets a `contextvars` run key; a logging handler
     (`arc/services/jobs/logtail.py`, on the root logger) keeps a 50-line
     deque and the highest level logged per run, and `_finish` writes it to
@@ -313,23 +358,24 @@ nothing depends on it — every page that reacts to an event also polls.
     a `never` type shows its `stop_reason` and "Stop records the request
     without interrupting it." plus the server's `RELEASE_LATER` sentence, and
     the expected 409 is shown under the row. Release is shown enabled when
-    the client computes the server's `releasable` rule (worker not alive in
-    the summary, or `stop_requested_at` + 60 s passed; a timer re-renders the
-    row when the 60 s run out) and shown disabled with "Release opens at
-    <time>" while a stop is younger; the server re-checks and its 409 is
-    shown. The Release dialog shows `release_warning` (never types) and the
-    spec's duplicate-run sentence, offers requeue or cancel (cancel
+    the row says `releasable`, or once the server's `release_opens_at` has
+    passed (a timer re-renders the row then, so it opens without waiting for
+    the poll; since T12b the client has no copy of the rule, no 60 s constant
+    and no worker-alive input), disabled while the type's policy has not
+    loaded, and shown disabled with "Release opens at <time>" while a stop
+    is younger; the server re-checks and its 409 is shown. The Release
+    dialog shows the type's `release_warning` (the server's, for every type), offers requeue or cancel (cancel
     preselected for a `never` type, requeue otherwise), and needs the job's
     number typed. The Recurring panel lists each recurring type with its
     schedule, last run, next run (or "unknown"/"paused") and Run now, with a
     distinct message for 202, `already_queued` and `already_running`. The
     Job types panel groups types by the server's group with counts and a
     Pause toggle (a confirmation quoting `pause_warning`; Resume is direct),
-    or the `pause_refusal` for a type that may not be paused. A chip
-    "Paused: <labels>" (from the summary's `paused_types`) sits at the top of
-    the tab. The detail drawer shows the status, attempts, priority, worker,
-    every timestamp, the stop (when and by whom, by address from
-    `/api/users`), the payload pretty-printed, the full last error and the
+    or the `pause_refusal` for a type that may not be paused. The chip
+    "Paused: <labels>" (`PausedTypesChip`, from the summary's
+    `paused_types`) is in the Admin header since T12b, not on the tab. The detail drawer shows the status, attempts, priority, worker,
+    every timestamp, the stop (when, and by whom from the row's
+    `stop_requested_by_email`, else "user #<id>"), the payload pretty-printed, the full last error and the
     `log_tail` (monospace, scrollable, Copy). Dialogs are portalled,
     `role="dialog"` `aria-modal`, focus moves in and is trapped, Escape and a
     backdrop click close, focus returns to the opener; they enter and leave
@@ -3149,6 +3195,55 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   `chromeShown`, else 0. The top bar never moves subtitles. The doc block at
   the top of `Player.tsx` about burned subtitles under a 12 px bar is
   superseded. Given up: the viewer's iOS system caption style.
+- **The player's chrome, as built (M22 T9, spec §5 Player, FR-S5).**
+  Glass pills over the picture, no panel: white at 12 % with a 12 px
+  backdrop blur each, never a blurred layer on another (menus are opaque).
+  *Top bar*: back (48 px, 44 on a phone), the title in Sora over
+  "Episode N · title", the **rendition chip** (`renditionChip`: "720p ·
+  original" for a remux, "· converted" for the burn-in transcode plus its
+  subtitle language "in the picture", "Device copy" for a file; `md` and up)
+  and `OfflineButton variant="player"` restyled to the same glass. *Centre
+  transport*: ±10 s discs (52/60 px) and the teal play disc (72/88 px), with
+  the `Episodes` nav's two links laid over the row's ends (after the
+  transport in the document). *Bottom block* = `barRef`, `role="group"`
+  "Player controls": the scrubber (6 px track, 44 px hit area, live front in
+  amber, buffered, played in teal, knob) over the pills — **Skip 1:25**
+  (`skip(85)` through `seekTo`, so a live stream's front still governs it;
+  shown while `position < 300` and 85 s ahead is inside the episode),
+  **Mark watched** (same three states and names, a disc on a phone, words
+  from `sm`), then **CC** (name "Subtitles", the language as `aria-hidden`
+  text from `md`), the **audio chip** (`Audio · Japanese` via
+  `Intl.DisplayNames`, a non-interactive span, `md` and up), the **speed
+  menu** (`player/SpeedMenu.tsx`: a menu button "Speed 1×" over
+  `role="menu"` of `menuitemradio` 0.75–2; arrows/Home/End/Enter/Space/
+  Escape/Tab, focus returns to the pill, every handled key
+  `preventDefault`ed so the window shortcuts skip it; the rate is set as
+  `playbackRate` and `defaultPlaybackRate`, re-applied on `loadedmetadata`,
+  held for this playback only — nothing stored or sent; open holds the
+  chrome) and fullscreen. Every control ≥ 44 px; the bars sit inside the
+  safe-area insets. *Motion*: the washes and the centre fade, the top bar
+  and the bottom block fade and slide 8 px (`m.div`, `initial={false}`,
+  200 ms, opacity and transform only; `MotionProvider` skips it under
+  reduced motion). The block stays mounted while hidden and its slide is a
+  transform, so `useBarClearance` (offsets) measures it where it rests: the
+  subtitles (via `HlsVideo`), the toast shelf, the end card and the fatal
+  strip all sit at its measured top + 16 px (fallbacks before a
+  measurement). The page measures through a container element held in
+  state, because `PlayerView` mounts on its loading view. *End card*: a
+  glass card bottom-right above the block with an "Up next" kicker; once
+  the media has **ended** and Next episode is on offer it reads "Next in
+  N s" with a 40 px ring (`CountdownRing`: `stroke-dashoffset` from the
+  seconds left, overridden by the `arc-countdown` keyframes the length of the
+  countdown unless reduced motion) and at zero opens the next episode —
+  **only when it is ready** (`next.ready`, which `loadPlayInfo` also sets
+  for a downloaded neighbour). The countdown never demands: a next episode
+  that is only fetchable gets the ordinary Next button and no countdown,
+  and only the press demands it (the acquisition non-negotiable; fix round,
+  2026-12-25). The primary keeps its name "Next episode". No countdown for
+  Next season, with no next episode, after a report or mark that answered
+  `rewatch_ended` (the pass's last episode), or once playback starts again
+  after the end. Keep watching and Escape cancel it with the card. This
+  replaces "`ended` advances nothing on its own" below.
 - **`/play` for any aired episode (M21 T4, spec FR-A14, FR-W7).**
   `GET /api/episodes/{id}/play` (`api/playback.py`) answers in this order:
   an open demand of the caller's → waiting (`pending`); a trip copy the
@@ -6077,11 +6172,11 @@ Mutating requests must carry an allowed `Origin`.
 | `POST /api/users/{id}/password-reset` | admin | **M22** (FR-E3): body `{deliver: link\|email (default link), expires_in_hours: 1..72 (default 24)}` → `{url, expires_at, emailed}`. `link` → **201** with the URL, shown once; `email` → **202** with `url: null` (the `password_reset_email` job for that reset row, payload `{reset_id, ttl_minutes}`), or 409 `email is not configured`; 409 `this account is deactivated`; 404 unknown. Either way the user's other unused links die. `UserAdminOut` (the listing and the PATCH answer) carries `last_reset_sent_at`. Origin required |
 | `GET /api/admin/email`, `POST /api/admin/email/test` | admin | **M22** (FR-E1, `api/admin_email.py`): GET → `{configured, host, port, tls, from}`, never the password; POST queues an `email_test` job (one attempt, deduplicated per admin) that sends the test message to the calling admin's own address → 202 `{job_id}` (409 `email is not configured`). Origin required on the POST |
 | `PATCH /api/users/me` | any | change own timezone (IANA, validated) |
-| `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}` | admin | job queue; the listing takes `status=`, `type=`, `limit=` (≤ 200), `offset=`, newest id first; **M22** (FR-D6): `stuck=1` (§2 "Job control"), `POST` accepts only `manual_enqueue` types (else 422 "not a job that can be queued by hand"), `JobOut` carries `stop_requested_at` and `stop_requested_by`; `log_tail` only in `GET /api/jobs/{id}` (`JobDetailOut`); a recurring type queued by hand dedupes on its type; and `GET /api/jobs/summary` adds `paused_types` |
+| `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}` | admin | job queue; the listing takes `status=`, `type=`, `limit=` (≤ 200), `offset=`, newest id first; **M22** (FR-D6): `stuck=1` (§2 "Job control"), `POST` accepts only `manual_enqueue` types (else 422 "not a job that can be queued by hand"), `JobOut` carries `stop_requested_at` and `stop_requested_by`, and since T12b `stop_requested_by_email`, `releasable` (the release rule's own function, against this request's heartbeat) and `release_opens_at` (stop + 60 s, or null) — on the list, the detail and every action's answer; `log_tail` only in `GET /api/jobs/{id}` (`JobDetailOut`); a recurring type queued by hand dedupes on its type; and `GET /api/jobs/summary` adds `paused_types` |
 | `GET /api/jobs/summary` | admin | `{by_status: {pending, running, done, failed, cancelled}, by_type_pending: {type: count}, worker: {heartbeat_at, alive}}` — `alive` is the heartbeat file younger than 90 s, the same decision the container healthcheck makes; **M22**: also `paused_types` |
 | `POST /api/jobs/{id}/retry`, `POST /api/jobs/{id}/cancel` | admin | 200 `JobOut`. Retry: `failed`/`cancelled` → `pending`, `attempts` 0, `run_after` now, lock and finish timestamps cleared, `last_error` kept. Cancel: `pending` → `cancelled`. 409 for any other status (a `running` job cannot be stopped safely), 404 unknown. **M22**: a running job is stopped with `…/stop` below, not cancel |
 | `POST /api/jobs/{id}/stop`, `POST /api/jobs/{id}/release`, `POST /api/jobs/{id}/run-now` | admin | **M22** (FR-D6, §2 "Job control"). Stop: pending → cancelled (200 `JobOut`); running `interrupt` type → stop requested (**202**); a running `never` type → the request is kept and 409 with the reason sentence plus "You may release it if it has not finished in 60 s.". Release body `{then: requeue\|cancel}`: only for a running job with a stale heartbeat or a stop older than 60 s, else 409. Release `cancel` marks the row for its type's stop cleanup, which the worker runs. Run now: pending only (checked before the pause), `run_after = now`, `priority = min(priority, 1)`; 409 when the type is paused. 404 unknown. Origin required |
-| `GET /api/jobs/types`, `PUT`/`DELETE /api/jobs/types/{type}/pause`, `POST /api/jobs/recurring/{type}/run` | admin | **M22** (FR-D6): per type the policy (`label`, `group`, `stop`, `stop_reason`, `stop_cleanup`, `pausable`, `pause_warning`, `pause_refusal`, `recurring {priority, schedule}`, `manual_enqueue`, `release_warning`), `paused`, `paused_at`, pending and running counts, `last_run {status, finished_at}`, `next_run_at` (from `worker.schedule.json`, null when missing). Pause/unpause → 204, idempotent; refused for a type whose policy is not `pausable`, 404 unknown type. Recurring run → 202 `RecurringRunOut` when it queued a new row, 200 with `already_queued` or `already_running` when one was there (deduplicated on the type), 409 when not recurring or paused. Origin required on the writes |
+| `GET /api/jobs/types`, `PUT`/`DELETE /api/jobs/types/{type}/pause`, `POST /api/jobs/recurring/{type}/run` | admin | **M22** (FR-D6): per type the policy (`label`, `group`, `stop`, `stop_reason`, `stop_cleanup`, `pausable`, `pause_warning`, `pause_refusal`, `recurring {priority, schedule}`, `manual_enqueue`, `release_warning` — non-null for every type since T12b), `paused`, `paused_at`, pending and running counts, `last_run {status, finished_at}`, `next_run_at` (from `worker.schedule.json`, null when missing). Pause/unpause → 204, idempotent; refused for a type whose policy is not `pausable`, 404 unknown type. Recurring run → 202 `RecurringRunOut` when it queued a new row, 200 with `already_queued` or `already_running` when one was there (deduplicated on the type), 409 when not recurring or paused. Origin required on the writes |
 | `GET /api/settings`, `PUT /api/settings` | admin | the rules editor (FR-D2, FR-T5): `{values, defaults, overrides[{anime_id, title, preferred_groups, resolution}]}` for every `DEFAULT_SETTINGS` key. PUT takes a partial object of those keys and writes only what it names; 422 `{detail: [{loc: ["body", key], msg, type}]}` for an unknown key or a refused value (resolutions ∈ 2160p/1080p/720p/480p and fallback ≠ preferred — enforced only when the patch names one of the two, so a hand-edited collision does not block unrelated edits — N 0..10, K 0..50, G and D 0..365, ≤ 20 groups of ≤ 64 chars de-duplicated case-insensitively, languages 2–8 lowercase letters/dashes). Writing `acquisition_paused` goes through the same `set_paused` the pause button uses, and clearing it enqueues `compute_wants` in the same transaction, so unpausing from the editor and from the button do the same thing. Overrides are **editable** since M16 (the two routes below); listing them here is what makes the global rules page honest about the shows that do not follow it. `min_free_gb` is FR-T6's storage floor: whole GB, 0..1000, 0 turning the guard off; validated and clamped at the same ceiling the reader uses, so what the panel accepts and what acquisition acts on cannot differ. `slot_cap_k` is FR-A10's K: 0..50, 0 meaning no cap, clamped at the same ceiling for the same reason. M21: `demand_max_open` 0..20, 0 meaning no cap (FR-A14), and `batch_sweep_dry_run` (bool, FR-T1's leftover sweep) |
 | `PUT /api/settings/overrides/{anime_id}`, `DELETE /api/settings/overrides/{anime_id}` | admin | the per-show override editor (FR-A3, FR-D2, M16). PUT body `{preferred_groups: string[] | null, resolution: string | null}` (declared, `extra="forbid"`), answering the `OverrideOut` written — `{anime_id, title, preferred_groups, resolution}` — or **`null` when it named neither field**, which is a *deletion*: an empty stored row would read as a show not following the global rules while following them exactly. Same validators as the global keys (`settings.validate_override`, pure: ≤ 20 groups of ≤ 64 chars de-duplicated case-insensitively, resolution ∈ 2160p/1080p/720p/480p), same 422 shape `{detail: [{loc: ["body", field], msg, type}]}`, 404 `anime not found` for an id no `anime` row answers to. DELETE is 204 whether or not there was a row and does *not* require the show to exist — an override outliving its show is exactly the one an admin needs to remove. One INFO line per change with the previous value, like every other `settings` write. **Nothing is enqueued**: the ranker reads the row when it searches, so the next search uses the new rule and nothing already downloading is disturbed — the same promise the rules editor makes about the global keys (only *clearing the pause* queues a `compute_wants`) |
 | `GET /api/anime/search?q=&page=` | any | **local hits first, then the live search** (§5.0): cached rows matching every word of `q` in a title or synonym, ordered exact/prefix title → followed → popularity, capped at 20 and merged on `page=1` only; the live results follow, de-duplicated by internal id, and are cached. `page`/`has_next` describe the live half. Local hits with the catalogue down is a 200; 502 only when the local half is empty *and* upstream failed. Each `AnimeSummary` carries `cover_large_url` (nullable) beside `cover_url`, so a card prefers the sharp key art and falls back, plus `popularity` and `average_score` (both nullable; real summary columns, straight off the search — `average_score` is 0–100 whichever source answered, MAL's 0–10 scaled on the way in), plus `genres[]`, `banner_url`, `backdrop_url` (TMDB's 16:9 backdrop, which the heroes and 16:9 cards prefer — §5.8) and `studio` — **read off the cached row, not the search payload**: AniList's search fragment does not carry them, so they are empty/null on a show no detail fetch has reached and fill in the moment one does. They are deliberately *not* in the summary write path; a search payload's empty genres would otherwise blank them (cache rule 2) |
@@ -8779,3 +8874,6 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T13) — **Browse pages restyled** (Schedule, My List, Browse, Recommendations; client only, no behaviour, route or label change). Sora titles; the new primitives (`PosterCard` in `AnimeCard`, `ProgressBar` for My List's season progress, state `Chip`s for the imported badge, airing state, Today and the runs left today, `Button` for the season, page and timezone controls); skeletons drawn in each page's final layout. Entrances: a list shown from a cached answer is there at once on the page's first paint, a list that arrives later (or a new view: a moved day window, a new run) rises in, and a refetch never replays it — `useEntrance` (`client/src/lib/entrance.ts`) feeds `Stagger`'s `appear` and `ProgressBar`'s `grow`; Schedule's rows use the CSS `stagger` utility, fixed per column at mount, so each stays the list's own `<li>`. Schedule's followed-row rule and today's heading moved from ember to teal.
 - 2026-12-25 (CI flake fix) — **`run_ffmpeg` waits for its progress reader on every exit** (§2 "Job control"). A stop or drain that landed while the reader task was mid-`commit()` on the handler's session left that commit running when `run_ffmpeg` re-raised (a `gather` that fails does not wait for its other children), so the runner's `rollback()` and the session's `close()` raised `IllegalStateChangeError`: a stop still ended `cancelled`, but a drain was recorded as a failure with a backoff (on a last attempt, `failed`). Now ffmpeg is killed and both readers are cancelled once (never a second cancel, which would cut a commit's unwinding short) and waited for, on cancellation, timeout or a reader's own error (which before left ffmpeg running). No schema, API or dependency change.
+- 2026-12-25 (M22 T12b) — **Admin restyle, the Users tab's reset and email controls, and three job-row fields** (§2 "Job control", "The Admin Jobs tab as built", "The Admin page and Users tab as built"; §5b jobs rows). Server, no migration: `JobOut` gains `releasable` and `release_opens_at` (both from `queue.releasable` / `queue.release_opens_at`, the one copy of the rule) and `stop_requested_by_email`; `JobTypeOut.release_warning` is non-null for every type (the duplicate-run sentence; a `never` type's outside-Arc sentence first). The Jobs tab reads them and drops its own rule, its `/api/users` lookup and its 60 s constant; the paused-types chip moved from the Jobs tab to the Admin header (every tab, 60 s poll off the Jobs tab). Writer's calls, revertible: Email it is hidden (with a sentence), not disabled, while email is off — the spec's "only while configured"; Reset password is offered on the admin's own row too (the server allows it); Release is disabled until the type's policy has loaded, since its warning now comes only from the server.
+- 2026-12-25 (M22 T9) — **Player chrome as built** (§5.4a "The player's chrome, as built"). Client only. The bottom block is `barRef` and slides by transform so every measurement stays put; the toasts, end card and fatal strip moved from fixed 108 px to the block's measured top; the episode arrows flank the centre transport inside the `Episodes` nav; the rendition and audio chips replace the "subs en, audio ja" suffix under the title; the speed menu is per playback (not stored); the countdown stops if playback resumes after the end.
+- 2026-12-25 (M22 T9 fix round) — **The Next countdown runs only to a ready episode and never demands** (§5.4a, spec FR-S5): reaching zero is not a user-originated press, so a fetchable next episode gets Next with no countdown.
