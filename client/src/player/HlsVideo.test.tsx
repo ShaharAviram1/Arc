@@ -311,6 +311,32 @@ describe('HlsVideo — a live stream (M20 T7)', () => {
     expect(video.currentTime).toBe(120)
   })
 
+  it('on Safari, seeks to the start when the metadata arrives before the native render', () => {
+    stubNativeHls()
+    // The element answers as soon as it has a source: `loadedmetadata` fires
+    // before React has rendered the component with its native mode.
+    const setSrc = vi
+      .spyOn(window.HTMLMediaElement.prototype, 'src', 'set')
+      .mockImplementation(function (this: HTMLMediaElement, value: string) {
+        this.setAttribute('src', value)
+        atTheEdge(this as HTMLVideoElement, 300)
+        fireEvent.loadedMetadata(this)
+      })
+    const videoRef = createRef<HTMLVideoElement>()
+    try {
+      const { container } = render(
+        <HlsVideo src={SRC} videoRef={videoRef} label="Episode 1" startPosition={0} live />,
+      )
+      const video = container.querySelector('video')
+      if (video === null) throw new Error('no video')
+
+      expect(setSrc).toHaveBeenCalledWith(SRC)
+      expect(video.currentTime).toBe(0)
+    } finally {
+      setSrc.mockRestore()
+    }
+  })
+
   it('on Safari, seeks to a resume start even though the duration is Infinity', () => {
     stubNativeHls()
     const videoRef = createRef<HTMLVideoElement>()

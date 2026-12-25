@@ -64,6 +64,26 @@ export function useDownloads(): Downloads {
   return useSyncExternalStore(manager.subscribe, manager.getSnapshot, manager.getSnapshot)
 }
 
+/** States of a copy still on its way to this device. */
+const IN_FLIGHT: ReadonlySet<DownloadRecord['state']> = new Set([
+  'queued',
+  'preparing',
+  'downloading',
+])
+
+/**
+ * How many episodes are on their way to this device — queued, being prepared
+ * on the server, or downloading — for the shell's downloads badge (M22).
+ */
+export function downloadsInFlight(records: Downloads): number {
+  return Object.values(records).filter((record) => IN_FLIGHT.has(record.state)).length
+}
+
+/** {@link downloadsInFlight} for the signed-in account, live. */
+export function useDownloadsInFlight(): number {
+  return downloadsInFlight(useDownloads())
+}
+
 /** One episode's record for the signed-in account, or `undefined`. */
 export function useDownload(episodeId: number): DownloadRecord | undefined {
   return useDownloads()[episodeId]
