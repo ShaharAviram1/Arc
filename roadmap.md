@@ -1,7 +1,7 @@
 # Arc — Roadmap
 
 > Living document. Tick items as they land; add or reorder as reality
-> changes. Last updated: 2026-12-25 (M22 planned — redesign with motion, subtitles above the bar, account email, job control, keep one episode; M23, a native iPad/iPhone app, decided; M21 deployed 2026-11-04; production at arc.atomworks.dev).
+> changes. Last updated: 2026-12-26 (M23 planned — native iPad/iPhone app in Swift/SwiftUI on private TestFlight, device sign-in, background downloads, AirPlay, new-episode push, a Home Screen widget; M22 deployed 2026-12-25). Before that, 2026-12-25 (M22 planned — redesign with motion, subtitles above the bar, account email, job control, keep one episode; M23, a native iPad/iPhone app, decided; M21 deployed 2026-11-04; production at arc.atomworks.dev).
 > Companions: [spec.md](spec.md), [architecture.md](architecture.md),
 > [CLAUDE.md](CLAUDE.md).
 
@@ -2578,15 +2578,196 @@ migrations are three linear revisions, T4 → T5 → T6.
   burned-in one, windowed and in fullscreen), of the redesign, and of a
   single-episode download; a real reset email received.
 
-### M23 — Native iPad/iPhone app (decided 2026-12-25)
+### M23 — Native iPad/iPhone app (decided 2026-12-25, planned 2026-12-26)
 Owner, 2026-12-25: iPad and iPhone only; the native app **replaces** the
 installed web app on those devices; the web app stays for the Mac and for
-admin; Audiosey is not part of it; M22 ships first. Not yet designed: it
-gets its own plan, and spec FR-U1/§8 say only "planned as M23". Carried in
-from M22: token (bearer) sign-in for native clients.
-- [ ] Plan and design (scope, what the native app does that the web app
-      cannot, sign-in, playback, background downloads) — with the owner.
-- **DoD:** to be written with the plan.
+admin; Audiosey is not part of it; M22 ships first. Carried in from M22:
+token (bearer) sign-in for native clients. Owner's M23 answers, 2026-12-26:
+technology "Swift + SwiftUI"; delivery "TestFlight, private"; extras beyond
+parity with the installed web app (Home, Show, Player, Downloads, Schedule,
+My list, search, trips, rewatch; background downloads included) "AirPlay to
+a TV, New-episode notifications, Home Screen widget"; push "New + asked-for";
+"Start phase A"; AirPlay receiver "Apple TV"; devices "Both on iOS 27".
+Plan: `notes/design/m23-plan.md` (gitignored). Spec §4.12 (FR-N1–FR-N7).
+
+The decisions (the plan's §1; owner's answers or, where marked, the plan's
+recommendation taken by the orchestrator and reported for objection):
+1. Minimum iOS **26.0** (both devices run 27; 26 keeps CI images usable). —
+   spec §4.12, §9
+2. Swift 6, SwiftUI, AVFoundation/AVKit, URLSession, WidgetKit,
+   UserNotifications, CryptoKit, Keychain; **no third-party packages**
+   except Apple's `swift-openapi-generator`/`-runtime`; persistence as
+   Codable JSON documents. — spec §9; architecture §3 "iOS client (M23)"
+3. API types **generated** (types only) from `ios/openapi.json`, which a
+   server script exports and a server test keeps current. — spec §9
+4. **Device sessions**: per-device, 180 days sliding
+   (`DEVICE_SESSION_TTL_DAYS`), Keychain, revocable from the web Account
+   page, the app, and an admin's Users tab. — spec FR-N1, §7
+5. **AirPlay media grant: OPEN.** Asked only if spike S3 shows the Apple TV
+   does not carry the session; it would reinterpret the "media routes
+   require a session" non-negotiable. — spec §9 (open), FR-N7
+6. Subtitles over AirPlay: the TV draws them; FR-S11 holds on Arc's own
+   screens, the TV is the documented exception (orchestrator, as
+   recommended). — spec FR-N3
+7. Background mode `audio` only for AirPlay; local playback pauses in the
+   background; no Now Playing info or remote commands (orchestrator, as
+   recommended). — spec FR-N3, FR-N7, §8
+8. Push: (a) a new episode of a show the user is watching, (b) an episode
+   they demanded or kept; never backlog or re-encode; opt-in per device; no
+   sound; grouped per show (owner: "New + asked-for"). — spec FR-N5
+9. `httpx[http2]` for APNs, JWT via the existing `cryptography`; the key by
+   env only (`APNS_*`) (orchestrator, as recommended). — spec §9
+10. Bundle id `dev.atomworks.arc`, widget `.widget`, App Group
+    `group.dev.atomworks.arc`; Home Screen "Arc", store record "Arc Anime"
+    (orchestrator, as recommended). — spec §4.12
+11. TestFlight from the build Mac (`ios/scripts/testflight.sh`) on the
+    owner's word, never from GitHub Actions; internal testing only (owner:
+    "TestFlight, private"). — spec §4.12, §9
+12. An `ios` CI job on GitHub macOS runners, path-filtered to `ios/**`,
+    simulator build + ArcKit tests, no signing (orchestrator, as
+    recommended). — spec §9; architecture §10
+13. Web-only after the cutover: Admin, MyAnimeList connect, Review, the
+    Recommendations page, invites, password reset; "Picked for you" stays on
+    Home in the app (owner, "Start phase A"). — spec FR-N2
+14. The iOS install hint is retired at the M23 DoD; the web app keeps
+    working in iOS Safari and stays installable on the Mac; the installed
+    web app is opened online once before it is deleted (orchestrator, as
+    recommended). — spec FR-U1
+15. The widget fetches `GET /api/home` itself with the shared Keychain
+    token, falling back to the app's snapshot (orchestrator, as
+    recommended). — spec FR-N6
+
+Not chosen (owner 2026-12-26): picture-in-picture, lock-screen controls;
+also out: Chromecast, background playback without AirPlay, Lock Screen and
+StandBy widgets (spec §8).
+
+Small calls (reported, not asked): an `arc://` URL scheme (no universal
+links); downloads in Application Support, excluded from backup; one
+download at a time; `BGAppRefreshTask` id `dev.atomworks.arc.refresh`;
+notification `thread-id` `anime-{id}` and `apns-collapse-id` `ep-{id}`;
+grants, if ever approved, last 8 h.
+
+Phases, in order: **A** first installable build (T0, T1, T2, T3, S1, S3, T4,
+T5, T6a, T6b, T7) → **B** downloads (S2, T8, T9, T10, T11) → **C** parity
+(T12, T13, T14) → **D** extras (T15 (+T15s), T16, T17, T18) → **E** cutover
+(T19). Server and iOS Writers run in parallel only on disjoint files, each in
+its own worktree, each server Writer with its own test database;
+`xcodebuild` runs are sequenced. Migrations are linear: T1 → T16 (→ T15s).
+
+- [ ] **T0 — Docs first** (M, Validator). Spec §4.12 FR-N1–FR-N7, §1, §7,
+      §8, §9, FR-U1, FR-W1/FR-W6/FR-E1 notification lines, decision log;
+      architecture §1, §3 "iOS client (M23)", §4, §5.10–§5.12, §5b, §7, §8,
+      §9, §10, decision log; this milestone; CLAUDE.md header, iOS
+      conventions, commands. Decision 5 recorded as open only.
+- [ ] **T1 — Device sessions, server** (M; **Reviewer: auth**; Validator)
+      (FR-N1). `sessions` columns, `POST`/`DELETE /api/auth/token`, the
+      sessions list and revoke routes, admin revoke, bearer path in
+      `deps.py`, `DEVICE_SESSION_TTL_DAYS`; no change to `csrf.py` or `/media`.
+- [ ] **T2 — OpenAPI export and drift test** (S, sonnet; Validator).
+      `server/scripts/export_openapi.py`, `test_openapi_snapshot.py`,
+      `ios/openapi.json`, `make ios-openapi`.
+- [ ] **T3 — Xcode project skeleton and iOS CI** (M, Validator).
+      Folder-synchronized `ios/Arc.xcodeproj`, xcconfigs (Team ID only in the
+      gitignored `Local.xcconfig`), `ArcKit` with empty modules and a test
+      each, entitlements, Info.plist keys, the `ios` CI job, `make ios-test`.
+- [ ] **S1 — Spike: AVPlayer with auth on the owner's iPad** (M; the
+      owner's hands). The cookie reaches every HLS request (subtitles and
+      EVENT re-fetches included), live start, legible cues, HEVC copy.
+      Findings noted here.
+- [ ] **S3 — Spike: AirPlay with auth** (S–M; the owner's hands and his
+      Apple TV). What the TV sends (user agent, IP, cookie, status),
+      subtitles on the TV, progress while locked. **Gate**: 401s on the TV
+      take decision 5 to the owner and add T15s.
+- [ ] **T4 — ArcKit networking and auth** (M; **Reviewer: auth (client)**;
+      Validator). APIClient (bearer, `Origin`, 401 → signed out, typed
+      refusals), Keychain store, DeviceIdentity, sign-in and sign-out, SSE
+      reader, the AVPlayer cookie factory.
+- [ ] **T5 — Shell, Sign in, Home, Show** (L, Validator; may split T5a
+      shell/Sign in/design system, T5b Home, T5c Show) (FR-N2).
+- [ ] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
+      writes + acquisition**; Validator) (FR-N3, FR-S3/S4, FR-A14). Ported
+      ProgressReporter, the live `expected_duration` rule, a demand only on
+      an explicit press, outbox handoff, rewatch messages.
+- [ ] **T6b — Player chrome, subtitles above the controls, countdown** (L,
+      Validator; the owner's device check) (FR-N3, FR-S11, FR-S5).
+      CueLayout, PictureFit, CC, countdown only to ready, Skip 1:25, the
+      1:30 card, speed.
+- [ ] **T7 — First TestFlight build** (S, orchestrator; the owner's portal
+      steps once). `ios/scripts/testflight.sh`; installs on the iPad and the
+      iPhone and signs in against production. **First installable build.**
+- [ ] **S2 — Spike: background download resume** (S–M; the owner's hands).
+      Suspend, network drop with `If-Range`, system kill, force-quit,
+      re-encode mid-download, SHA-256 time; `Authorization` inside
+      nsurlsessiond (else risk R2's cookie fallback).
+- [ ] **T8 — Download engine** (L, Validator) (FR-N4, FR-S9). Background
+      URLSession, the `downloads.ts` state machine, small first, preparing
+      poll, full fallback, integrity, space check.
+- [ ] **T9 — Keep, trips, holdings, watched copies** (L; **Reviewer:
+      acquisition + retention**; Validator) (FR-A17, FR-A12, FR-A15).
+      Keep only from a Download press; trip auto-keep creates no want;
+      copies leave only after an accepted completion; background refresh
+      never posts `/keep`, `/demand` or `/offline` on its own.
+- [ ] **T10 — Outbox and sync replay, offline playback** (M; **Reviewer:
+      MAL writes**; Validator) (FR-S8). Records only from the user's own
+      playback, mark and un-mark; replay to `/api/sync`.
+- [ ] **T11 — Downloads page and offline launch** (M, sonnet; Validator).
+      State sentences, Outbox problems row, offline launch into Downloads.
+      **Second TestFlight build.**
+- [ ] **T12 — Schedule, My list, Search, rewatch** (M–L; Reviewer: MAL
+      writes, narrow; Validator) (FR-N2, FR-W7). No list or MAL call
+      without a tap.
+- [ ] **T13 — Trips UI and account sheet** (M, Validator) (FR-A12,
+      FR-N1, FR-N2). Signed-in devices with revoke, notifications toggle
+      placeholder, Safari links, sign out.
+- [ ] **T14 — Web: signed-in devices and the iOS install hint** (S–M,
+      Validator) (FR-N1, FR-U1). Account page devices list and revoke,
+      Users tab revoke, the iOS hint behind a flag (off at cutover).
+      **Third TestFlight build** after T12–T14.
+- [ ] **T15 — AirPlay** (M, Validator; the owner's TV check) (FR-N7).
+      Route picker, "Playing on …", subtitles on the TV, progress with the
+      phone locked, local playback pauses on background, a device copy on
+      the TV.
+- [ ] **T15s — Media grants, server** (M; **Reviewer: media serving +
+      auth**; Validator). **Conditional: only if S3 fails and the owner says
+      yes to decision 5**; otherwise recorded here as not needed.
+- [ ] **T16 — Push, server** (M–L; **Reviewer: auth + permissions**;
+      Validator) (FR-N5). `services/push/`, `push_registrations` and
+      `push_deliveries`, the push routes, `push_new_episodes` sweep,
+      `httpx[http2]`, `APNS_*` env and warning.
+- [ ] **T17 — Push, app** (M, Validator; the owner's device check) (FR-N5).
+      Toggle → permission → registration; environment per build; a tap
+      opens Show and never demands; one real production push.
+- [ ] **T18 — Widget** (M, Validator) (FR-N6). Small, medium, large;
+      snapshot fallback; sign-out empties it; tap opens Show; thumbnails ≤
+      300 px. **Fourth TestFlight build** after T15–T18.
+- [ ] **T19 — Integration, docs and cutover** (M, orchestrator +
+      Validator). Suites green, one Alembic head, `ios/openapi.json`
+      current, iOS CI green; deploy (backup, migrations, APNs env set by the
+      owner, health, error-log count, site); final TestFlight build; the
+      owner's device pass; PWA cutover (opened online once, Downloads shows
+      no Outbox problems, removed from the Home Screen, iOS hint off).
+- **DoD:** T0–T19 (with S1–S3 written up, and T15s done or recorded as not
+  needed) ticked after the orchestrator's own verification; server suites
+  green, `make lint` clean, `make ios-test` green, all CI jobs (including
+  `ios`) green on main; a single Alembic head and `ios/openapi.json`
+  matching the server; spec, architecture, roadmap and CLAUDE.md match the
+  code; deployed (backup first, `alembic current` checked); a TestFlight
+  build installed on the owner's iPad and iPhone; the owner's device pass in
+  T19 done, each item recorded as shown or not shown (sign in, Home, Show,
+  Player with remux, burn-in and live and subtitles above the controls in
+  both orientations; a background download through to an offline launch in
+  airplane mode; keep on an episode the server lacks; a trip; AirPlay to the
+  TV; one real push; the widget; revoking the device from the Mac's web
+  Account page signs the app out); the non-negotiables shown by tests and
+  review — no MAL write except from user events, the live
+  `expected_duration` rule, rewatch never writing, no demand or keep except
+  from an explicit press, media only with a device session (or its grant,
+  if decision 5 is ever approved), the subtitle rule on every Arc screen;
+  **the PWA install hint retired on iOS** (the web app keeps working; the
+  hint stops showing on iOS and iPadOS).
+- Standing chore (from M23 T7 on): **TestFlight builds expire after 90
+  days** — upload a fresh build at least every 90 days (on the owner's
+  word), or the app stops opening on his devices.
 
 ### M17 — After the submission
 Approved by the owner on 2026-09-18, contents picked by the orchestrator
@@ -2636,3 +2817,5 @@ M9 (MAL) can start after M3 for the OAuth/import half; the push half needs M8.
 
 - Hosting provider and budget — required by M11.
 - Hardware transcoding — optional optimisation after M7 measurements.
+- AirPlay media grant (M23 decision 5, spec §9) — open; asked only if spike S3
+  shows the Apple TV does not carry the session.
