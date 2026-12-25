@@ -10,11 +10,11 @@ import { installMatchMedia } from '@/test/matchMedia'
 
 /**
  * Motion (M22) never animates under Vitest. `skipAnimations` makes every
- * Motion animation jump straight to its final values, and `motionFrames.ts`
- * makes Motion's frame loop run inside the call that scheduled it, so a
- * component that enters, exits or cross-fades is in its end state as soon as
- * `render` or `act` returns: no fake timers, no waits. CSS keyframes never
- * run either (`css: false` in `vite.config.ts`).
+ * Motion animation instant, and `motionFrames.ts` runs Motion's frames as
+ * microtasks, so after `await flushMotion()` a component that entered,
+ * exited or cross-faded is in its end state (the contract is at the top of
+ * `motionFrames.ts`). CSS keyframes never run (`css: false` in
+ * `vite.config.ts`).
  */
 MotionGlobalConfig.skipAnimations = true
 restoreAnimationFrame()
