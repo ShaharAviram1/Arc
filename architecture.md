@@ -591,7 +591,10 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   old names stay as **aliases** while pages migrate (`--arc-bg` → ground,
   `--arc-action` → accent, `--arc-action-ink` → on-accent, `--arc-ember` →
   amber, `--arc-focus` → accent, the progress gradient → teal; as built
-  also `--arc-surface-raised` → raised, `--arc-border` → hairline-strong,
+  also `--arc-surface-raised` → `--arc-glass-raised` (white at 9 %, so
+  the glass pills, round arrows and chips that use it stay see-through
+  under their backdrop blur and their 13 % hover reads brighter than rest),
+  `--arc-border` → hairline-strong,
   `--arc-text-muted` → soft, `--arc-text-faint` → muted, `--arc-spark` →
   amber, `--arc-arc-cold` → deep, `--arc-accent-contrast` → on-accent,
   playback progress fill → accent); M22's
@@ -631,19 +634,29 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `main.tsx`: `LazyMotion features={domAnimation} strict` (so components
   use `m.*`) inside `MotionConfig reducedMotion="user"`; because the
   library's "user" mode still fades opacity and the spec asks for no
-  motion at all, the provider also sets `MotionGlobalConfig.skipAnimations`
-  while the viewer asks for reduced motion. `domAnimation` has no layout
+  motion at all, the provider also skips animations under reduced motion:
+  `MotionConfig skipAnimations` (read when an element mounts, so first
+  mount is covered) plus `MotionGlobalConfig.skipAnimations` (read when an
+  animation starts, for elements mounted before the setting changed); an
+  animation already running finishes on its own clock (no public API ends
+  it; entrances are ≤ 320 ms). `domAnimation` has no layout
   animations (`layout`/`layoutId` need `domMax`), so a sliding indicator
   animates a measured `x`/`scaleX` on the shared indicator spring instead
-  of `layoutId`. **Tests:** `test/setup.ts` sets
-  `MotionGlobalConfig.skipAnimations = true` and, through
-  `test/motionFrames.ts` (imported before `motion/react`), hands Motion a
-  synchronous `requestAnimationFrame`, so entrances land and exits unmount
-  by the time `render`/`act`/`userEvent` returns, with no timers or waits;
+  of `layoutId`. **Tests — the contract for every component test**
+  (`client/src/test/motionFrames.ts`): render inside `MotionProvider`, then
+  `await flushMotion()`; afterwards every Motion animation started so far
+  is at its end value and every exiting element has unmounted; flush again
+  after any interaction that starts one. How: `test/setup.ts` sets
+  `MotionGlobalConfig.skipAnimations = true`, and `motionFrames.ts`
+  (imported before `motion/react`) hands Motion's frame batcher a
+  `requestAnimationFrame` that runs each frame in a microtask (a
+  synchronous one strands jobs, because Motion wakes its loop before
+  queueing the job), then restores the real one so app code is untouched;
+  `flushMotion` waits inside `act` a turn at a time until no Motion frame
+  is pending (fake timers are advanced instead). Without `MotionProvider`,
+  `m.*` has no features and stays at its `initial` style.
   `test/matchMedia.ts` installs a live `matchMedia` stub (every query
-  false until `setMediaQuery`/`setReducedMotion`). A component test that
-  renders `m.*` wraps it in `MotionProvider`; without it `m.*` has no
-  features and stays at its `initial` style.
+  false until `setMediaQuery`/`setReducedMotion`).
 - **Page transitions.** The View Transitions API through React Router 7's
   `viewTransition` on the shell's `NavLink`/`Link`, guarded: with no
   `document.startViewTransition` (jsdom, older Safari; same-document
@@ -8530,4 +8543,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (owner) — **M22: redesign with motion, subtitles above the bar, account email, full job control, keep one episode** (§1 Styling, Auth and the new Email row; §2 "Job control (M22)"; §3 layout and the new "Client shell and design tokens (M22)"; §4 `password_resets`, `invites.sent_at`, `jobs.stop_requested_at`/`stop_requested_by`/`log_tail`, `job_type_pauses`, `wants.kept_at`, setting `keep_max_open`; §5.1a "M22 kept episodes"; §5.4a subtitles above the controls; §5.4d keeping an episode the server lacks; §5b auth, users, admin email, jobs, offline and home rows; §7 reset tokens and redaction; §8 Caddy; §9 SMTP and reset env; spec FR-S11, FR-E1–FR-E4, FR-D6, FR-A17, FR-W1, FR-S5). The owner approved a redesign of every page from a mock (ground #0A0F0D, surface #111916, accent #2FD6C3, amber #F5C451, Sora and Inter self-hosted same-origin, floating glass top bar with a pill segmented nav, phone pill tab bar, banner hero, rails, chips, pill buttons) with required motion; subtitles always above the playbar while it shows; password reset with email; full job control; a single-episode download without a trip; and a native iPad/iPhone app as M23. Orchestrator's calls on the owner's delegation ("i trust you to make it awesome"), revertible: motion is CSS only, no library; the additive `arriving`/`demand`/`keep` fields on `GET /api/home`; email through stdlib `smtplib` in `asyncio.to_thread`, no new dependency, SMTP from env only; the job-control schema with `log_tail` and a stored pause table, in one revision; `POST /api/jobs` narrowed to an allow-list; the keep's own cap `keep_max_open` (default 5; offered to the owner, not objected to), a kept episode prepared for streaming as normal rather than through the trip-only path, and shelved `kept_on_device` once the device reports it; burned-in subtitles handled by fitting the picture above the bar; bearer-token sign-in deferred to M23. Three linear revisions, T4 → T5 → T6. New dependency: none decided — how the two font files are packaged is open (spec §9). Rejected: the Motion library (nothing in the mock needs springs, shared layout or drag); `aiosmtplib` (a dependency for a handful of messages a month); reusing the trip-only copy path for one episode (tied to trip rows); storing a raw token anywhere, the queue included (the job mints it). Small calls (orchestrator): a stopped job ends `cancelled` with "Stopped by an admin (<email>) at …" (no enum change); stop requests polled every 2 s; Release after 60 s unanswered or a stale heartbeat; Run now makes a job due now with priority ≤ 1 and never bypasses a pause; forgot-password limits 5 per IP and 3 per address an hour; email bodies plain text.
 - 2026-12-25 (owner, later) — **Motion library and font packages.** The motion layer uses the `motion` package (LazyMotion + `domAnimation`) instead of CSS only, and Inter and Sora come from `@fontsource-variable` packages; both are new client dependencies the owner approved (§1 Styling, §3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1a) — **Tokens, fonts and motion layer as built.** Latin-only `@font-face` in `client/src/fonts.css` instead of the packages' all-subset stylesheets; metric-matched Arial fallbacks; `MotionProvider` in `components/ui/motion.tsx` also skips Motion animations under reduced motion; sliding indicators animate measured `x`/`scaleX` because `domAnimation` has no `layoutId`; Vitest makes Motion's frame loop synchronous (`test/motionFrames.ts`) and stubs `matchMedia` (`test/matchMedia.ts`); the Styling row's leftover "no animation library" rationale corrected (§1, §3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1a fix) — **Motion test contract and glass alias.** The synchronous test frame loop stranded Motion's jobs; frames now run as microtasks and tests call `await flushMotion()` before asserting on motion. Reduced motion skips animations through `MotionConfig skipAnimations` plus the global flag. `--arc-surface-raised` aliases the new translucent `--arc-glass-raised`, not the solid raised surface (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
