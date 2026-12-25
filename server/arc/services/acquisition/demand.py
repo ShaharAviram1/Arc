@@ -357,9 +357,9 @@ async def withdraw(session: AsyncSession, *, user_id: int, episode_id: int, now:
     the user follows still want this episode now?**
 
     * Yes — an admitted window, walk or pass, a halfway prefetch, a pending
-      trip episode: the row stays live and becomes an ordinary want in place.
-      Nothing is released or cancelled, so a download the window wants runs
-      on.
+      trip episode, a keep of theirs on it (FR-A17): the row stays live and
+      becomes an ordinary want in place. Nothing is released or cancelled,
+      so a download the window wants runs on.
     * No — an unfollowed show, an episode outside every window, a show the
       slot cap holds: the row is **shelved** at once
       (:data:`~arc.services.acquisition.wants.REASON_WITHDRAWN`) and the
@@ -396,8 +396,13 @@ async def withdraw(session: AsyncSession, *, user_id: int, episode_id: int, now:
         )
         .limit(1)
     )
-    followed = on_trip is not None or (
-        (user_id, episode_id) in (await user_plan(session, user_id, now=now)).desired
+    # A live keep on the same row (FR-A17, M22) is the user still asking: the
+    # row stays live as that, and the reconciler ends the keep on its own terms.
+    kept = want.dropped_at is None and want.kept_at is not None
+    followed = (
+        kept
+        or on_trip is not None
+        or (user_id, episode_id) in (await user_plan(session, user_id, now=now)).desired
     )
     want.demanded_at = None
     cancelled = False

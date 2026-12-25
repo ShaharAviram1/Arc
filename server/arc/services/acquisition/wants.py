@@ -61,6 +61,17 @@ release, a sample's cancel) ever stops one.
 rows. A trip episode a user also demanded is wanted for streaming too (no
 longer trip-only).
 
+**(e) Keeps** (FR-A17, M22). Keep offline on an aired episode the server lacks
+(:mod:`arc.services.acquisition.keep`) is wanted **unconditionally** like a
+demand (:func:`_kept_wants`): no slot, no device skip. It ends when a device
+of the user reports holding the episode after the press (``kept_at`` cleared
+and the row shelved :data:`REASON_KEPT_ON_DEVICE`, so retention's G-day grace
+runs from that moment), when the user finishes it after the press (deleted,
+as a finished demand), when it has gone D days without a press (dropped or
+deleted by :func:`_drop_stale`, its download cancelled), or when the user
+withdraws it. A demand and a keep on one row are counted apart: one ending
+leaves the row live for the other.
+
 Merging (FR-A2) is what the table shape does on its own: wants are keyed by
 (user, episode), and the *episode* is what gets a state and a torrent. Three
 users wanting episode 7 is three rows and one download.
@@ -77,8 +88,8 @@ exactly like a listed one, its recency the later of the walk's last move and
 the pass's start. Shows already fetching keep their slot; free slots go to
 airing shows first and then to the most recently touched; the rest **wait** and
 every row they already have is left as it was found. ``ready``, ``unavailable``
-and ``failed`` episodes hold no slot; neither do the halfway prefetch, a demand
-or a trip. :func:`slot_view` is the same computation answered for one user.
+and ``failed`` episodes hold no slot; neither do the halfway prefetch, a demand,
+a keep or a trip. :func:`slot_view` is the same computation answered for one user.
 
 The storage guard (FR-T6) stops only :func:`_start_searches` putting episodes
 into ``wanted``; every ending this module writes frees space and still runs.
@@ -267,6 +278,14 @@ REASON_NOT_WANTING = "show no longer watching or planned"
 #: no longer follows the reconciler relabels it as that, on a held show it
 #: stays as written.
 REASON_WITHDRAWN = "withdrawn on request"
+
+#: What a satisfied keep (FR-A17, M22) is shelved with: a device of the user
+#: reported holding the episode after the press, and nothing else wants it.
+#: The drop is retention's anchor (FR-T1's G days). Never relabelled by a
+#: later run and never deleted for leaving a window (:func:`_reconcile`), so
+#: the anchor survives until retention removes the files; a window that wants
+#: the episode again revives it like any other drop.
+REASON_KEPT_ON_DEVICE = "kept_on_device"
 
 #: What FR-T2 writes into ``wants.drop_reason``, and the value
 #: :func:`_reconcile` refuses to revive without a sign that the user came back
@@ -708,6 +727,7 @@ async def _live_wants(
     it never makes the show an occupant. "A demanded episode never counts"
     against K is the rule, and it is what lets play on demand bypass the cap
     without the cap then counting the bypass against the user's other shows.
+    **A kept want** (FR-A17, M22) is the same: live, never an occupant.
     """
     if not user_ids:
         return set(), {}
@@ -720,17 +740,18 @@ async def _live_wants(
             Want.sample,
             Want.trip,
             Want.demanded_at,
+            Want.kept_at,
         )
         .join(Episode, Episode.id == Want.episode_id)
         .where(Want.dropped_at.is_(None), Want.user_id.in_(user_ids))
     )
     live: set[tuple[int, int]] = set()
     occupied: dict[tuple[int, int], set[int]] = defaultdict(set)
-    for user_id, episode_id, anime_id, state, sample, trip, demanded_at in rows.all():
+    for user_id, episode_id, anime_id, state, sample, trip, demanded_at, kept_at in rows.all():
         if trip:
             continue
         live.add((user_id, episode_id))
-        if not sample and demanded_at is None and state not in SETTLED:
+        if not sample and demanded_at is None and kept_at is None and state not in SETTLED:
             occupied[(user_id, anime_id)].add(episode_id)
     return live, dict(occupied)
 
@@ -1285,6 +1306,10 @@ async def compute_wants(
     # added after all of them have had their say.
     demands = await _demanded_wants(session, now=moment, stale=stale)
     desired.update(demands.open)
+    # And the kept ones (FR-A17, M22): an open keep is wanted on the same
+    # terms as a demand — no slot, no device skip — until a device has it.
+    keeps = await _kept_wants(session, now=moment, stale=stale)
+    desired.update(keeps.open)
     # And the trips (FR-A12), the other kind no list accounts for. Passed
     # beside ``desired`` rather than merged into it, because a trip key that
     # nothing else asked for is a *trip-only* row and has to be marked so.
@@ -1297,7 +1322,15 @@ async def compute_wants(
     # The window a held show waits to be admitted with counts too: the slot
     # cap decides when a window episode starts, not whether it is wanted.
     elsewhere.update(plan.held_windows)
-    stale_kept = demands.stale & elsewhere
+    # A demand and a keep on one row are counted apart (FR-A17): one that is
+    # still open, and not stale itself, is what "something else" means for
+    # the other.
+    stale_kept = demands.stale & (elsewhere | (keeps.open.keys() - keeps.stale))
+    keep_elsewhere = elsewhere | (demands.open.keys() - demands.stale)
+    # A stale or satisfied keep something else still asks for loses
+    # ``kept_at`` and lives on under that source's rules; a satisfied keep
+    # nobody else wants is shelved ``kept_on_device``.
+    keeps_released = (keeps.stale | keeps.satisfied) & keep_elsewhere
 
     result = await _reconcile(
         session,
@@ -1312,6 +1345,9 @@ async def compute_wants(
         keep_in_flight=plan.look_ahead > 0,
         finished=demands.finished,
         released=stale_kept,
+        keeps_finished=keeps.finished,
+        keeps_released=keeps_released,
+        keeps_satisfied=keeps.satisfied - keeps_released,
     )
     result = replace(result, waiting=plan.held_back)
     result = await _drop_stale(
@@ -1321,6 +1357,7 @@ async def compute_wants(
         period=stale,
         exclude=trips.keys(),
         stale_demands=demands.stale - stale_kept,
+        stale_keeps=keeps.stale - keeps_released,
     )
     return await _start_searches(session, result, now=moment, held=held, settings=settings)
 
@@ -1481,6 +1518,76 @@ async def _demanded_wants(session: AsyncSession, *, now: datetime, stale: timede
     return _Demands(open=found, finished=frozenset(finished), stale=frozenset(quiet))
 
 
+@dataclass(frozen=True, slots=True)
+class _Keeps:
+    """Every live keep, sorted by how it stands (FR-A17, M22)."""
+
+    #: The open ones: wanted unconditionally, stale ones included (kept live
+    #: by :func:`_reconcile` so that :func:`_drop_stale` can end them).
+    open: dict[tuple[int, int], _Touch]
+    #: Finished since the press (``finished_at >= kept_at``): deleted unless
+    #: something else wants the episode, as a finished demand.
+    finished: frozenset[tuple[int, int]]
+    #: A device of the user reported holding the episode after the press
+    #: (``device_holdings.reported_at >= kept_at``): the keep is done.
+    satisfied: frozenset[tuple[int, int]]
+    #: Open and not pressed for D days (``kept_at < now − D``).
+    stale: frozenset[tuple[int, int]]
+
+
+async def _kept_wants(session: AsyncSession, *, now: datetime, stale: timedelta) -> _Keeps:
+    """The live kept wants, as :class:`_Keeps` (FR-A17, M22).
+
+    An open keep is in ``desired`` **unconditionally**, like a demand: any list
+    status, progress, dormancy, slot cap or N, and no device skip — until a
+    device has it, which is what *satisfied* means and ends the keep. Finished
+    wins over satisfied (the row is then deleted and the watched grace
+    applies). Its clock is the press alone: a device asking after the
+    episode's state does not restart it, and nor does playing it.
+
+    Only live rows; a dropped keep is not a keep until it is pressed again.
+    """
+    held_since = (
+        select(func.max(DeviceHolding.reported_at))
+        .where(
+            DeviceHolding.user_id == Want.user_id,
+            DeviceHolding.episode_id == Want.episode_id,
+        )
+        .correlate(Want)
+        .scalar_subquery()
+    )
+    rows = await session.execute(
+        select(Want.user_id, Want.episode_id, Want.kept_at, WatchProgress.finished_at, held_since)
+        .outerjoin(
+            WatchProgress,
+            (WatchProgress.user_id == Want.user_id) & (WatchProgress.episode_id == Want.episode_id),
+        )
+        .where(Want.kept_at.is_not(None), Want.dropped_at.is_(None))
+    )
+    cutoff = now - stale
+    found: dict[tuple[int, int], _Touch] = {}
+    finished: set[tuple[int, int]] = set()
+    satisfied: set[tuple[int, int]] = set()
+    quiet: set[tuple[int, int]] = set()
+    for user_id, episode_id, kept_at, finished_at, reported_at in rows.all():
+        key = (user_id, episode_id)
+        if finished_at is not None and finished_at >= kept_at:
+            finished.add(key)
+            continue
+        if reported_at is not None and reported_at >= kept_at:
+            satisfied.add(key)
+            continue
+        found[key] = _Touch(at=kept_at, by=UpdatedBy.ARC)
+        if kept_at < cutoff:
+            quiet.add(key)
+    return _Keeps(
+        open=found,
+        finished=frozenset(finished),
+        satisfied=frozenset(satisfied),
+        stale=frozenset(quiet),
+    )
+
+
 def _watched_past(want: Want, number: int, progress: int) -> bool:
     """Whether this row is one its user has finished with (FR-A10's exception).
 
@@ -1505,8 +1612,22 @@ async def _reconcile(
     keep_in_flight: bool = False,
     finished: Collection[tuple[int, int]] = (),
     released: Collection[tuple[int, int]] = (),
+    keeps_finished: Collection[tuple[int, int]] = (),
+    keeps_released: Collection[tuple[int, int]] = (),
+    keeps_satisfied: Collection[tuple[int, int]] = (),
 ) -> WantsResult:
     """Make ``wants`` equal ``desired``: insert, revive, drop, delete.
+
+    The keeps (FR-A17, M22) end on the same lines as the demands, with
+    ``kept_at`` in place of ``demanded_at``: ``keeps_finished`` like
+    ``finished`` (deleted, or ``kept_at`` cleared when something else asks),
+    ``keeps_released`` like ``released`` (``kept_at`` cleared, the row lives
+    on). ``keeps_satisfied`` — a device has the episode and nothing else wants
+    it — loses ``kept_at`` and is **shelved** :data:`REASON_KEPT_ON_DEVICE`
+    wherever it is, held show included: the drop is retention's G-day anchor.
+    A dropped row with that reason is then left exactly as found (never
+    relabelled, never deleted for leaving a window) until a source revives it
+    or retention removes the files and the row with them.
 
     ``following`` (M21) is every (user, show) that is followed — a list
     window, a live walk or an open rewatch pass (:attr:`_Plan.following`). It
@@ -1633,6 +1754,8 @@ async def _reconcile(
     wanting = following
     over = set(finished)
     lapsed = set(released)
+    keep_over = set(keeps_finished)
+    keep_done = set(keeps_released) | set(keeps_satisfied)
     # Trip-only: a trip asked for it and nothing else did (FR-A12).
     trip_only = {key for key in trip_touches if key not in desired}
     wanted_now: dict[tuple[int, int], _Touch] = dict(desired)
@@ -1682,6 +1805,10 @@ async def _reconcile(
             # want from here on (it occupies a slot, searches at the window's
             # priority, and stops counting toward ``demand_max_open``).
             want.demanded_at = None
+        if (key in keep_over or key in keep_done) and want.kept_at is not None:
+            # The same for a keep that has ended (FR-A17): finished, satisfied
+            # or stale, with something else still asking for the episode.
+            want.kept_at = None
         if want.dropped_at is None:
             continue
         trip_touch = trip_touches.get(key)
@@ -1694,8 +1821,9 @@ async def _reconcile(
         want.dropped_at = None
         want.drop_reason = None
         # A dropped demand comes back as an ordinary want: only a new click
-        # makes it a demand again (FR-A14, FR-T2).
+        # makes it a demand again (FR-A14, FR-T2). The same for a keep.
         want.demanded_at = None
+        want.kept_at = None
         if is_trip and want.sample:
             # A cancelled sample brought back by a trip is the trip's row now:
             # left a sample, it would come back live on its own when the trip
@@ -1711,18 +1839,34 @@ async def _reconcile(
         if (
             planned_at is not None
             and want.dropped_at is None
-            and want.demanded_at is not None
-            and want.demanded_at > planned_at
+            and (
+                (want.demanded_at is not None and want.demanded_at > planned_at)
+                or (want.kept_at is not None and want.kept_at > planned_at)
+            )
         ):
+            continue
+        if want.dropped_at is not None and want.drop_reason == REASON_KEPT_ON_DEVICE:
+            # A satisfied keep's anchor (FR-A17): left as found (see above).
             continue
         if key in lapsed:
             # A stale demand a held show's window still asks for: an ordinary
             # want from here on, and the held-show rule below keeps it.
             want.demanded_at = None
-        if key in over and want.dropped_at is None:
-            # Finished since the press (FR-A14, M21): deleted, never shelved —
-            # on a held show, an unfollowed one or a trip's alike.
+        if key in keep_done and key not in keeps_satisfied:
+            # The same for a keep (FR-A17).
+            want.kept_at = None
+        if (key in over or key in keep_over) and want.dropped_at is None:
+            # Finished since the press (FR-A14, M21; a keep, FR-A17): deleted,
+            # never shelved — on a held show, an unfollowed one or a trip's alike.
             removed.append(key)
+            continue
+        if key in keeps_satisfied and want.dropped_at is None:
+            # A device of the user has it and nothing else asks (FR-A17):
+            # shelved, so retention counts G days from now.
+            want.kept_at = None
+            want.dropped_at = now
+            want.drop_reason = REASON_KEPT_ON_DEVICE
+            shelved += 1
             continue
         pair = (key[0], anime_id)
         if want.trip:
@@ -1818,8 +1962,15 @@ async def _drop_stale(
     period: timedelta | None = None,
     exclude: Collection[tuple[int, int]] = (),
     stale_demands: Collection[tuple[int, int]] = (),
+    stale_keeps: Collection[tuple[int, int]] = (),
 ) -> WantsResult:
     """Drop wants on episodes that have sat ready and unwatched for D days (FR-T2).
+
+    ``stale_keeps`` (FR-A17, M22) are the open keeps not pressed for D days
+    that nothing else asks for: they end exactly as a stale demand does
+    (dropped when ``ready``, deleted otherwise, so the sweep that follows
+    cancels a download), with ``kept_at`` cleared on a dropped row. A row with
+    a keep on it is never a window's stale drop.
 
     Two kinds of row, two clocks (M21). An **open demand** (FR-A14) is in
     ``stale_demands`` when :func:`_demanded_wants` found it untouched for D
@@ -1912,6 +2063,7 @@ async def _drop_stale(
                 Want.dropped_at.is_(None),
                 Want.trip.is_(False),
                 Want.demanded_at.is_(None),
+                Want.kept_at.is_(None),
                 Episode.state == EpisodeState.READY,
                 WatchProgress.user_id.is_(None),
                 ready_since.is_not(None),
@@ -1922,7 +2074,7 @@ async def _drop_stale(
 
     skip = set(exclude)
     found = list(rows.all())
-    quiet = [key for key in stale_demands if key not in skip]
+    quiet = [key for key in {*stale_demands, *stale_keeps} if key not in skip]
     gone: list[Want] = []
     if quiet:
         for want, state in (
@@ -1932,7 +2084,7 @@ async def _drop_stale(
                 .where(
                     tuple_(Want.user_id, Want.episode_id).in_(quiet),
                     Want.dropped_at.is_(None),
-                    Want.demanded_at.is_not(None),
+                    or_(Want.demanded_at.is_not(None), Want.kept_at.is_not(None)),
                 )
             )
         ).all():
@@ -1943,7 +2095,7 @@ async def _drop_stale(
     for want in gone:
         await session.delete(want)
         log.info(
-            "stale demand deleted",
+            "stale demand or keep deleted",
             extra={"user_id": want.user_id, "episode_id": want.episode_id},
         )
     dropped = 0
@@ -1952,6 +2104,8 @@ async def _drop_stale(
             continue
         want.dropped_at = now
         want.drop_reason = STALE_DROP_REASON
+        # Only a new press makes it a keep again (FR-A17).
+        want.kept_at = None
         dropped += 1
         log.info(
             "want dropped for going unwatched",
@@ -2229,8 +2383,9 @@ async def _start_searches(
     live = select(Want.episode_id).where(Want.dropped_at.is_(None))
     # ``episode → whether every live want on it is a trip's`` (FR-A12), read
     # after ``_reconcile`` has rewritten the flags, so it is this run's answer.
-    # And which of them somebody pressed play on (FR-A14), so a search the
-    # reconciler has to (re)start for one keeps the demand's place in the queue.
+    # And which of them somebody pressed play on (FR-A14) or asked to keep
+    # (FR-A17), so a search the reconciler has to (re)start for one keeps the
+    # press's place in the queue.
     all_trip: dict[int, bool] = {}
     demanded: set[int] = set()
     for episode_id, only, pressed in (
@@ -2238,7 +2393,7 @@ async def _start_searches(
             select(
                 Want.episode_id,
                 func.bool_and(Want.trip),
-                func.bool_or(Want.demanded_at.is_not(None)),
+                func.bool_or(Want.demanded_at.is_not(None) | Want.kept_at.is_not(None)),
             )
             .where(Want.dropped_at.is_(None))
             .group_by(Want.episode_id)
@@ -2495,6 +2650,7 @@ __all__ = [
     "DEVICE_HOLDING_DAYS",
     "NOBODY_WANTS",
     "QBIT_CANCELLED",
+    "REASON_KEPT_ON_DEVICE",
     "REASON_NOT_WANTING",
     "REASON_TRIP_ENDED",
     "REASON_WITHDRAWN",
