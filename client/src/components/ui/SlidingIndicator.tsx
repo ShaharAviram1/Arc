@@ -11,15 +11,6 @@ interface Box {
   height: number
 }
 
-interface Placement {
-  /** Where the pill was drawn before the active item last changed. */
-  from: Box | null
-  /** Where it is going. */
-  to: Box | null
-  /** The active index the placement belongs to; a change remounts the pill. */
-  index: number
-}
-
 function sameBox(a: Box | null, b: Box | null): boolean {
   if (a === null || b === null) return a === b
   return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
@@ -28,9 +19,20 @@ function sameBox(a: Box | null, b: Box | null): boolean {
 /** The attribute that marks an item the pill can sit under. */
 export const INDICATOR_ITEM = 'data-indicator-item'
 
+/**
+ * The label ink's swap, for the items under a sliding pill: an instant
+ * colour change (`duration-0`, nothing interpolated) 40 ms after the choice.
+ * Tied to `indicatorTransition` (240 ms, ease-out quint): by 40 ms the pill
+ * has covered about 60 % of its travel, so each label is dark only while the
+ * pill is mostly under it and light only while it mostly is not — the window
+ * where ink and pill disagree is a few frames, not the whole slide.
+ */
+export const INDICATOR_INK_SWAP = 'transition-[color] delay-[40ms] duration-0'
+
 export interface SlidingIndicatorProps {
   /**
-   * The positioned (`relative`) element holding the items. Each item carries
+   * The positioned (`relative`) element holding the items — an inner track,
+   * never an element a page positions itself. Each item carries
    * `data-indicator-item`; their order is the index order.
    */
   container: RefObject<HTMLElement | null>
@@ -45,26 +47,27 @@ export interface SlidingIndicatorProps {
  * slides to the next one (spec §5 "Motion": the nav's active pill slides).
  *
  * `domAnimation` has no layout animations, so this measures the active item
- * (`offsetLeft/Top/Width/Height`, again whenever the container or an item
- * resizes) and animates **transform only**: the pill is sized to the new item
- * at once and mounted at the old item's place — `x` there, `scaleX` the old
- * width over the new, from the left — then springs to `x` = new, `scaleX` 1
- * on `indicatorTransition`. Remounting per change (keyed by the index) makes
- * the start a plain `initial`, so there is no imperative animation API.
+ * (`offsetLeft/Top/Width/Height`) and animates **only `x`**: the pill takes
+ * the new item's size at once and slides there on `indicatorTransition`. Its
+ * round ends never squash (no `scaleX`), and because the element is kept
+ * rather than remounted, a change mid-slide continues from where the pill is.
  *
- * With nothing measured (jsdom, a hidden container) there is no pill at all,
- * and the active item keeps its own fill. The container carries
- * `data-indicator-measured` while the pill is drawn, so the caller's active
- * item can drop its fill with a `group-data-[indicator-measured]:` class —
- * no React state, no flash. Items render after the pill and are `relative`,
- * so they paint over it.
+ * Measured again whenever the container or an item resizes
+ * (`ResizeObserver`) and whenever items are added or removed
+ * (`MutationObserver`, which also starts observing the new items).
  *
- * Reduced motion: the pill appears at its place (`initial={false}`), no
- * animation and no frame to wait for.
+ * With nothing measured (jsdom, a hidden container) there is no pill, and
+ * the active item keeps its own fill: the container carries
+ * `data-indicator-measured` while the pill is drawn, so the item can drop its
+ * fill with a `group-data-[indicator-measured]:` class. Items render after
+ * the pill and are `relative`, so they paint over it.
+ *
+ * Reduced motion: a plain element placed at its item — no animation and no
+ * frame to wait for.
  */
 export function SlidingIndicator({ container, active, className }: SlidingIndicatorProps) {
   const reduced = useReducedMotion()
-  const [placement, setPlacement] = useState<Placement>({ from: null, to: null, index: active })
+  const [box, setBox] = useState<Box | null>(null)
 
   // A passive effect, not a layout one: the container is this component's
   // parent, and a parent's ref is attached only after its children's layout
@@ -75,10 +78,11 @@ export function SlidingIndicator({ container, active, className }: SlidingIndica
     const root = container.current
     if (root === null) return
 
+    const items = () => root.querySelectorAll<HTMLElement>(`[${INDICATOR_ITEM}]`)
+
     const measure = () => {
-      const items = root.querySelectorAll<HTMLElement>(`[${INDICATOR_ITEM}]`)
-      const item = active >= 0 ? items[active] : undefined
-      const box: Box | null =
+      const item = active >= 0 ? items()[active] : undefined
+      const next: Box | null =
         item !== undefined && item.offsetWidth > 0
           ? {
               left: item.offsetLeft,
@@ -87,44 +91,62 @@ export function SlidingIndicator({ container, active, className }: SlidingIndica
               height: item.offsetHeight,
             }
           : null
-      setPlacement((current) => {
-        if (current.index === active) {
-          // Same item, new size (a font arriving, a resize): no slide.
-          return sameBox(current.to, box) ? current : { from: null, to: box, index: active }
-        }
-        return { from: current.to, to: box, index: active }
-      })
-      if (box === null) root.removeAttribute('data-indicator-measured')
+      setBox((current) => (sameBox(current, next) ? current : next))
+      if (next === null) root.removeAttribute('data-indicator-measured')
       else root.setAttribute('data-indicator-measured', '')
     }
 
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    const observeAll = () => {
+      if (resize === null) return
+      resize.observe(root)
+      for (const item of items()) resize.observe(item)
+    }
+    const mutation =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            observeAll()
+            measure()
+          })
+        : null
+
     measure()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(root)
-    for (const item of root.querySelectorAll(`[${INDICATOR_ITEM}]`)) observer.observe(item)
+    observeAll()
+    mutation?.observe(root, { childList: true })
     return () => {
-      observer.disconnect()
+      resize?.disconnect()
+      mutation?.disconnect()
     }
   }, [container, active])
 
-  const { from, to, index } = placement
-  if (to === null) return null
+  if (box === null) return null
 
-  const initial =
-    reduced || from === null || from.width <= 0
-      ? false
-      : { x: from.left, scaleX: from.width / to.width }
+  const shared = {
+    'aria-hidden': true,
+    'data-sliding-indicator': '',
+    className: cx('pointer-events-none absolute top-0 left-0', className),
+  } as const
+
+  if (reduced) {
+    return (
+      <span
+        {...shared}
+        style={{
+          top: box.top,
+          width: box.width,
+          height: box.height,
+          transform: `translateX(${String(box.left)}px)`,
+        }}
+      />
+    )
+  }
 
   return (
     <m.span
-      key={index}
-      aria-hidden
-      data-sliding-indicator
-      className={cx('pointer-events-none absolute top-0 left-0 origin-left', className)}
-      style={{ top: to.top, width: to.width, height: to.height }}
-      initial={initial}
-      animate={{ x: to.left, scaleX: 1 }}
+      {...shared}
+      style={{ top: box.top, width: box.width, height: box.height }}
+      initial={false}
+      animate={{ x: box.left }}
       transition={indicatorTransition}
     />
   )

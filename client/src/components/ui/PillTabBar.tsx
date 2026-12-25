@@ -1,6 +1,10 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, matchPath, useLocation } from 'react-router-dom'
-import { INDICATOR_ITEM, SlidingIndicator } from '@/components/ui/SlidingIndicator'
+import {
+  INDICATOR_INK_SWAP,
+  INDICATOR_ITEM,
+  SlidingIndicator,
+} from '@/components/ui/SlidingIndicator'
 import { cx, GLASS_BAR } from '@/components/ui/styles'
 
 export interface PillTab {
@@ -105,7 +109,7 @@ export function PillTabBar({
               }}
               className={cx(
                 'relative flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[13px]',
-                'transition-[color] delay-[120ms] duration-0',
+                INDICATOR_INK_SWAP,
                 active
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/tabs:bg-transparent'
                   : 'font-medium text-soft',
