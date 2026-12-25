@@ -33,6 +33,13 @@ export const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 /**
+ * The poster grid (Search's results, and `Skeleton`'s `grid` shape while they
+ * load): as many 150px-or-wider columns as fit, 172px from `sm`.
+ */
+export const POSTER_GRID =
+  'grid gap-x-5 gap-y-8 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(172px,1fr))]'
+
+/**
  * A containing block (and a stacking context) for a host's own absolutely
  * positioned decoration — the hover sheet, a badge, a shimmer — **without
  * touching `position`**. `scale: 100% 100%` is not `none`, so it establishes

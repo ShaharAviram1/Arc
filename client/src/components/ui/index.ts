@@ -73,5 +73,6 @@ export {
   GLASS_CIRCLE,
   HOVER_SHEEN,
   LABEL_CLASS,
+  POSTER_GRID,
   PRESS,
 } from './styles'

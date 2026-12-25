@@ -447,6 +447,18 @@ describe('Skeleton', () => {
     expect(container.querySelectorAll('[data-skeleton-block]')).toHaveLength(1)
   })
 
+  it('draws a grid in the poster grid’s own columns, not a rail', () => {
+    const { container } = render(<Skeleton shape="grid" count={6} />)
+
+    const grid = container.querySelector('[data-skeleton-grid]')
+    expect(grid).not.toBeNull()
+    expect(grid?.className).toContain('grid')
+    expect(grid?.className).not.toContain('overflow-hidden')
+    // Each card: the poster, the title line, the status pill.
+    expect(grid?.children).toHaveLength(6)
+    expect(container.querySelectorAll('[data-skeleton-block]')).toHaveLength(18)
+  })
+
   it('says nothing when the page already has a live region', () => {
     render(<Skeleton shape="row" count={2} label={null} />)
 

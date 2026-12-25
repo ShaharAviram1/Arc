@@ -2,7 +2,16 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AnimeCard } from '@/components/AnimeCard'
 import { ErrorState } from '@/components/ErrorState'
-import { Button, buttonClass, Chip, cx, EmptyState, Stagger } from '@/components/ui'
+import {
+  Button,
+  buttonClass,
+  Chip,
+  cx,
+  EmptyState,
+  POSTER_GRID,
+  Skeleton,
+  Stagger,
+} from '@/components/ui'
 import { catalogErrorMessage, isSearchable, useAnimeSearch, type AnimeSummary } from '@/lib/anime'
 import { useEntrance } from '@/lib/entrance'
 import { seasonLabel, useSchedule, type SchedulePage } from '@/lib/schedule'
@@ -67,34 +76,12 @@ function seasonResults(schedule: SchedulePage): AnimeSummary[] {
   return results
 }
 
-/** The grid's columns: posters at least 172px wide, as many as fit. */
-const GRID =
-  'grid gap-x-5 gap-y-8 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(172px,1fr))]'
-
 /** How many placeholder posters the grid shows while it waits. */
 const SKELETON_CARDS = 12
 
-/**
- * Loading, in the grid's own shape: posters, a title line and the status
- * control's pill, so nothing moves when the cards land. (`Skeleton`'s `key`
- * shape is a rail, not a grid, hence the blocks drawn here with the same
- * `skeleton-sweep` utility.)
- */
+/** Loading, in the grid's own shape, so nothing moves when the cards land. */
 function GridSkeleton() {
-  return (
-    <div role="status" className="mt-8">
-      <span className="sr-only">Loading…</span>
-      <div aria-hidden className={GRID}>
-        {Array.from({ length: SKELETON_CARDS }, (_, i) => (
-          <div key={i}>
-            <div className="skeleton-sweep aspect-[2/3] w-full rounded-card" />
-            <div className="skeleton-sweep mt-2.5 h-3 w-1/2 rounded-thumb" />
-            <div className="skeleton-sweep mt-2.5 h-11 w-full rounded-full" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
+  return <Skeleton shape="grid" count={SKELETON_CARDS} className="mt-8" />
 }
 
 function Grid({
@@ -109,7 +96,7 @@ function Grid({
   return (
     <Stagger
       appear={appear}
-      className={cx('mt-8 transition-opacity duration-200', GRID, dim && 'opacity-60')}
+      className={cx('mt-8 transition-opacity duration-200', POSTER_GRID, dim && 'opacity-60')}
       itemClassName="min-w-0"
     >
       {results.map((anime) => (
