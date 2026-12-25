@@ -3,11 +3,13 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MyListItem } from '@/lib/anime'
+import { listQueryKey, type MyListItem } from '@/lib/anime'
 import { createQueryClient } from '@/lib/queryClient'
+import { MotionProvider } from '@/components/ui/motion'
 import { List } from '@/pages/List'
 import { APOTHECARY, FRIEREN, listEntry } from '@/test/animeFixtures'
 import { mockApi, requestsMade, type MockRoutes } from '@/test/apiMock'
+import { flushMotion } from '@/test/motionFrames'
 
 /** Seven of twenty-eight watched, on a show that has finished airing. */
 const WATCHING_FRIEREN: MyListItem = {
@@ -24,7 +26,7 @@ const WATCHING_APOTHECARY: MyListItem = {
   entry: listEntry({ anime_id: APOTHECARY.id, status: 'watching', progress: 3 }),
 }
 
-function renderList(path: string, routes: MockRoutes) {
+function renderList(path: string, routes: MockRoutes, client = createQueryClient()) {
   const fetchMock = mockApi(routes)
   const router = createMemoryRouter(
     [
@@ -34,8 +36,10 @@ function renderList(path: string, routes: MockRoutes) {
     { initialEntries: [path] },
   )
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+    <QueryClientProvider client={client}>
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return { fetchMock, router }
@@ -180,5 +184,33 @@ describe('My List', () => {
         requestsMade(fetchMock).filter((made) => made === 'GET /api/list?status=watching').length,
       ).toBeGreaterThan(1)
     })
+  })
+
+  it('shows a cached list at once on first paint and never replays the entrance', async () => {
+    // Spec §5 "Motion": a cached answer appears at once rather than animating in.
+    const client = createQueryClient()
+    client.setQueryData(listQueryKey('watching'), [WATCHING_FRIEREN])
+    renderList('/list', { 'GET /api/list?status=watching': { body: [WATCHING_FRIEREN] } }, client)
+
+    const row = screen.getByRole('link', { name: /Frieren/ })
+    const item = row.closest('[data-stagger-item]') as HTMLElement
+    // Synchronously, before any Motion frame: not held at the entrance's start.
+    expect(['', '1']).toContain(item.style.opacity)
+
+    // A refetch keeps the same element: nothing remounts, nothing re-enters.
+    await client.invalidateQueries({ queryKey: listQueryKey('watching') })
+    await flushMotion()
+    expect(screen.getByRole('link', { name: /Frieren/ }).closest('[data-stagger-item]')).toBe(item)
+    expect(['', '1']).toContain(item.style.opacity)
+  })
+
+  it('enters rows that arrive after the first paint', async () => {
+    renderList('/list', { 'GET /api/list?status=watching': { body: [WATCHING_FRIEREN] } })
+
+    const row = await screen.findByRole('link', { name: /Frieren/ })
+    const item = row.closest('[data-stagger-item]') as HTMLElement
+    // The wave lands on visible (its start is `useEntrance`'s own test).
+    await flushMotion()
+    expect(item.style.opacity).toBe('1')
   })
 })

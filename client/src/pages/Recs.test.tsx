@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/lib/queryClient'
+import { recsQueryKey } from '@/lib/recs'
 import { Recs } from '@/pages/Recs'
 import {
   FRIEREN,
@@ -29,12 +30,13 @@ import {
   type MockRoutes,
 } from '@/test/apiMock'
 import type { User } from '@/lib/auth'
+import { MotionProvider } from '@/components/ui/motion'
 
 const RECS_PATH = 'GET /api/recs'
 const RUNS_PATH = 'POST /api/recs/runs'
 
 /** The page reads the viewer's role, so every render needs a session. */
-function renderRecs(routes: MockRoutes, viewer: User = TEST_USER) {
+function renderRecs(routes: MockRoutes, viewer: User = TEST_USER, client = createQueryClient()) {
   const fetchMock = mockApi({ 'GET /api/auth/me': { body: viewer }, ...routes })
   const router = createMemoryRouter(
     [
@@ -44,8 +46,10 @@ function renderRecs(routes: MockRoutes, viewer: User = TEST_USER) {
     { initialEntries: ['/recs'] },
   )
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+    <QueryClientProvider client={client}>
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return fetchMock
@@ -285,7 +289,9 @@ describe('Recs', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <RouterProvider router={router} />
+        <MotionProvider>
+          <RouterProvider router={router} />
+        </MotionProvider>
       </QueryClientProvider>,
     )
 
@@ -485,5 +491,16 @@ describe('Recs', () => {
 
     expect(await screen.findByText('0 of 10 left today')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Get picks' })).toBeDisabled()
+  })
+
+  it('shows a stored run from cache at once on arrival', () => {
+    // Spec §5 "Motion": the page is instant when you come back, so the picks
+    // are not held back by an entrance on the first paint.
+    const client = createQueryClient()
+    client.setQueryData(recsQueryKey, RECS_PAGE)
+    renderRecs({ [RECS_PATH]: { body: RECS_PAGE } }, TEST_USER, client)
+
+    const item = screen.getByText(REC_CASE_FRIEREN).closest('[data-stagger-item]') as HTMLElement
+    expect(['', '1']).toContain(item.style.opacity)
   })
 })

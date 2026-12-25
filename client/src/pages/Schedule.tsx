@@ -4,17 +4,19 @@ import { ErrorState } from '@/components/ErrorState'
 import { ListStatusControl } from '@/components/ListStatusControl'
 import {
   Artwork,
-  buttonClass,
+  Button,
+  Chip,
   cx,
   EmptyState,
   inputClass,
-  Skeleton,
   FIELD_ERROR_CLASS,
   FOCUS_RING,
   GLASS_CIRCLE,
 } from '@/components/ui'
 import { catalogErrorMessage } from '@/lib/anime'
 import { authErrorMessage, timezoneOptions, useUpdateTimezone } from '@/lib/auth'
+import { useEntrance } from '@/lib/entrance'
+import { staggerStyle } from '@/lib/motion'
 import {
   dayLabel,
   parseSeason,
@@ -78,7 +80,7 @@ function episodeLabel(entry: ScheduleEntry): string | null {
  */
 function SlotLine({ entry, timezone }: { entry: ScheduleEntry; timezone?: string }) {
   return (
-    <span className="mt-1 block text-[15px] tabular-nums text-[var(--arc-text-muted)]">
+    <span className="mt-1 block text-[15px] text-muted tabular-nums">
       {entry.air_time_local ?? unslottedLabel(entry, timezone)}
       {entry.next_at_estimated ? (
         <>
@@ -121,7 +123,7 @@ function CarriedOverLine({ entry }: { entry: ScheduleEntry }) {
   // been on since anything: it names the season it belongs to and no more.
   const text = entry.next_episode === 1 ? label : `Since ${label}`
 
-  return <span className="mt-0.5 block text-[12px] text-[var(--arc-text-faint)]">{text}</span>
+  return <span className="mt-0.5 block text-[12px] text-muted">{text}</span>
 }
 
 /**
@@ -143,8 +145,8 @@ function CarriedOverLine({ entry }: { entry: ScheduleEntry }) {
  * slot inside it is detail, not part of what the link is called.
  *
  * A followed show keeps the column's air-time order — the order is what a
- * person reads a schedule for (FR-C3) — and is marked by an ember left rule
- * over a 7% tint, with "On your list" for a screen reader. Quiet on purpose:
+ * person reads a schedule for (FR-C3) — and is marked by a teal left rule
+ * over a 7% tint (ember until M22), with "On your list" for a screen reader. Quiet on purpose:
  * the owner asked for "a little highlight", and a badge on half the rows of a
  * personal schedule is noise. The rule is transparent rather than absent on an
  * ordinary row, so the two kinds of row still start at the same pixel.
@@ -153,8 +155,18 @@ function EntryRow({
   entry,
   statusClassName = 'px-3 pb-3 lg:hidden',
   timezone,
+  index,
+  enter,
 }: {
   entry: ScheduleEntry
+  /** Its place in its list, for the entrance's delay. */
+  index: number
+  /**
+   * Rise in with the list's wave (the CSS `stagger` utility, so the row stays
+   * the list's own `<li>`). Fixed by the list when it mounts, never toggled
+   * on a mounted row — adding the class later would replay the entrance.
+   */
+  enter: boolean
   /**
    * Where the list-status control is allowed to appear. The week grid hides it
    * from `lg` up; the unscheduled list, which is never a day column, keeps it
@@ -170,11 +182,13 @@ function EntryRow({
   return (
     <li
       data-following={entry.following ? 'true' : undefined}
+      style={enter ? staggerStyle(index) : undefined}
       className={cx(
         'rounded-row border-l-2 transition-colors duration-200',
+        enter && 'stagger',
         entry.following
-          ? 'border-[color-mix(in_srgb,var(--arc-ember)_55%,transparent)] bg-[color-mix(in_srgb,var(--arc-ember)_7%,transparent)]'
-          : 'border-transparent hover:bg-[var(--arc-surface-hover)]',
+          ? 'border-[color-mix(in_srgb,var(--arc-accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--arc-accent)_7%,transparent)]'
+          : 'border-transparent hover:bg-[rgba(255,255,255,0.04)]',
       )}
     >
       {/* Outside the link on purpose: the link is named by its `aria-label`,
@@ -194,7 +208,7 @@ function EntryRow({
           {/* `break-words` is for the single long word a Japanese title
               transliterates into, which would otherwise run out of the column
               rather than wrap inside it. */}
-          <span className="block text-[15px] leading-[1.35] font-medium break-words text-[var(--arc-text)]">
+          <span className="block font-display text-[15px] leading-[1.35] font-semibold break-words text-text">
             {anime.title.preferred}
           </span>
           <SlotLine entry={entry} timezone={timezone} />
@@ -218,7 +232,7 @@ function EntryRow({
  *
  * The heading is both the column's title and its cell of the day-and-date bar
  * — one row of headings with the chevrons at its ends *is* the bar — so the
- * hairline under it runs the width of the column and turns ember on today.
+ * hairline under it runs the width of the column and turns teal on today.
  * Keeping it here rather than in a bar of its own is what makes the phone
  * layout work: the days stack, and each heading stacks with the shows it
  * belongs to instead of stranding three labels at the top of the page.
@@ -232,6 +246,7 @@ function DayColumn({
   date,
   entries,
   isToday,
+  appear,
 }: {
   weekday: number
   /**
@@ -241,7 +256,10 @@ function DayColumn({
   date: string | undefined
   entries: ScheduleEntry[]
   isToday: boolean
+  /** Whether the column's rows rise in; read once, when the column mounts. */
+  appear: boolean
 }) {
+  const [enter] = useState(appear)
   const label = WEEKDAY_LABELS[weekday] ?? `Day ${String(weekday + 1)}`
   const short = WEEKDAY_CODES[weekday] ?? label
   const heading = date === undefined ? label : `${short} ${date}`
@@ -250,27 +268,21 @@ function DayColumn({
     <section aria-label={label} data-today={isToday ? 'true' : undefined} className="min-w-0">
       <h2
         className={cx(
-          'mb-4 flex flex-wrap items-baseline gap-2.5 border-b px-3 pb-2.5 text-[17px] font-semibold tracking-[-0.01em]',
+          'mb-4 flex min-h-[42px] flex-wrap items-center gap-2.5 border-b px-3 pb-2.5 font-display text-[18px] font-semibold tracking-[-0.01em]',
           isToday
-            ? 'border-[color-mix(in_srgb,var(--arc-ember)_60%,transparent)]'
-            : 'border-[var(--arc-hairline)]',
+            ? 'border-[color-mix(in_srgb,var(--arc-accent)_60%,transparent)]'
+            : 'border-hairline',
         )}
       >
-        <span className={isToday ? 'text-[var(--arc-ember)]' : 'text-[var(--arc-text)]'}>
-          {heading}
-        </span>
-        {isToday ? (
-          <span className="rounded-full border-[0.5px] border-[color-mix(in_srgb,var(--arc-ember)_45%,transparent)] px-2 py-0.5 text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--arc-ember)]">
-            Today
-          </span>
-        ) : null}
+        <span className={isToday ? 'text-accent' : 'text-text'}>{heading}</span>
+        {isToday ? <Chip tone="ready">Today</Chip> : null}
       </h2>
       {entries.length === 0 ? (
-        <p className="px-3 text-[14px] text-[var(--arc-text-muted)]">Nothing airing</p>
+        <p className="px-3 text-[14px] text-muted">Nothing airing</p>
       ) : (
         <ul className="flex flex-col gap-1">
-          {entries.map((entry) => (
-            <EntryRow key={entry.anime.id} entry={entry} />
+          {entries.map((entry, index) => (
+            <EntryRow key={entry.anime.id} entry={entry} index={index} enter={enter} />
           ))}
         </ul>
       )}
@@ -279,11 +291,7 @@ function DayColumn({
 }
 
 /** The chevrons at the ends of the day bar, in the hero's own glass circle. */
-const CHEVRON = cx(
-  GLASS_CIRCLE,
-  FOCUS_RING,
-  'mt-1 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[var(--arc-surface-raised)]',
-)
+const CHEVRON = cx(GLASS_CIRCLE, FOCUS_RING, 'mt-1 disabled:cursor-not-allowed disabled:opacity-40')
 
 /** How many days are on screen at once (owner, 2026-09-17). */
 const WINDOW_DAYS = 3
@@ -317,6 +325,7 @@ function DayWindow({
   start,
   onMove,
   dimmed,
+  appear,
 }: {
   /** Dated on the current season; weekday names alone on a browse. */
   days: ScheduleDay[]
@@ -325,6 +334,8 @@ function DayWindow({
   start: number
   onMove: (delta: number) => void
   dimmed: boolean
+  /** Whether a column mounting now rises in (`useEntrance`). */
+  appear: boolean
 }) {
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -355,7 +366,7 @@ function DayWindow({
 
       <div
         className={cx(
-          'grid min-w-0 flex-1 grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-3',
+          'grid min-w-0 flex-1 grid-cols-1 gap-x-6 gap-y-10 transition-opacity duration-200 md:grid-cols-3',
           dimmed ? 'opacity-60' : '',
         )}
       >
@@ -366,6 +377,7 @@ function DayWindow({
             date={day.date === null ? undefined : dayLabel(day.date)}
             entries={day.entries}
             isToday={start + offset === today}
+            appear={appear}
           />
         ))}
       </div>
@@ -396,25 +408,27 @@ function Unscheduled({ entries, timezone }: { entries: ScheduleEntry[]; timezone
   if (entries.length === 0) return null
 
   return (
-    <section className="mt-12">
-      <button
-        type="button"
+    <section className="mt-14">
+      <Button
+        variant="chip"
         aria-expanded={open}
         onClick={() => {
           setOpen((current) => !current)
         }}
-        className={buttonClass('chip')}
       >
         {`${open ? 'Hide' : 'Show'} ${UNSCHEDULED_TITLE} (${String(entries.length)})`}
-      </button>
+      </Button>
+      {/* Opened by a press, so it always rises in. */}
       {open ? (
-        <ul className="mt-4 grid gap-0.5 sm:grid-cols-2 lg:grid-cols-3">
-          {entries.map((entry) => (
+        <ul className="mt-5 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+          {entries.map((entry, index) => (
             <EntryRow
               key={entry.anime.id}
               entry={entry}
               statusClassName="px-3 pb-3"
               timezone={timezone}
+              index={index}
+              enter
             />
           ))}
         </ul>
@@ -461,7 +475,7 @@ function TimezoneControl({ timezone }: { timezone: string }) {
   }
 
   return (
-    <div className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
+    <div className="mt-1 text-[13px] text-muted">
       <p>
         <span>{`Times in ${shown}`}</span>
         {editing ? null : (
@@ -469,7 +483,7 @@ function TimezoneControl({ timezone }: { timezone: string }) {
             type="button"
             onClick={open}
             className={cx(
-              'ml-2 rounded-sm underline underline-offset-2 hover:text-[var(--arc-text)]',
+              'ml-2 rounded-sm text-accent underline underline-offset-2 hover:text-accent-bright',
               FOCUS_RING,
             )}
           >
@@ -498,22 +512,12 @@ function TimezoneControl({ timezone }: { timezone: string }) {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            className={buttonClass('chip')}
-            disabled={update.isPending}
-            onClick={save}
-          >
+          <Button variant="chip" disabled={update.isPending} onClick={save}>
             Save
-          </button>
-          <button
-            type="button"
-            className={buttonClass('chip')}
-            disabled={update.isPending}
-            onClick={cancel}
-          >
+          </Button>
+          <Button variant="ghost" disabled={update.isPending} onClick={cancel}>
             Cancel
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -567,6 +571,43 @@ function useToday(timezone: string | undefined): string | null {
 }
 
 /**
+ * Loading, in the week's own shape: the chevrons' gutters, three day columns
+ * with their heading rule and a few rows each (one column under `md`, as the
+ * stacked phone layout shows). One "Loading…" for a screen reader.
+ */
+function WeekSkeleton() {
+  return (
+    <div role="status" className="mt-8">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden className="flex items-start gap-3">
+        <div className="w-9 shrink-0" />
+        <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-3">
+          {[0, 1, 2].map((column) => (
+            <div key={column} className={column === 0 ? '' : 'hidden md:block'}>
+              <div className="mb-4 border-b border-hairline px-3 pb-2.5">
+                <div className="skeleton-sweep h-[22px] w-28 rounded-thumb" />
+              </div>
+              <div className="flex flex-col gap-1">
+                {[0, 1, 2, 3].map((row) => (
+                  <div key={row} className="flex items-start gap-3.5 p-3">
+                    <div className="skeleton-sweep aspect-[2/3] w-[56px] shrink-0 rounded-thumb" />
+                    <div className="flex-1">
+                      <div className="skeleton-sweep h-3.5 w-4/5 rounded-thumb" />
+                      <div className="skeleton-sweep mt-2 h-3 w-1/2 rounded-thumb" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="w-9 shrink-0" />
+      </div>
+    </div>
+  )
+}
+
+/**
  * Seasonal schedule (spec §4.1 FR-C3, §5, roadmap M4).
  *
  * The season lives in the URL (`?year=&season=`) so a particular season is a
@@ -616,6 +657,13 @@ export function Schedule() {
     setOffset(clampStart(start + delta, days) - anchor)
   }
 
+  // A week drawn from a cached answer is there at once on the first paint;
+  // one that arrives later, or a column the arrows bring in, rises in.
+  const appear = useEntrance(
+    data !== undefined,
+    data === undefined ? '' : `${String(data.year)}-${data.season}-${String(start)}`,
+  )
+
   const isEmpty =
     data !== undefined &&
     data.unscheduled.length === 0 &&
@@ -625,12 +673,12 @@ export function Schedule() {
     <section className="mx-auto max-w-[110rem]">
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="min-w-0">
-          <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
+          <h1 className="font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
             Schedule
           </h1>
           {data === undefined ? null : (
             <>
-              <p className="mt-2 text-[14px] text-[var(--arc-text)]">
+              <p className="mt-2.5 font-display text-[16px] font-semibold text-soft">
                 {seasonLabel(data.year, data.season)}
               </p>
               <TimezoneControl timezone={data.timezone} />
@@ -639,26 +687,26 @@ export function Schedule() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            className={buttonClass('chip')}
+          <Button
+            variant="secondary"
+            size="md"
             disabled={data === undefined}
             onClick={() => {
               if (data !== undefined) goTo(data.prev)
             }}
           >
             Previous season
-          </button>
-          <button
-            type="button"
-            className={buttonClass('chip')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
             disabled={data === undefined}
             onClick={() => {
               if (data !== undefined) goTo(data.next)
             }}
           >
             Next season
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -672,7 +720,7 @@ export function Schedule() {
           }}
         />
       ) : data === undefined ? (
-        <Skeleton shape="row" count={5} className="mt-10 max-w-3xl" />
+        <WeekSkeleton />
       ) : isEmpty ? (
         <EmptyState className="mt-10 max-w-3xl" message={EMPTY_SEASON} />
       ) : (
@@ -687,6 +735,7 @@ export function Schedule() {
             start={start}
             onMove={move}
             dimmed={isFetching}
+            appear={appear}
           />
           <Unscheduled entries={data.unscheduled} timezone={data.timezone} />
         </>
