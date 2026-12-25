@@ -276,7 +276,7 @@ function CreatedInvite({
       <Notice>Invite created{invite.email === null ? '' : ` for ${invite.email}`}.</Notice>
       <p className="mt-2 text-[14px] font-medium text-soft">{LINK_WARNING}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto rounded-[12px] border-[0.5px] border-hairline bg-[var(--arc-surface-input)] px-3.5 py-3 font-mono text-[13px] whitespace-nowrap text-text">
+        <code className="min-w-0 flex-1 overflow-x-auto rounded-[12px] border-[0.5px] border-hairline bg-white/6 px-3.5 py-3 font-mono text-[13px] whitespace-nowrap text-text">
           {url}
         </code>
         <button

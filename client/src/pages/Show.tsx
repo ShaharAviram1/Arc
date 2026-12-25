@@ -184,7 +184,7 @@ const PILL_WRAP_FORCED = cx(
   '[&_select]:rounded-full! [&_select]:border-[0.5px]! [&_select]:border-hairline-strong!',
   '[&_select]:bg-glass-raised! [&_select]:py-0! [&_select]:pr-[46px]! [&_select]:pl-[22px]!',
   '[&_select]:text-[16px]! [&_select]:font-semibold! [&_select]:text-text!',
-  '[&_select]:outline-offset-2! [&_select]:outline-[var(--arc-focus)]!',
+  '[&_select]:outline-offset-2! [&_select]:outline-accent!',
 )
 
 /** "RELEASING" → "Releasing"; AniList shouts its enums. */
@@ -554,17 +554,14 @@ function ExternalLinks({ anime }: { anime: AnimeDetail }) {
   if (links.length === 0) return null
 
   return (
-    <p className="mt-2.5 flex flex-wrap gap-x-4 text-[13px] text-[var(--arc-text-muted)]">
+    <p className="mt-2.5 flex flex-wrap gap-x-4 text-[13px] text-soft">
       {links.map(({ label, href }) => (
         <a
           key={label}
           href={href}
           target="_blank"
           rel="noreferrer"
-          className={cx(
-            'underline-offset-4 hover:text-[var(--arc-text)] hover:underline',
-            FOCUS_RING,
-          )}
+          className={cx('underline-offset-4 hover:text-text hover:underline', FOCUS_RING)}
         >
           {label}
         </a>
@@ -596,7 +593,7 @@ function ScoreControl({ animeId, score }: { animeId: number; score: number | nul
         ))}
       </select>
       {setEntry.isError ? (
-        <p role="alert" className="mt-1.5 text-[13px] text-[var(--arc-error)]">
+        <p role="alert" className="mt-1.5 text-[13px] text-error">
           {listErrorMessage(setEntry.error)}
         </p>
       ) : null}
@@ -650,9 +647,7 @@ function DormantNote({ anime }: { anime: AnimeDetail }) {
 
   return (
     <div className="mt-3 flex flex-col items-start gap-2">
-      <p className="max-w-[74ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {DORMANT_NOTE}
-      </p>
+      <p className="max-w-[74ch] text-[14px] leading-[1.55] text-soft">{DORMANT_NOTE}</p>
       <Button
         variant="secondary"
         disabled={set.isPending}
@@ -663,7 +658,7 @@ function DormantNote({ anime }: { anime: AnimeDetail }) {
         {set.isPending ? DORMANT_WORKING : DORMANT_ACTION}
       </Button>
       {set.error === null ? null : (
-        <p role="alert" className="text-[13px] text-[var(--arc-error)]">
+        <p role="alert" className="text-[13px] text-error">
           {listErrorMessage(set.error)}
         </p>
       )}
@@ -719,9 +714,7 @@ function WaitingNote({ anime }: { anime: AnimeDetail }) {
   if (entry === null || entry === undefined || entry.waiting !== true) return null
 
   return (
-    <p className="mt-3 max-w-[74ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-      {waitingNote(entry)}
-    </p>
+    <p className="mt-3 max-w-[74ch] text-[14px] leading-[1.55] text-soft">{waitingNote(entry)}</p>
   )
 }
 
@@ -746,7 +739,7 @@ function MalSyncIndicator({ sync }: { sync: MalSync | null | undefined }) {
     const reason = sync.error === null || sync.error === '' ? null : sync.error
 
     return (
-      <p role="alert" className="text-[14px] text-[var(--arc-error)]">
+      <p role="alert" className="text-[14px] text-error">
         {reason === null ? 'MAL: failed' : `MAL: failed — ${reason}`}{' '}
         <Link to="/mal" className="underline underline-offset-4">
           Sync log
@@ -757,7 +750,7 @@ function MalSyncIndicator({ sync }: { sync: MalSync | null | undefined }) {
 
   return (
     <p
-      className="text-[14px] text-[var(--arc-text-muted)]"
+      className="text-[14px] text-soft"
       title={sync.last_write_at === null ? undefined : `Last write ${sync.last_write_at}`}
     >
       {sync.state === 'pending' ? 'MAL: pending' : 'MAL: synced'}
@@ -875,7 +868,7 @@ function WatchedControl({ animeId, episode }: { animeId: number; episode: Episod
       >
         {queued ? <CheckGlyph /> : null}
         {queued ? WATCHED : 'Unwatched'}
-        <span className="text-[var(--arc-text-muted)]">· pending sync</span>
+        <span className="text-soft">· pending sync</span>
       </Button>
     )
   }
@@ -926,7 +919,7 @@ function WatchedControl({ animeId, episode }: { animeId: number; episode: Episod
         )}
       </Button>
       {failed ? (
-        <span role="alert" className="text-[13px] text-[var(--arc-error)]">
+        <span role="alert" className="text-[13px] text-error">
           {WATCHED_FAILED}
         </span>
       ) : null}
@@ -974,7 +967,7 @@ function FewSeeders({
 
   return (
     <p
-      className="relative z-10 mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-[var(--arc-warn)]"
+      className="relative z-10 mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-warn"
       title={FEW_SEEDERS_HINT}
     >
       <span>{offer ? `${label} — pin this show to keep it` : label}</span>
@@ -993,7 +986,7 @@ function FewSeeders({
             setPinned.mutate(true)
           }}
           className={cx(
-            'font-medium text-[var(--arc-text)] underline underline-offset-4 disabled:opacity-60',
+            'font-medium text-text underline underline-offset-4 disabled:opacity-60',
             FOCUS_RING,
           )}
         >
@@ -1001,7 +994,7 @@ function FewSeeders({
         </button>
       ) : null}
       {setPinned.isError ? (
-        <span role="alert" className="text-[var(--arc-error)]">
+        <span role="alert" className="text-error">
           {FEW_SEEDERS_FAILED}
         </span>
       ) : null}
@@ -1452,9 +1445,7 @@ function OverrideControl({ anime }: { anime: AnimeDetail }) {
         >
           <div>
             <h3 className="font-display text-[16px] font-semibold text-text">{OVERRIDE_HEADING}</h3>
-            <p className="mt-1 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">
-              {OVERRIDE_HINT}
-            </p>
+            <p className="mt-1 text-[13px] leading-[1.5] text-soft">{OVERRIDE_HINT}</p>
           </div>
 
           <div className="flex flex-col gap-1">
@@ -1471,9 +1462,7 @@ function OverrideControl({ anime }: { anime: AnimeDetail }) {
                 setGroups(event.target.value)
               }}
             />
-            <p className="text-[13px] text-[var(--arc-text-muted)]">
-              In order of preference, separated by commas.
-            </p>
+            <p className="text-[13px] text-soft">In order of preference, separated by commas.</p>
             {fieldErrors.preferred_groups === undefined ? null : (
               <p role="alert" className={FIELD_ERROR_CLASS}>
                 {fieldErrors.preferred_groups}
@@ -2041,7 +2030,7 @@ function RewatchControl({ anime }: { anime: AnimeDetail }) {
         </span>
       </Button>
       {rewatch.isError ? (
-        <p role="alert" className="mt-1.5 text-[13px] text-[var(--arc-error)]">
+        <p role="alert" className="mt-1.5 text-[13px] text-error">
           {rewatchErrorMessage(rewatch.error)}
         </p>
       ) : null}

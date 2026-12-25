@@ -175,8 +175,8 @@ export function SpeedMenu({
               }}
               className={cx(
                 'flex min-h-11 w-full items-center justify-between rounded-[10px] px-3 text-[14px] tabular-nums',
-                'text-[var(--arc-text)] hover:bg-[rgba(255,255,255,0.08)]',
-                value === rate && 'font-semibold text-[var(--arc-accent)]',
+                'text-text hover:bg-[rgba(255,255,255,0.08)]',
+                value === rate && 'font-semibold text-accent',
                 FOCUS_RING,
               )}
             >

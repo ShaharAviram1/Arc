@@ -501,7 +501,7 @@ export function HlsVideo({
       {mode === 'unsupported' ? (
         <p
           role="alert"
-          className="absolute inset-0 flex items-center justify-center p-6 text-center text-[14px] text-[var(--arc-text-muted)]"
+          className="absolute inset-0 flex items-center justify-center p-6 text-center text-[14px] text-soft"
         >
           {NO_HLS_MESSAGE}
         </p>
@@ -518,7 +518,7 @@ export function HlsVideo({
           style={{ bottom: (box.clearance > 0 ? box.clearance : 92) + 16 }}
           className="absolute inset-x-0 mx-auto flex w-fit max-w-[80%] flex-wrap items-center justify-center gap-4 rounded-card border-[0.5px] border-[rgba(255,255,255,0.16)] bg-[rgba(18,23,34,0.72)] px-5 py-3.5 text-[14px] shadow-bar backdrop-blur-bar"
         >
-          <span role="alert" className="text-[var(--arc-error)]">
+          <span role="alert" className="text-error">
             {fatal}
           </span>
           <button
@@ -526,7 +526,7 @@ export function HlsVideo({
             onClick={() => {
               setAttempt((value) => value + 1)
             }}
-            className={buttonClass('chip', 'text-[14px] text-[var(--arc-text)]')}
+            className={buttonClass('chip', 'text-[14px] text-text')}
           >
             Retry
           </button>

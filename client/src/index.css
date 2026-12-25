@@ -10,10 +10,9 @@
  * "airing", and hairlines of translucent white. Headings are Sora, everything
  * else Inter (`fonts.css`); both are self-hosted.
  *
- * The names under "M15 names" below are **aliases** onto the new palette, so
- * every page written before the redesign renders in it without being edited.
- * Pages move onto the new names as they are restyled, and M22's consistency
- * pass (T15) deletes the aliases. Nothing new should use them.
+ * The M15 names (`--arc-bg`, `--arc-action`, `--arc-ember`, `--arc-focus`, …)
+ * were aliases onto this palette during the redesign; the consistency pass
+ * (T15) moved every use onto the names below and deleted them.
  *
  * Two rules carry over from M15: borders are hairlines (0.5px), not outlines;
  * and no text container may have a fixed height, so OS text-size settings
@@ -69,13 +68,6 @@
     rgba(10, 15, 13, 0.36) 44%,
     rgba(10, 15, 13, 0) 78%
   );
-  /* Dialog and sheet backdrop. */
-  --arc-scrim-flat: rgba(10, 15, 13, 0.72);
-
-  /* Progress: a teal fill on a hairline track. */
-  --arc-progress-track: rgba(255, 255, 255, 0.12);
-  --arc-progress-fill: var(--arc-accent);
-  --arc-progress: linear-gradient(90deg, var(--arc-deep) 0%, var(--arc-accent) 70%, #b6f5ec 100%);
 
   /*
    * Motion. Durations: a press (1), a hover or a fade (2), an entrance or a
@@ -86,31 +78,6 @@
   --dur-2: 200ms;
   --dur-3: 320ms;
   --stagger-step: 40ms;
-
-  /*
-   * M15 names, aliases onto the new palette until T15 removes them. The
-   * translucent overlays (hover, input, the active nav item, the strong
-   * border) stay white-on-anything; everything else points at a new token.
-   * `--arc-surface`, `--arc-hairline`, `--arc-text` and `--arc-accent` kept
-   * their names and took new values above.
-   */
-  --arc-bg: var(--arc-ground);
-  /* Glass, not `--arc-raised`: every M15 use is a control over art (T1a fix). */
-  --arc-surface-raised: var(--arc-glass-raised);
-  --arc-surface-hover: rgba(255, 255, 255, 0.06);
-  --arc-surface-input: rgba(255, 255, 255, 0.06);
-  --arc-nav-active: rgba(255, 255, 255, 0.1);
-  --arc-border: var(--arc-hairline-strong);
-  --arc-border-strong: rgba(255, 255, 255, 0.18);
-  --arc-text-muted: var(--arc-soft);
-  --arc-text-faint: var(--arc-muted);
-  --arc-ember: var(--arc-amber);
-  --arc-spark: var(--arc-amber);
-  --arc-arc-cold: var(--arc-deep);
-  --arc-action: var(--arc-accent);
-  --arc-action-ink: var(--arc-on-accent);
-  --arc-focus: var(--arc-accent);
-  --arc-accent-contrast: var(--arc-on-accent);
 
   color-scheme: dark;
 }
@@ -137,24 +104,6 @@
   --color-ok: var(--arc-ok);
   --color-warn: var(--arc-warn);
   --color-error: var(--arc-error);
-
-  /* M15 names (aliases, see `:root`) */
-  --color-bg: var(--arc-bg);
-  --color-surface-raised: var(--arc-surface-raised);
-  --color-surface-hover: var(--arc-surface-hover);
-  --color-surface-input: var(--arc-surface-input);
-  --color-nav-active: var(--arc-nav-active);
-  --color-border-subtle: var(--arc-border);
-  --color-border-strong: var(--arc-border-strong);
-  --color-text-muted: var(--arc-text-muted);
-  --color-text-faint: var(--arc-text-faint);
-  --color-ember: var(--arc-ember);
-  --color-spark: var(--arc-spark);
-  --color-arc-cold: var(--arc-arc-cold);
-  --color-action: var(--arc-action);
-  --color-action-ink: var(--arc-action-ink);
-  --color-focus: var(--arc-focus);
-  --color-accent-contrast: var(--arc-accent-contrast);
 
   /* Inter for the interface, Sora for headings; each with its metric-matched fallback. */
   --font-ui:
@@ -305,11 +254,6 @@
 /** The wash under a hero's title block. */
 @utility art-scrim {
   background-image: var(--arc-scrim);
-}
-
-/** Season progress in My List. */
-@utility progress-arc {
-  background-image: var(--arc-progress);
 }
 
 /*

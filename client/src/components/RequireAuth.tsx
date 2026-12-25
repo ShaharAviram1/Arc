@@ -9,8 +9,8 @@ import { useTripAutoKeep } from '@/offline/useTripAutoKeep'
 export function AuthPending() {
   return (
     <div className="flex min-h-full items-center justify-center p-6">
-      <div role="status" className="flex items-center gap-3 text-sm text-[var(--arc-text-muted)]">
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--arc-border)] border-t-[var(--arc-text)]" />
+      <div role="status" className="flex items-center gap-3 text-sm text-soft">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-hairline-strong border-t-text" />
         Loading…
       </div>
     </div>
@@ -41,10 +41,10 @@ export function RequireAuth() {
     return (
       <div className="flex min-h-full items-center justify-center p-6">
         <div className="max-w-sm text-center">
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
+          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text">
             Can’t reach Arc
           </h1>
-          <p className="mt-2 text-[14px] text-[var(--arc-text-muted)]">
+          <p className="mt-2 text-[14px] text-soft">
             The server did not answer. It may be restarting.
           </p>
           <Button

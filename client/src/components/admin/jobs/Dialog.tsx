@@ -136,16 +136,16 @@ function Panel({
           }
         }}
         className={cx(
-          'flex flex-col border-[0.5px] border-[var(--arc-border-strong)] bg-[var(--arc-bg)] shadow-bar outline-none',
+          'flex flex-col border-[0.5px] border-white/18 bg-ground shadow-bar outline-none',
           drawer
             ? 'h-full w-full max-w-[560px] border-y-0 border-r-0'
             : 'max-h-[90vh] w-full max-w-[520px] rounded-card',
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b-[0.5px] border-[var(--arc-border)] p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3 border-b-[0.5px] border-hairline-strong p-4 sm:p-5">
           <h2
             id={headingId}
-            className="min-w-0 text-[18px] font-semibold tracking-[-0.01em] break-words text-[var(--arc-text)]"
+            className="min-w-0 text-[18px] font-semibold tracking-[-0.01em] break-words text-text"
           >
             {title}
           </h2>

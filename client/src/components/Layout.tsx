@@ -656,7 +656,7 @@ function SearchField({
       <label
         className={cx(
           'flex h-11 items-center gap-2.5 rounded-full border-[0.5px] border-[rgba(255,255,255,0.09)] bg-[rgba(255,255,255,0.07)] px-4 text-muted',
-          'focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-[var(--arc-focus)]',
+          'focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-accent',
         )}
       >
         <SearchGlyph />
@@ -738,7 +738,7 @@ function SegmentedNav() {
                 current
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/nav:bg-transparent'
                   : 'font-medium text-soft hover:text-text',
-                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--arc-focus)]',
+                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
               )}
             >
               {tab.label}

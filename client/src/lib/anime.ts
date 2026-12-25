@@ -846,12 +846,11 @@ export function episodeStateLabel(state: string): string {
   return EPISODE_STATE_LABELS[state] ?? state.replace(/_/g, ' ')
 }
 
-const READY = 'text-[var(--arc-ok)] border-[var(--arc-ok)]/40 bg-[var(--arc-ok)]/10'
-const BUSY = 'text-[var(--arc-focus)] border-[var(--arc-focus)]/40 bg-[var(--arc-focus)]/10'
-const BAD = 'text-[var(--arc-error)] border-[var(--arc-error)]/40 bg-[var(--arc-error)]/10'
-const ATTENTION = 'text-[var(--arc-warn)] border-[var(--arc-warn)]/40 bg-[var(--arc-warn)]/10'
-const MUTED =
-  'text-[var(--arc-text-muted)] border-[var(--arc-border)] bg-[var(--arc-surface-raised)]'
+const READY = 'text-ok border-ok/40 bg-ok/10'
+const BUSY = 'text-accent border-accent/40 bg-accent/10'
+const BAD = 'text-error border-error/40 bg-error/10'
+const ATTENTION = 'text-warn border-warn/40 bg-warn/10'
+const MUTED = 'text-soft border-hairline-strong bg-glass-raised'
 
 const EPISODE_STATE_CLASSES: Record<string, string> = {
   ready: READY,

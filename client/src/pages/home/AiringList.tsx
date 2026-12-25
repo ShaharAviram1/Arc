@@ -42,7 +42,7 @@ function AiringRow({ row, held }: { row: Appointment; held: Holdings }) {
       className={cx(
         // A grid, so a phone can give the chip a line of its own under the
         // episode while the day and the poster span both lines.
-        'grid min-h-16 grid-cols-[72px_36px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 transition-colors duration-200 hover:bg-surface-hover',
+        'grid min-h-16 grid-cols-[72px_36px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 transition-colors duration-200 hover:bg-white/6',
         'sm:grid-cols-[92px_36px_minmax(0,1fr)_auto] sm:gap-x-4 sm:px-5',
         FOCUS_RING,
       )}

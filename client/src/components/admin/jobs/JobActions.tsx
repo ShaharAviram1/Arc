@@ -40,7 +40,7 @@ import {
 } from '@/lib/admin'
 
 const ACTION_CLASS = 'h-11 px-4 text-[13px]'
-const REASON_CLASS = 'text-[12px] leading-[1.45] text-[var(--arc-text-muted)]'
+const REASON_CLASS = 'text-[12px] leading-[1.45] text-soft'
 
 /** "12:04:31" — the moment Release opens, to the second. */
 function clockTime(at: number): string {
@@ -249,17 +249,17 @@ function StopDialog({
       title={`Stop job #${String(job.id)}, ${info.label}?`}
     >
       {never ? (
-        <div className="flex flex-col gap-3 text-[14px] leading-[1.55] text-[var(--arc-text)]">
+        <div className="flex flex-col gap-3 text-[14px] leading-[1.55] text-text">
           <p>{info.stop_reason}</p>
-          <p className="text-[var(--arc-text-muted)]">
+          <p className="text-soft">
             Stop records the request without interrupting it. {RELEASE_LATER}
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3 text-[14px] leading-[1.55] text-[var(--arc-text)]">
+        <div className="flex flex-col gap-3 text-[14px] leading-[1.55] text-text">
           <p>The worker interrupts it within a few seconds, and it ends cancelled.</p>
           <p>
-            <span className="text-[var(--arc-text-muted)]">What it leaves behind: </span>
+            <span className="text-soft">What it leaves behind: </span>
             {info.stop_cleanup}
           </p>
         </div>
@@ -334,19 +334,17 @@ function ReleaseForm({
 
   return (
     <form
-      className="flex flex-col gap-4 text-[14px] leading-[1.55] text-[var(--arc-text)]"
+      className="flex flex-col gap-4 text-[14px] leading-[1.55] text-text"
       onSubmit={(event) => {
         event.preventDefault()
         if (ready) onConfirm(then)
       }}
     >
-      <div className="flex flex-col gap-2 rounded-[12px] border-[0.5px] border-[var(--arc-warn)]/40 bg-[var(--arc-warn)]/10 p-3 text-[var(--arc-warn)]">
+      <div className="flex flex-col gap-2 rounded-[12px] border-[0.5px] border-warn/40 bg-warn/10 p-3 text-warn">
         {info === undefined ? null : <p>{info.release_warning}</p>}
       </div>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1 text-[13px] text-[var(--arc-text-muted)]">
-          What becomes of it
-        </legend>
+        <legend className="mb-1 text-[13px] text-soft">What becomes of it</legend>
         {(
           [
             ['requeue', 'Put it back in the queue'],
@@ -368,7 +366,7 @@ function ReleaseForm({
         ))}
       </fieldset>
       <div className="flex flex-col gap-1">
-        <label htmlFor={typedId} className="text-[13px] text-[var(--arc-text-muted)]">
+        <label htmlFor={typedId} className="text-[13px] text-soft">
           Type {expected} to confirm
         </label>
         <input

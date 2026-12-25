@@ -74,7 +74,7 @@ function CopiedLink({ created, onDone }: { created: PasswordResetCreated; onDone
       <p className="text-[14px] font-medium text-soft">{RESET_SHOWN_ONCE}</p>
       <code
         aria-label="Reset link"
-        className="block overflow-x-auto rounded-[12px] border-[0.5px] border-hairline bg-[var(--arc-surface-input)] px-3.5 py-3 font-mono text-[13px] whitespace-nowrap text-text"
+        className="block overflow-x-auto rounded-[12px] border-[0.5px] border-hairline bg-white/6 px-3.5 py-3 font-mono text-[13px] whitespace-nowrap text-text"
       >
         {url}
       </code>

@@ -130,7 +130,7 @@ export function Artwork({
   return (
     <div
       className={cx(
-        'relative isolate overflow-hidden border-[0.5px] border-[var(--arc-border)] bg-[rgba(255,255,255,0.04)]',
+        'relative isolate overflow-hidden border-[0.5px] border-hairline-strong bg-[rgba(255,255,255,0.04)]',
         SHAPE_ASPECT[shape],
         rounded,
         className,
@@ -160,14 +160,8 @@ export function Artwork({
       {children}
 
       {shown > 0 ? (
-        <div
-          aria-hidden
-          className="absolute inset-x-0 bottom-0 h-[3px] bg-[var(--arc-progress-track)]"
-        >
-          <div
-            className="h-full bg-[var(--arc-progress-fill)]"
-            style={{ width: `${String(shown * 100)}%` }}
-          />
+        <div aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12">
+          <div className="h-full bg-accent" style={{ width: `${String(shown * 100)}%` }} />
         </div>
       ) : null}
     </div>

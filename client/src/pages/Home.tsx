@@ -96,15 +96,15 @@ function HealthBadge() {
   const { data, isPending, isError } = useHealth()
 
   if (isPending) {
-    return <span className="text-[var(--arc-text-muted)]">API: checking…</span>
+    return <span className="text-soft">API: checking…</span>
   }
   if (isError || !data) {
-    return <span className="text-[var(--arc-error)]">API: unreachable</span>
+    return <span className="text-error">API: unreachable</span>
   }
   return (
     <>
-      <span className="text-[var(--arc-ok)]">API: {data.status}</span>
-      <span className="ml-2 text-[var(--arc-text-muted)]">
+      <span className="text-ok">API: {data.status}</span>
+      <span className="ml-2 text-soft">
         {data.version} · {data.env}
       </span>
     </>
@@ -586,7 +586,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
                     className={cx(
                       'h-2 w-2 rounded-full transition-colors duration-200',
                       slide === position
-                        ? 'bg-[var(--arc-text)]'
+                        ? 'bg-text'
                         : 'bg-[rgba(255,255,255,0.3)] hover:bg-[rgba(255,255,255,0.55)]',
                     )}
                   />
@@ -609,7 +609,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
       </div>
 
       {setEntry.error === null ? null : (
-        <p role="alert" className="mt-2.5 text-[13px] text-[var(--arc-error)]">
+        <p role="alert" className="mt-2.5 text-[13px] text-error">
           {listErrorMessage(setEntry.error)}
         </p>
       )}
@@ -774,17 +774,17 @@ function FailureRow({ failure, onDismiss }: { failure: FailureEntry; onDismiss: 
   const linkText = failure.kind === 'mal' ? 'Sync log' : 'Show page'
 
   return (
-    <li className="flex items-baseline gap-2.5 border-t-[0.5px] border-[var(--arc-border)] px-3.5 py-2.5 text-[14px] first:border-t-0">
-      <span className="shrink-0 font-semibold text-[var(--arc-text)]">{label}</span>
-      <span className="min-w-0 flex-1 text-[var(--arc-text-muted)]">
-        <span className="text-[var(--arc-text)]">{subject}</span>
+    <li className="flex items-baseline gap-2.5 border-t-[0.5px] border-hairline-strong px-3.5 py-2.5 text-[14px] first:border-t-0">
+      <span className="shrink-0 font-semibold text-text">{label}</span>
+      <span className="min-w-0 flex-1 text-soft">
+        <span className="text-text">{subject}</span>
         {' — '}
         {failure.reason}
       </span>
       <Link
         to={to}
         className={cx(
-          'shrink-0 rounded-nav text-[13px] font-semibold text-[var(--arc-text)] underline decoration-[var(--arc-border-strong)] decoration-1 underline-offset-4 hover:decoration-[var(--arc-text)]',
+          'shrink-0 rounded-nav text-[13px] font-semibold text-text underline decoration-white/18 decoration-1 underline-offset-4 hover:decoration-text',
           FOCUS_RING,
         )}
       >
@@ -795,7 +795,7 @@ function FailureRow({ failure, onDismiss }: { failure: FailureEntry; onDismiss: 
         aria-label={`Dismiss ${label}: ${subject}`}
         onClick={onDismiss}
         className={cx(
-          'shrink-0 rounded-full px-2 py-1 text-[14px] leading-none text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+          'shrink-0 rounded-full px-2 py-1 text-[14px] leading-none text-soft hover:text-text',
           FOCUS_RING,
         )}
       >
@@ -829,7 +829,7 @@ function FailureBanner({ userId, failures }: { userId: number; failures: Failure
   return (
     <section
       aria-label={FAILURE_REGION}
-      className="mb-5 rounded-nav border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)]"
+      className="mb-5 rounded-nav border-[0.5px] border-hairline-strong bg-surface"
     >
       <ul>
         {shown.map((failure) => (
@@ -849,7 +849,7 @@ function FailureBanner({ userId, failures }: { userId: number; failures: Failure
           type="button"
           onClick={() => setExpanded(true)}
           className={cx(
-            'w-full rounded-b-nav border-t-[0.5px] border-[var(--arc-border)] px-3.5 py-2 text-left text-[13px] text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+            'w-full rounded-b-nav border-t-[0.5px] border-hairline-strong px-3.5 py-2 text-left text-[13px] text-soft hover:text-text',
             FOCUS_RING,
           )}
         >
@@ -1184,7 +1184,7 @@ function Footer() {
   const { data } = useHealth()
 
   return (
-    <footer className="mt-[72px] text-[13px] text-[var(--arc-text-muted)]">
+    <footer className="mt-[72px] text-[13px] text-soft">
       <p>
         <HealthBadge />
       </p>

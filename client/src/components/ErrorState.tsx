@@ -40,15 +40,12 @@ export function ErrorState({ message, onRetry, pending = false, className }: Err
   return (
     <div
       role="alert"
-      className={cx(
-        'rounded-card border-[0.5px] border-[color-mix(in_srgb,var(--arc-error)_28%,transparent)] bg-surface p-5',
-        className,
-      )}
+      className={cx('rounded-card border-[0.5px] border-error/28 bg-surface p-5', className)}
     >
       <p className="flex items-start gap-3 text-[15px] leading-[1.55] text-text">
         <span
           aria-hidden
-          className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-error shadow-[0_0_0_4px_color-mix(in_srgb,var(--arc-error)_18%,transparent)]"
+          className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-error shadow-[0_0_0_4px_rgba(255,138,128,0.18)]"
         />
         {message}
       </p>

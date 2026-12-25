@@ -147,7 +147,7 @@ function RemoveWatchedSwitch() {
         role="switch"
         checked={on}
         aria-describedby="remove-watched-help"
-        className={cx('mt-0.5 h-5 w-5 shrink-0 accent-[var(--arc-accent)]', FOCUS_RING)}
+        className={cx('mt-0.5 h-5 w-5 shrink-0 accent-accent', FOCUS_RING)}
         onChange={(event) => {
           downloads().setRemoveWatched(event.target.checked)
         }}

@@ -113,7 +113,7 @@ export function PillTabBar({
                 active
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/tabs:bg-transparent'
                   : 'font-medium text-soft',
-                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--arc-focus)]',
+                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
               )}
             >
               {tab.icon === undefined ? null : (

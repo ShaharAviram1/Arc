@@ -94,11 +94,11 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     display: 'standalone',
     // No `orientation`: episodes are watched in landscape and browsed in
     // either, so the installed app turns with the device.
-    background_color: '#080b11',
-    theme_color: '#080b11',
+    background_color: '#0a0f0d',
+    theme_color: '#0a0f0d',
     lang: 'en',
     dir: 'ltr',
-    // Opaque on #080b11 (scripts/make-pwa-icons.sh): iOS paints transparency
+    // Opaque on #0a0f0d (scripts/make-pwa-icons.sh): iOS paints transparency
     // black or white and adds its own corner mask.
     icons: [
       { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

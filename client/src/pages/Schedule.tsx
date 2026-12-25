@@ -187,7 +187,7 @@ function EntryRow({
         'rounded-row border-l-2 transition-colors duration-200',
         enter && 'stagger',
         entry.following
-          ? 'border-[color-mix(in_srgb,var(--arc-accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--arc-accent)_7%,transparent)]'
+          ? 'border-accent/55 bg-accent/7'
           : 'border-transparent hover:bg-[rgba(255,255,255,0.04)]',
       )}
     >
@@ -269,9 +269,7 @@ function DayColumn({
       <h2
         className={cx(
           'mb-4 flex min-h-[42px] flex-wrap items-center gap-2.5 border-b px-3 pb-2.5 font-display text-[18px] font-semibold tracking-[-0.01em]',
-          isToday
-            ? 'border-[color-mix(in_srgb,var(--arc-accent)_60%,transparent)]'
-            : 'border-hairline',
+          isToday ? 'border-accent/60' : 'border-hairline',
         )}
       >
         <span className={isToday ? 'text-accent' : 'text-text'}>{heading}</span>

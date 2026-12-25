@@ -137,9 +137,7 @@ function NoticeBanner({ notice }: { notice: Notice }) {
       role={isError ? 'alert' : 'status'}
       className={cx(
         'mt-6 flex items-start gap-3 rounded-card border-[0.5px] bg-surface px-4 py-3.5 text-[14px] text-text',
-        isError
-          ? 'border-[color-mix(in_srgb,var(--arc-error)_28%,transparent)]'
-          : 'border-[rgba(47,214,195,0.32)]',
+        isError ? 'border-error/28' : 'border-[rgba(47,214,195,0.32)]',
       )}
     >
       <span

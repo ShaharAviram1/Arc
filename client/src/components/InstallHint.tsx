@@ -52,7 +52,7 @@ function ShareGlyph() {
 }
 
 function Instructions({ guide }: { guide: Exclude<InstallGuide, null> }) {
-  const strong = 'font-semibold text-[var(--arc-text)]'
+  const strong = 'font-semibold text-text'
   return guide === 'chrome-ios' ? (
     <>
       Tap Share <ShareGlyph /> at the right of Chrome’s address bar, then{' '}
@@ -76,10 +76,10 @@ export function InstallHint() {
     <div
       role="note"
       aria-label="Install Arc"
-      className="mb-5 flex items-center gap-3 rounded-nav border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] py-1 pr-1 pl-3.5"
+      className="mb-5 flex items-center gap-3 rounded-nav border-[0.5px] border-hairline-strong bg-surface py-1 pr-1 pl-3.5"
     >
-      <p className="min-w-0 flex-1 py-1.5 text-[14px] text-[var(--arc-text-muted)]">
-        <span className="font-semibold text-[var(--arc-text)]">Watch from your Home Screen.</span>{' '}
+      <p className="min-w-0 flex-1 py-1.5 text-[14px] text-soft">
+        <span className="font-semibold text-text">Watch from your Home Screen.</span>{' '}
         <Instructions guide={guide} />
       </p>
       <button
@@ -90,7 +90,7 @@ export function InstallHint() {
           setDismissed(true)
         }}
         className={cx(
-          'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] leading-none text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+          'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] leading-none text-soft hover:text-text',
           FOCUS_RING,
         )}
       >

@@ -99,8 +99,8 @@ describe('pwaOptions', () => {
       display: 'standalone',
       start_url: '/',
       scope: '/',
-      theme_color: '#080b11',
-      background_color: '#080b11',
+      theme_color: '#0a0f0d',
+      background_color: '#0a0f0d',
     })
     expect(manifest).not.toHaveProperty('orientation')
   })

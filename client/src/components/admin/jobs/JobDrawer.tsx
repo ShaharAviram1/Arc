@@ -22,12 +22,12 @@ import {
 } from '@/lib/admin'
 
 const PRE_CLASS =
-  'max-h-72 overflow-auto rounded-[12px] border-[0.5px] border-[var(--arc-border)] bg-[rgba(0,0,0,0.35)] p-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap break-words text-[var(--arc-text)]'
+  'max-h-72 overflow-auto rounded-[12px] border-[0.5px] border-hairline-strong bg-[rgba(0,0,0,0.35)] p-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap break-words text-text'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-5 first:mt-0">
-      <h3 className="mb-2 text-[12px] font-semibold tracking-[0.08em] text-[var(--arc-text-muted)] uppercase">
+      <h3 className="mb-2 text-[12px] font-semibold tracking-[0.08em] text-soft uppercase">
         {title}
       </h3>
       {children}
@@ -37,7 +37,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /** "2026-09-10 11:58:30 UTC · 3 minutes ago", or an em dash. */
 function When({ at }: { at: string | null }) {
-  if (at === null) return <span className="text-[var(--arc-text-muted)]">—</span>
+  if (at === null) return <span className="text-soft">—</span>
   const parsed = Date.parse(at)
   const absolute = Number.isNaN(parsed)
     ? at
@@ -45,7 +45,7 @@ function When({ at }: { at: string | null }) {
   return (
     <span>
       <time dateTime={at}>{absolute}</time>
-      <span className="text-[var(--arc-text-muted)]"> · {formatRelativeTime(at)}</span>
+      <span className="text-soft"> · {formatRelativeTime(at)}</span>
     </span>
   )
 }
@@ -55,8 +55,8 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
     <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-1.5 text-[13px]">
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
-          <dt className="text-[var(--arc-text-muted)]">{label}</dt>
-          <dd className="min-w-0 break-words text-[var(--arc-text)]">{value}</dd>
+          <dt className="text-soft">{label}</dt>
+          <dd className="min-w-0 break-words text-text">{value}</dd>
         </div>
       ))}
     </dl>
@@ -104,7 +104,7 @@ function DetailBody({ job, info }: { job: JobDetail; info: JobTypeInfo | undefin
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Chip tone={JOB_STATUS_TONES[job.status]}>{job.status}</Chip>
-        <span className="font-mono text-[12px] text-[var(--arc-text-muted)]">{job.type}</span>
+        <span className="font-mono text-[12px] text-soft">{job.type}</span>
       </div>
 
       <Section title="Run">
@@ -154,13 +154,9 @@ function DetailBody({ job, info }: { job: JobDetail; info: JobTypeInfo | undefin
 
       <Section title="Last error">
         {job.last_error === null || job.last_error === '' ? (
-          <p className="text-[13px] text-[var(--arc-text-muted)]">None.</p>
+          <p className="text-[13px] text-soft">None.</p>
         ) : (
-          <pre
-            aria-label="Last error"
-            tabIndex={0}
-            className={`${PRE_CLASS} text-[var(--arc-error)]`}
-          >
+          <pre aria-label="Last error" tabIndex={0} className={`${PRE_CLASS} text-error`}>
             {job.last_error}
           </pre>
         )}
@@ -168,7 +164,7 @@ function DetailBody({ job, info }: { job: JobDetail; info: JobTypeInfo | undefin
 
       <Section title="Log">
         {job.log_tail === null || job.log_tail === '' ? (
-          <p className="text-[13px] text-[var(--arc-text-muted)]">
+          <p className="text-[13px] text-soft">
             No log lines kept: Arc keeps the last 50 only for a run that did not finish done or that
             logged a warning.
           </p>
@@ -184,7 +180,7 @@ function DrawerContent({ id, types }: { id: number; types: Map<string, JobTypeIn
   const detail = useJobDetail(id)
   if (detail.isPending) {
     return (
-      <p role="status" className="text-[14px] text-[var(--arc-text-muted)]">
+      <p role="status" className="text-[14px] text-soft">
         Loading job…
       </p>
     )

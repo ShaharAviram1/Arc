@@ -323,7 +323,7 @@ const PROGRESS_UNSAVED = 'Progress isn’t being saved — check your connection
  * blurred layer, which is the iPad's main cost (architecture §3).
  */
 const GLASS = cx(
-  'bg-[rgba(255,255,255,0.12)] text-[var(--arc-text)] backdrop-blur-[12px]',
+  'bg-[rgba(255,255,255,0.12)] text-text backdrop-blur-[12px]',
   'transition-colors duration-200 hover:bg-[rgba(255,255,255,0.2)]',
   'disabled:cursor-not-allowed disabled:opacity-40',
   FOCUS_RING,
@@ -369,7 +369,7 @@ const TRANSPORT_ROUND = cx(
  */
 const PILL = cx(
   'rounded-full border-[0.5px] border-hairline-strong px-4 py-2 text-[13px]',
-  'bg-[rgba(17,25,22,0.78)] text-[var(--arc-soft)] shadow-bar backdrop-blur-bar',
+  'bg-[rgba(17,25,22,0.78)] text-soft shadow-bar backdrop-blur-bar',
 )
 
 /**
@@ -563,7 +563,7 @@ function SkipForwardGlyph() {
  * than drawn in white, which would disappear into it.
  */
 function WatchedGlyph({ filled, cross = false }: { filled: boolean; cross?: boolean }) {
-  const ink = filled ? 'fill-none stroke-[var(--arc-ground)]' : 'fill-none stroke-current'
+  const ink = filled ? 'fill-none stroke-ground' : 'fill-none stroke-current'
   return (
     <svg
       aria-hidden
@@ -680,13 +680,9 @@ function BackGlyph() {
 
 function NotReady({ message }: { message: string }) {
   return (
-    <div className="fixed inset-0 flex flex-col items-center justify-center bg-[var(--arc-bg)] p-6 text-center">
-      <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
-        {NOT_READY_TITLE}
-      </h1>
-      <p className="mt-3 max-w-[52ch] text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {message}
-      </p>
+    <div className="fixed inset-0 flex flex-col items-center justify-center bg-ground p-6 text-center">
+      <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-text">{NOT_READY_TITLE}</h1>
+      <p className="mt-3 max-w-[52ch] text-[16px] leading-[1.55] text-soft">{message}</p>
       <Link to="/" className={buttonClass('secondary', 'mt-7')}>
         Back to home
       </Link>
@@ -734,7 +730,7 @@ function PendingView({
   return (
     <div className="fixed inset-0 mx-auto flex max-w-lg flex-col items-center justify-center p-6 text-center">
       {capped === null ? null : (
-        <div className="mb-7 text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+        <div className="mb-7 text-[14px] leading-[1.55] text-soft">
           <p role="alert" className="max-w-[52ch]">
             {capped.message}
           </p>
@@ -742,36 +738,33 @@ function PendingView({
           <OpenDemandLinks open={capped.open} className="mt-3" onWithdrawn={onWithdrawn} />
         </div>
       )}
-      <p className="text-[14px] text-[var(--arc-text-muted)]">{info.anime.title.preferred}</p>
-      <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
+      <p className="text-[14px] text-soft">{info.anime.title.preferred}</p>
+      <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.022em] text-text">
         Episode {String(info.episode.number)}
       </h1>
-      <div
-        role="status"
-        className="mt-5 flex items-center gap-3 text-[16px] text-[var(--arc-text)]"
-      >
+      <div role="status" className="mt-5 flex items-center gap-3 text-[16px] text-text">
         {resting ? null : (
           <span
             aria-hidden="true"
             data-testid="pending-spinner"
-            className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--arc-border)] border-t-[var(--arc-text)]"
+            className="h-4 w-4 animate-spin rounded-full border-2 border-hairline-strong border-t-text"
           />
         )}
         <span>{label}</span>
       </div>
       {pending.seeders === null ? null : (
-        <p className="mt-2 text-[13px] text-[var(--arc-text-muted)]">
+        <p className="mt-2 text-[13px] text-soft">
           {pending.seeders === 1 ? '1 seeder' : `${String(pending.seeders)} seeders`}
         </p>
       )}
       {resting ? null : (
-        <p className="mt-3 max-w-[46ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+        <p className="mt-3 max-w-[46ch] text-[14px] leading-[1.55] text-soft">
           {note ?? PLAYS_WHEN_READY}
         </p>
       )}
       {/* Only an admin can make the pick (M21), so only an admin is sent there. */}
       {pending.awaiting_pick === true && me?.role === 'admin' ? (
-        <p className="mt-3 max-w-[46ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+        <p className="mt-3 max-w-[46ch] text-[14px] leading-[1.55] text-soft">
           {AWAITING_PICK}{' '}
           <Link to={SEASON_PACKS_PATH} className={cx('underline underline-offset-4', FOCUS_RING)}>
             Open Review
@@ -820,19 +813,16 @@ function DemandRefused({
 }) {
   return (
     <div className="fixed inset-0 mx-auto flex max-w-lg flex-col items-center justify-center p-6 text-center">
-      <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
+      <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-text">
         {CANNOT_FETCH_TITLE}
       </h1>
-      <p
-        role="alert"
-        className="mt-3 max-w-[52ch] text-[16px] leading-[1.55] text-[var(--arc-text-muted)]"
-      >
+      <p role="alert" className="mt-3 max-w-[52ch] text-[16px] leading-[1.55] text-soft">
         {refusal.message}
       </p>
       {refusal.code === 'demand_cap' ? (
         <OpenDemandLinks
           open={refusal.open}
-          className="mt-4 text-[14px] text-[var(--arc-text-muted)]"
+          className="mt-4 text-[14px] text-soft"
           onWithdrawn={onWithdrawn}
         />
       ) : null}
@@ -1092,9 +1082,7 @@ function Notice({
       className={cx(
         'pointer-events-auto flex items-center gap-4 rounded-full border-[0.5px] px-5 py-2.5 text-[13px]',
         'bg-[rgba(17,25,22,0.78)] shadow-bar backdrop-blur-bar',
-        tone === 'warn'
-          ? 'border-[color-mix(in_srgb,var(--arc-warn)_40%,transparent)] text-[var(--arc-warn)]'
-          : 'border-hairline-strong text-[var(--arc-soft)]',
+        tone === 'warn' ? 'border-warn/40 text-warn' : 'border-hairline-strong text-soft',
       )}
     >
       <span>{children}</span>
@@ -1264,7 +1252,7 @@ function CountdownRing({ left, total }: { left: number; total: number }) {
           strokeWidth="3"
           strokeLinecap="round"
           data-testid="countdown-ring"
-          className="fill-none stroke-[var(--arc-accent)]"
+          className="fill-none stroke-accent"
           strokeDasharray={length}
           style={{
             strokeDashoffset: length * (1 - left / total),
@@ -1273,9 +1261,7 @@ function CountdownRing({ left, total }: { left: number; total: number }) {
           }}
         />
       </svg>
-      <span className="text-[13px] font-semibold tabular-nums text-[var(--arc-text)]">
-        {String(left)}
-      </span>
+      <span className="text-[13px] font-semibold tabular-nums text-text">{String(left)}</span>
     </span>
   )
 }
@@ -1414,14 +1400,12 @@ function EndOverlay({
       >
         {counting ? <CountdownRing left={left} total={COUNTDOWN_SECONDS} /> : null}
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-semibold tracking-[0.1em] text-[var(--arc-muted)] uppercase">
+          <p className="text-[12px] font-semibold tracking-[0.1em] text-muted uppercase">
             {counting ? `Next in ${String(left)} s` : 'Up next'}
           </p>
-          <p className="mt-0.5 font-display text-[17px] font-semibold text-[var(--arc-text)]">
-            {heading}
-          </p>
+          <p className="mt-0.5 font-display text-[17px] font-semibold text-text">{heading}</p>
           {(refused ?? sequel.refused) === null ? null : (
-            <p role="alert" className="mt-2 text-[14px] leading-[1.5] text-[var(--arc-warn)]">
+            <p role="alert" className="mt-2 text-[14px] leading-[1.5] text-warn">
               {refused ?? sequel.refused}
             </p>
           )}
@@ -1463,7 +1447,7 @@ function EndOverlay({
               type="button"
               onClick={onKeepWatching}
               // Not `secondary`: its own blur would stack on the card's.
-              className={buttonClass('chip', 'text-[var(--arc-text)]')}
+              className={buttonClass('chip', 'text-text')}
             >
               Keep watching
             </button>
@@ -2429,7 +2413,7 @@ function PlayerView({ id }: { id: number }) {
   if (isPending || !local.checked) {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-black">
-        <p role="status" className="text-[14px] text-[var(--arc-text-muted)]">
+        <p role="status" className="text-[14px] text-soft">
           Loading…
         </p>
       </div>
@@ -2448,12 +2432,10 @@ function PlayerView({ id }: { id: number }) {
     if (offline) {
       return (
         <div className="fixed inset-0 mx-auto flex max-w-lg flex-col items-center justify-center p-6 text-center">
-          <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
+          <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-text">
             {OFFLINE_TITLE}
           </h1>
-          <p className="mt-3 text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-            {OFFLINE_BODY}
-          </p>
+          <p className="mt-3 text-[16px] leading-[1.55] text-soft">{OFFLINE_BODY}</p>
           <Link to="/downloads" className={buttonClass('primary', 'mt-7')}>
             Go to Downloads
           </Link>
@@ -2463,7 +2445,7 @@ function PlayerView({ id }: { id: number }) {
 
     return (
       <div className="fixed inset-0 mx-auto flex max-w-lg flex-col items-center justify-center p-6 text-center">
-        <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
+        <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-text">
           {LOAD_FAILED_TITLE}
         </h1>
         <ErrorState
@@ -2502,12 +2484,10 @@ function PlayerView({ id }: { id: number }) {
     if (info.offline_only === true && localRecord?.reason !== 'unreadable') {
       return (
         <div className="fixed inset-0 mx-auto flex max-w-lg flex-col items-center justify-center p-6 text-center">
-          <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
+          <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-text">
             {OFFLINE_ONLY_TITLE}
           </h1>
-          <p className="mt-3 text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-            {OFFLINE_ONLY_BODY}
-          </p>
+          <p className="mt-3 text-[16px] leading-[1.55] text-soft">{OFFLINE_ONLY_BODY}</p>
           <div className="mt-7 flex flex-wrap justify-center gap-2.5">
             <Link to="/downloads" className={buttonClass('primary')}>
               Go to Downloads
@@ -2521,12 +2501,10 @@ function PlayerView({ id }: { id: number }) {
     }
     return (
       <div className="fixed inset-0 mx-auto flex max-w-lg flex-col items-center justify-center p-6 text-center">
-        <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-[var(--arc-text)]">
+        <h1 className="text-[28px] font-semibold tracking-[-0.022em] text-text">
           {LOAD_FAILED_TITLE}
         </h1>
-        <p className="mt-3 text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-          {FILE_UNREADABLE}
-        </p>
+        <p className="mt-3 text-[16px] leading-[1.55] text-soft">{FILE_UNREADABLE}</p>
         <Link to="/downloads" className={buttonClass('secondary', 'mt-7')}>
           Go to Downloads
         </Link>
@@ -2898,10 +2876,10 @@ function PlayerView({ id }: { id: number }) {
             edge on a phone.
           */}
           <div className="min-w-0 flex-1 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">
-            <h1 className="truncate font-display text-[16px] font-semibold text-[var(--arc-text)] md:text-[20px]">
+            <h1 className="truncate font-display text-[16px] font-semibold text-text md:text-[20px]">
               {anime.title.preferred}
             </h1>
-            <p className="truncate text-[13px] text-[var(--arc-soft)] md:text-[14px]">
+            <p className="truncate text-[13px] text-soft md:text-[14px]">
               <span>{episodeLabel}</span>
               {episodeTitle === null ? null : ` · ${episodeTitle}`}
             </p>
@@ -2912,7 +2890,7 @@ function PlayerView({ id }: { id: number }) {
           {chip === null ? null : (
             <span
               data-testid="rendition-chip"
-              className="hidden h-8 shrink-0 items-center rounded-full bg-[rgba(47,214,195,0.18)] px-3.5 text-[13px] font-semibold whitespace-nowrap text-[var(--arc-accent)] backdrop-blur-[12px] md:inline-flex"
+              className="hidden h-8 shrink-0 items-center rounded-full bg-[rgba(47,214,195,0.18)] px-3.5 text-[13px] font-semibold whitespace-nowrap text-accent backdrop-blur-[12px] md:inline-flex"
             >
               {chip}
             </span>
@@ -2972,7 +2950,7 @@ function PlayerView({ id }: { id: number }) {
                 onClick={togglePlay}
                 className={cx(
                   'inline-flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full md:h-[88px] md:w-[88px]',
-                  'bg-[var(--arc-accent)] text-[var(--arc-on-accent)] shadow-glow',
+                  'bg-accent text-on-accent shadow-glow',
                   'transition-transform duration-200 ease-arc motion-safe:hover:scale-[1.04] motion-safe:active:scale-[0.97]',
                   FOCUS_RING,
                   pressable,
@@ -3044,7 +3022,7 @@ function PlayerView({ id }: { id: number }) {
           )}
         >
           <div className="flex items-center gap-3 md:gap-3.5 [text-shadow:0_1px_4px_rgba(0,0,0,0.6)]">
-            <span className="w-[46px] shrink-0 text-[13px] leading-[18px] font-medium tabular-nums text-[var(--arc-text)] md:text-[14px]">
+            <span className="w-[46px] shrink-0 text-[13px] leading-[18px] font-medium tabular-nums text-text md:text-[14px]">
               {formatClock(position)}
             </span>
             {/*
@@ -3105,7 +3083,7 @@ function PlayerView({ id }: { id: number }) {
               />
               <span
                 aria-hidden
-                className="absolute inset-y-0 left-0 rounded-full bg-[var(--arc-accent)]"
+                className="absolute inset-y-0 left-0 rounded-full bg-accent"
                 style={{ width: `${String(played * 100)}%` }}
               />
               <span
@@ -3114,7 +3092,7 @@ function PlayerView({ id }: { id: number }) {
                 style={{ left: `${String(played * 100)}%` }}
               />
             </div>
-            <span className="w-[52px] shrink-0 text-right text-[13px] leading-[18px] font-medium tabular-nums text-[var(--arc-soft)] md:text-[14px]">
+            <span className="w-[52px] shrink-0 text-right text-[13px] leading-[18px] font-medium tabular-nums text-soft md:text-[14px]">
               {`-${formatClock(remaining)}`}
             </span>
           </div>
@@ -3193,7 +3171,7 @@ function PlayerView({ id }: { id: number }) {
                 // Shown, not a control (M22): choosing tracks is out of scope.
                 <span
                   data-testid="audio-chip"
-                  className="hidden h-9 shrink-0 items-center rounded-full border-[0.5px] border-hairline-strong px-3.5 text-[14px] font-medium text-[var(--arc-soft)] md:inline-flex"
+                  className="hidden h-9 shrink-0 items-center rounded-full border-[0.5px] border-hairline-strong px-3.5 text-[14px] font-medium text-soft md:inline-flex"
                 >
                   {`Audio · ${audioName}`}
                 </span>
@@ -3218,7 +3196,7 @@ function PlayerView({ id }: { id: number }) {
           </div>
 
           {watchedError === null ? null : (
-            <p role="alert" className="text-[12px] text-[var(--arc-error)]">
+            <p role="alert" className="text-[12px] text-error">
               {watchedError}
             </p>
           )}
