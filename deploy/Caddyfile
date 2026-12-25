@@ -33,15 +33,26 @@
 		# filenames from /media, and a sniffed text/html is how a video file
 		# becomes a script.
 		X-Content-Type-Options "nosniff"
-		# Referrers leak paths, and Arc's paths carry ids — and, on the invite
-		# route, a live credential. Origin-only when leaving the site.
-		Referrer-Policy "strict-origin-when-cross-origin"
 		# Nothing embeds Arc. The player is same-origin, so DENY costs nothing
 		# and removes clickjacking as a category.
 		X-Frame-Options "DENY"
 		# Caddy's own advertisement.
 		-Server
 	}
+
+	# Referrers leak paths, and Arc's paths carry ids — and two pages carry a
+	# live credential in their path: the invite page (`/invite/<token>`) and
+	# the password reset page (`/reset-password/<token>`). On those two, no
+	# Referer at all: every request the page makes afterwards — its scripts,
+	# its API calls, all same-origin — would otherwise carry the full URL,
+	# token included, into this access log and anywhere else that keeps
+	# Referers ("same-origin" would not help: those requests *are*
+	# same-origin). Everywhere else, origin-only when leaving the site. Two
+	# disjoint matchers, so neither header can overwrite the other.
+	@token_pages path /invite/* /reset-password/*
+	header @token_pages Referrer-Policy "no-referrer"
+	@other_pages not path /invite/* /reset-password/*
+	header @other_pages Referrer-Policy "strict-origin-when-cross-origin"
 
 	# HSTS, and only over HTTPS. A `Strict-Transport-Security` header sent over
 	# plain HTTP is ignored by browsers, but a local or reverse-proxied run on
@@ -135,6 +146,11 @@
 				# (`/api/auth/password/reset/<token>`). One pattern, because a
 				# field takes one filter.
 				request>uri regexp "^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
+				# And the Referer: a request made from one of those pages — or by an
+				# older client cached before the no-referrer policy above — names
+				# the page it came from, token included. Arc reads nothing from a
+				# logged Referer, so it is dropped rather than half-redacted.
+				request>headers>Referer delete
 			}
 		}
 	}
