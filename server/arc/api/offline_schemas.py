@@ -9,10 +9,12 @@ second is imported by the first.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 from arc.api.media_stream import offline_url
-from arc.models import Job, OfflineCopy
+from arc.models import EpisodeState, Job, OfflineCopy
 from arc.services.media.copies import OfflineState, codec_string, job_progress, offline_state
 
 
@@ -35,14 +37,32 @@ class OfflineOut(BaseModel):
     * ``sha256`` — the copy's SHA-256 (lower-case hex) once ``available``,
       when the server has one (copies made before 2026-10-30 have none): the
       device checks the bytes it downloaded against it before it trusts them.
+
+    **``fetching``** (FR-A17, M22) is the one state for an episode that is
+    **not ready**: the caller keeps it and the server is fetching it. Then
+    ``episode_state`` is the episode's state (``wanted``, ``searching``,
+    ``downloading``, ``preparing`` …), ``progress`` the download's 0..1 (null
+    before anything is reported) and ``seeders`` the live release's count.
+    The device asks again until the state is a copy's.
     """
 
-    state: OfflineState
+    state: OfflineState | Literal["fetching"]
     progress: float | None = None
     size: int | None = None
     url: str | None = None
     codecs: str | None = None
     sha256: str | None = None
+    #: The episode's state while ``fetching``; null otherwise.
+    episode_state: EpisodeState | None = None
+    #: The live release's seeders while ``fetching``; null otherwise.
+    seeders: int | None = None
+
+    @classmethod
+    def fetching(
+        cls, state: EpisodeState, *, progress: float | None, seeders: int | None
+    ) -> OfflineOut:
+        """The answer for a kept episode that is not ready yet (FR-A17)."""
+        return cls(state="fetching", episode_state=state, progress=progress, seeders=seeders)
 
     @classmethod
     def build(

@@ -78,6 +78,7 @@ from arc.api.schemas import OverrideOut
 from arc.api.trip_schemas import TripLimits, TripOut
 from arc.models import Anime, Job, ListEntry, UserRole, Want
 from arc.services.acquisition.demand_gate import demand_gate
+from arc.services.acquisition.keep import keep_gate
 from arc.services.acquisition.samples import cancel_sample
 from arc.services.acquisition.wants import WANTING_STATUSES, slot_view
 from arc.services.catalog import (
@@ -387,6 +388,9 @@ async def detail(
     # the cap, and the refusal a click on this page would get now. Every aired
     # not-ready row is fetchable; this says when a press would be refused.
     gate = await demand_gate(session, user.id, settings=settings)
+    # And with Keep offline on a not-ready episode (FR-A17, M22): the open
+    # keeps (``kept`` on the rows), the cap and the refusal a press would get.
+    keeps = await keep_gate(session, user.id, settings=settings)
     # FR-W5, pass-aware (FR-W7): which of these the caller has finished in Arc
     # and the list's progress — or, in an open rewatch pass, the pass's
     # finishes and 0, so the marks start again from episode 1. One query for
@@ -429,6 +433,7 @@ async def detail(
         trip_only=extras.trip_only,
         wanted_by_me=wanted_by_me,
         demand=gate,
+        keep=keeps,
         rewatch=rewatch,
         slots=slots,
         tmdb_mapped=tmdb_mapped,

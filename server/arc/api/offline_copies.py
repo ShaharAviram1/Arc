@@ -16,7 +16,19 @@ Two endpoints, for any signed-in account:
 * ``GET /api/episodes/{id}/offline`` — the same answer without asking for
   anything: what a device polls while ``preparing``.
 
-Both answer **404** for an unknown episode and for one that is not ``ready``.
+Both answer **404** for an unknown episode.
+
+**Keep one episode for a device** (FR-A17, M22). On an aired episode that is
+**not ready**, the ``POST`` is a *keep*
+(:func:`~arc.services.acquisition.keep.keep`): **202** ``OfflineOut{state:
+'fetching', episode_state, progress, seeders}``, or **409** ``{detail: {code,
+message}}`` with ``not_aired``, ``keep_cap`` (plus ``open``: the caller's open
+keeps, ``[{episode_id, anime_id, title, number}]``), ``acquisition_paused`` or
+``storage_held``. The ``GET`` answers ``fetching`` for a not-ready episode the
+caller keeps and 404 for anybody else. ``DELETE /api/episodes/{id}/offline``
+withdraws the caller's keep: **204** whether or not there was one, 404 for an
+unknown episode. An older client never posts for a not-ready episode, so the
+ready path is unchanged.
 Like the transcode control beside them, nothing here runs ffmpeg: the encode is a job
 (:mod:`arc.services.media.offline`), twenty-odd seconds a minute of episode
 behind every transcode in the queue.
@@ -25,13 +37,17 @@ behind every transcode in the queue.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Final
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 
+from arc.api.anime_schemas import OpenDemandOut
 from arc.api.deps import CurrentUser, EpisodeId, SessionDep, SettingsDep
+from arc.api.episode_extras import torrents_for
 from arc.api.offline_schemas import OfflineOut
 from arc.models import Episode, EpisodeState, OfflineCopy
+from arc.services.acquisition.keep import KeepRefused, keep, kept_by, withdraw_keep
 from arc.services.acquisition.rules import is_storage_held
 from arc.services.media.copies import (
     COPY_QUEUE_FULL,
@@ -56,6 +72,25 @@ router = APIRouter(tags=["media"])
 NOT_READY: Final[str] = "episode not found or not ready"
 
 
+def now() -> datetime:
+    """The clock a keep is stamped with; a function so a test can pin it."""
+    return datetime.now(UTC)
+
+
+#: The 404 of an unknown episode on the keep's own paths.
+EPISODE_NOT_FOUND: Final[str] = "episode not found"
+
+
+async def _fetching(session: SessionDep, episode: Episode) -> OfflineOut:
+    """:class:`OfflineOut` ``fetching`` for a kept episode that is not ready (FR-A17)."""
+    release = (await torrents_for(session, [episode.id])).get(episode.id)
+    return OfflineOut.fetching(
+        episode.state,
+        progress=release.progress if release is not None else None,
+        seeders=release.live_seeders if release is not None else None,
+    )
+
+
 async def _answer(
     session: SessionDep, settings: SettingsDep, episode_id: int, copy: OfflineCopy | None
 ) -> OfflineOut:
@@ -76,14 +111,15 @@ async def _answer(
     "/api/episodes/{episode_id}/offline",
     response_model=OfflineOut,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Ask for the small offline copy of one ready episode (FR-P6)",
+    summary="Ask for one episode's small offline copy; keep it when not ready (FR-P6, FR-A17)",
     responses={
-        404: {"description": NOT_READY},
+        404: {"description": EPISODE_NOT_FOUND},
         409: {
             "description": (
-                "no usable copy can be made now: source_gone (the source is gone) or "
+                "ready: no usable copy can be made now — source_gone (the source is gone) or "
                 "storage_held (the data volume is under its floor); download the "
-                "full-size file"
+                "full-size file. Not ready (a keep): {code, message} with not_aired, "
+                "keep_cap (with open[]), acquisition_paused or storage_held"
             )
         },
         429: {
@@ -94,7 +130,15 @@ async def _answer(
 async def request_offline_copy(
     episode_id: EpisodeId, user: CurrentUser, session: SessionDep, settings: SettingsDep
 ) -> OfflineOut:
-    """Queue the copy unless it exists; 202 with where it stands either way."""
+    """Queue the copy unless it exists; 202 with where it stands either way.
+
+    On a not-ready episode, keep it for the caller's device (FR-A17) instead.
+    """
+    episode = await session.get(Episode, episode_id)
+    if episode is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=EPISODE_NOT_FOUND)
+    if episode.state is not EpisodeState.READY:
+        return await _keep(session, settings, user.id, episode)
     try:
         asked = await request_copy(
             session,
@@ -133,21 +177,72 @@ async def request_offline_copy(
     )
 
 
+async def _keep(
+    session: SessionDep, settings: SettingsDep, user_id: int, episode: Episode
+) -> OfflineOut:
+    """The keep (FR-A17): 202 ``fetching``, or 409 with the refusal's code and sentence."""
+    try:
+        outcome = await keep(
+            session, user_id=user_id, episode=episode, now=now(), settings=settings
+        )
+    except KeepRefused as exc:
+        await session.rollback()
+        detail: dict[str, object] = {"code": exc.code, "message": exc.message}
+        if exc.open:
+            detail["open"] = [OpenDemandOut.build(found).model_dump() for found in exc.open]
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+    await session.commit()
+    if outcome.want is None:
+        # Ready between the route's read and the keep's: the copy path's
+        # answer is one GET away, and nothing was written.
+        copy = await session.get(OfflineCopy, episode.id)
+        return await _answer(session, settings, episode.id, copy)
+    return await _fetching(session, episode)
+
+
 @router.get(
     "/api/episodes/{episode_id}/offline",
     response_model=OfflineOut,
-    summary="Where one ready episode's small offline copy stands (FR-P6)",
+    summary="Where one episode's small offline copy stands, or its keep (FR-P6, FR-A17)",
     responses={404: {"description": NOT_READY}},
 )
 async def get_offline_copy(
-    episode_id: EpisodeId, _user: CurrentUser, session: SessionDep, settings: SettingsDep
+    episode_id: EpisodeId, user: CurrentUser, session: SessionDep, settings: SettingsDep
 ) -> OfflineOut:
-    """Read-only, and safe to poll. ``_user``: a session is required (any account)."""
+    """Read-only, and safe to poll: a poll is not a press, so it never restamps a keep.
+
+    A not-ready episode answers ``fetching`` to the caller who keeps it and 404
+    to everyone else (FR-A17).
+    """
     episode = await session.get(Episode, episode_id)
-    if episode is None or episode.state is not EpisodeState.READY:
+    if episode is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_READY)
+    if episode.state is not EpisodeState.READY:
+        if await kept_by(session, user.id, episode_id):
+            return await _fetching(session, episode)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_READY)
     copy = await session.get(OfflineCopy, episode_id)
     return await _answer(session, settings, episode_id, copy)
 
 
-__all__ = ["NOT_READY", "router"]
+@router.delete(
+    "/api/episodes/{episode_id}/offline",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Withdraw the caller's keep on an episode (FR-A17)",
+    responses={404: {"description": EPISODE_NOT_FOUND}},
+)
+async def withdraw_offline_keep(
+    episode_id: EpisodeId, user: CurrentUser, session: SessionDep
+) -> Response:
+    """204 whether or not there was a keep: withdrawing twice is not an error.
+
+    Only the caller's own keep: another user's is never touched.
+    """
+    if await session.get(Episode, episode_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=EPISODE_NOT_FOUND)
+    await withdraw_keep(session, user_id=user.id, episode_id=episode_id, now=now())
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+__all__ = ["EPISODE_NOT_FOUND", "NOT_READY", "now", "router"]
