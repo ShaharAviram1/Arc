@@ -29,7 +29,7 @@ import { cx, FOCUS_RING, GLASS_BAR, iconButtonClass } from '@/components/ui/styl
 import { useAcquisitionStatus } from '@/lib/acquisition'
 import { useLogout, useMe } from '@/lib/auth'
 import { useLiveEvents } from '@/lib/events'
-import { useIsPhone } from '@/lib/media'
+import { useIsLarge, useIsPhone } from '@/lib/media'
 import { DURATION, EASE_ARC, supportsViewTransitions } from '@/lib/motion'
 import { reviewBadge, useReviewSummary } from '@/lib/review'
 import { useOffline } from '@/offline/network'
@@ -597,7 +597,16 @@ function AccountControl({ account, isPhone }: { account: Account; isPhone: boole
  * a refresh, and the field follows the URL rather than owning it: arriving on
  * Search from a link fills the box, leaving Search empties it.
  */
-function SearchField({ className, autoFocus }: { className?: string; autoFocus?: boolean }) {
+function SearchField({
+  className,
+  autoFocus,
+  onEscape,
+}: {
+  className?: string
+  autoFocus?: boolean
+  /** Escape in the field: the collapsed search closes itself. */
+  onEscape?: () => void
+}) {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -656,6 +665,11 @@ function SearchField({ className, autoFocus }: { className?: string; autoFocus?:
           placeholder="Search every show"
           autoComplete="off"
           autoFocus={autoFocus}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || onEscape === undefined) return
+            event.preventDefault()
+            onEscape()
+          }}
           // The catalogue endpoint rejects anything longer with a 422.
           maxLength={100}
           value={value}
@@ -718,7 +732,7 @@ function SegmentedNav() {
                 onKeyDown(event, index)
               }}
               className={cx(
-                'relative flex h-10 items-center whitespace-nowrap rounded-full px-4 text-[15px] lg:px-[18px]',
+                'relative flex h-11 items-center whitespace-nowrap rounded-full px-4 text-[15px] lg:px-[18px]',
                 INDICATOR_INK_SWAP,
                 current
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/nav:bg-transparent'
@@ -767,7 +781,11 @@ function DownloadsLink() {
 /** The mark: a way home on both chromes; the image is decorative, the link is named. */
 function HomeMark({ compact }: { compact?: boolean }) {
   return (
-    <Link to="/" aria-label="Arc — Home" className={cx('shrink-0 rounded-full', FOCUS_RING)}>
+    <Link
+      to="/"
+      aria-label="Arc — Home"
+      className={cx('flex h-11 shrink-0 items-center rounded-full', FOCUS_RING)}
+    >
       <img src="/arc-logo.png" alt="" className={cx('w-auto', compact === true ? 'h-9' : 'h-10')} />
     </Link>
   )
@@ -812,17 +830,82 @@ function BarFrame({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * A search that starts as a 44px button and opens the field over the bar:
+ * the phone's, and the wide bar's below 1024px, where the pill would crowd
+ * the nav (and an admin's brake chip). Opening moves focus into the field;
+ * Cancel or Escape closes it and hands focus back to the button.
+ */
+function useCollapsedSearch() {
+  const [open, setOpen] = useState(false)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+
+  useEffect(() => {
+    if (open || !returnFocus.current) return
+    returnFocus.current = false
+    buttonRef.current?.focus()
+  }, [open])
+
+  const close = useCallback(() => {
+    returnFocus.current = true
+    setOpen(false)
+  }, [])
+
+  const field = (
+    <>
+      <SearchField className="flex-1" autoFocus onEscape={close} />
+      <button
+        type="button"
+        onClick={close}
+        className={cx('h-11 shrink-0 rounded-full px-3 text-[15px] text-soft', FOCUS_RING)}
+      >
+        Cancel
+      </button>
+    </>
+  )
+
+  const button = (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-label="Search"
+      onClick={() => {
+        setOpen(true)
+      }}
+      className={iconButtonClass('solid')}
+    >
+      <SearchGlyph size={19} />
+    </button>
+  )
+
+  return { open, setOpen, field, button }
+}
+
 function WideBar({ account }: { account: Account | null }) {
+  const large = useIsLarge()
+  const search = useCollapsedSearch()
+
+  // From 1024px the pill is back; a field left open below that is closed.
+  if (large && search.open) search.setOpen(false)
+
   return (
     <BarFrame>
-      <HomeMark />
-      <SearchField className="ml-1 max-w-[420px] min-w-[120px] flex-1" />
-      <div className="ml-auto flex items-center gap-2.5 md:gap-3">
-        <SegmentedNav />
-        {account?.brake == null ? null : <BrakeChip brake={account.brake} />}
-        {canDownloadInApp() ? <DownloadsLink /> : null}
-        {account === null ? null : <AccountControl account={account} isPhone={false} />}
-      </div>
+      {!large && search.open ? (
+        search.field
+      ) : (
+        <>
+          <HomeMark />
+          {large ? <SearchField className="ml-1 max-w-[420px] min-w-[160px] flex-1" /> : null}
+          <div className="ml-auto flex items-center gap-2.5 md:gap-3">
+            <SegmentedNav />
+            {account?.brake == null ? null : <BrakeChip brake={account.brake} />}
+            {large ? null : search.button}
+            {canDownloadInApp() ? <DownloadsLink /> : null}
+            {account === null ? null : <AccountControl account={account} isPhone={false} />}
+          </div>
+        </>
+      )}
     </BarFrame>
   )
 }
@@ -832,38 +915,18 @@ function WideBar({ account }: { account: Account | null }) {
 function PhoneBar({ account }: { account: Account | null }) {
   // The field would leave no room for the mark, so it starts as a 44px
   // control and opens over the bar when asked for.
-  const [searchOpen, setSearchOpen] = useState(false)
+  const search = useCollapsedSearch()
 
   return (
     <BarFrame>
-      {searchOpen ? (
-        <>
-          <SearchField className="flex-1" autoFocus />
-          <button
-            type="button"
-            onClick={() => {
-              setSearchOpen(false)
-            }}
-            className={cx('h-11 shrink-0 rounded-full px-3 text-[15px] text-soft', FOCUS_RING)}
-          >
-            Cancel
-          </button>
-        </>
+      {search.open ? (
+        search.field
       ) : (
         <>
           <HomeMark compact />
           <div className="ml-auto flex items-center gap-2">
             {account?.brake == null ? null : <BrakeChip brake={account.brake} />}
-            <button
-              type="button"
-              aria-label="Search"
-              onClick={() => {
-                setSearchOpen(true)
-              }}
-              className={iconButtonClass('solid')}
-            >
-              <SearchGlyph size={19} />
-            </button>
+            {search.button}
             {account === null ? null : <AccountControl account={account} isPhone />}
           </div>
         </>
@@ -898,7 +961,10 @@ function OfflineStrip() {
       <span>You’re offline — your downloads are here.</span>
       <Link
         to={DOWNLOADS_PATH}
-        className={cx('font-semibold text-accent underline-offset-4 hover:underline', FOCUS_RING)}
+        className={cx(
+          'inline-flex min-h-11 items-center font-semibold text-accent underline-offset-4 hover:underline',
+          FOCUS_RING,
+        )}
       >
         Go to Downloads
       </Link>

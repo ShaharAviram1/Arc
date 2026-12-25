@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routes, routeTransitionFor, withRouteTransitions } from '@/app/router'
 import { MotionProvider } from '@/components/ui/motion'
-import { PHONE_MEDIA_QUERY } from '@/lib/media'
+import { LARGE_MEDIA_QUERY, PHONE_MEDIA_QUERY } from '@/lib/media'
 import { createQueryClient } from '@/lib/queryClient'
 import { setDownloads, type DownloadRecord, type Downloads } from '@/offline/downloads'
 import { mockApi, requestsMade, TEST_ADMIN, TEST_USER, type MockResponse } from '@/test/apiMock'
@@ -54,6 +54,8 @@ interface RenderOptions {
   path?: string
   /** A phone width (below 768px; the 390px layout). */
   phone?: boolean
+  /** From 1024px (the default on a wide screen); `false` for 768–1023px, the iPad in portrait. */
+  large?: boolean
   /** Sees the router before the transition wrapper does (to spy on what it is asked). */
   beforeWrap?: (router: ReturnType<typeof createMemoryRouter>) => void
 }
@@ -65,9 +67,11 @@ function renderShell({
   acquisition,
   path = '/',
   phone = false,
+  large = true,
   beforeWrap,
 }: RenderOptions = {}) {
   setMediaQuery(PHONE_MEDIA_QUERY, phone)
+  setMediaQuery(LARGE_MEDIA_QUERY, !phone && large)
   const fetchMock = mockApi({
     'GET /api/auth/me': { body: me },
     'GET /api/health': HEALTH,
@@ -898,5 +902,248 @@ describe('Route transitions', () => {
       setReducedMotion(true)
       expect(routeTransitionFor('/', '/schedule')).toBe(false)
     })
+  })
+})
+
+describe('Search below 1024px (the wide bar on an iPad)', () => {
+  it('shows a search button instead of the pill, which opens the field over the bar', async () => {
+    renderShell({ large: false, me: TEST_ADMIN, acquisition: status(true) })
+
+    const button = await screen.findByRole('button', { name: 'Search' })
+    expect(screen.queryByRole('searchbox', { name: 'Search' })).not.toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(button)
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveFocus()
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('searchbox', { name: 'Search' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  })
+
+  it('closes the field on Escape and hands focus back to the button', async () => {
+    renderShell({ large: false })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Search' }))
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('searchbox', { name: 'Search' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus()
+  })
+
+  it('still sends a typed query to Search', async () => {
+    const { router } = renderShell({ large: false })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Search' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'frieren')
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?q=frieren')
+    })
+  })
+
+  it('shows the pill and no button from 1024px', async () => {
+    renderShell({ large: true })
+
+    expect(await screen.findByRole('searchbox', { name: 'Search' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
+  })
+
+  it('goes back to the pill when the window widens past 1024px with the field open', async () => {
+    renderShell({ large: false })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Search' }))
+
+    act(() => {
+      setMediaQuery(LARGE_MEDIA_QUERY, true)
+    })
+
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  })
+})
+
+describe('Touch targets (44px; iPads get the wide bar)', () => {
+  /** The classes that make an element at least 44px tall. */
+  const TALL = /(^|\s)(min-)?h-(11|12)(\s|$)/
+
+  it('makes every tappable thing in the wide bar and its sheet at least 44px tall', async () => {
+    pretendOpfs()
+    renderShell({ me: TEST_ADMIN })
+
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    for (const link of within(nav).getAllByRole('link')) expect(link.className).toMatch(TALL)
+    expect(screen.getByRole('link', { name: LOGO_LABEL }).className).toMatch(TALL)
+    // `size-11` / `h-11 w-11` from the icon button's builder.
+    expect(screen.getByRole('link', { name: DOWNLOADS_LABEL }).className).toMatch(/(h|size)-11/)
+    expect(screen.getByRole('searchbox', { name: 'Search' }).closest('label')?.className).toMatch(
+      TALL,
+    )
+    const button = await avatar()
+    expect(button.querySelector('span')?.className).toMatch(/h-11 w-11/)
+
+    await openAccountMenu()
+    for (const row of within(sheet()).getAllByRole('link')) expect(row.className).toMatch(TALL)
+    expect(within(sheet()).getByRole('button', { name: 'Log out' }).className).toMatch(TALL)
+  })
+
+  it('does the same for the narrower wide bar and the phone bar', async () => {
+    renderShell({ large: false })
+    const search = await screen.findByRole('button', { name: 'Search' })
+    expect(search.className).toMatch(/(h|size)-11/)
+
+    await userEvent.setup().click(search)
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toMatch(TALL)
+  })
+
+  it('keeps the phone sheet rows at 48px and its Close at 48px', async () => {
+    renderShell({ phone: true })
+    await openAccountMenu()
+
+    for (const row of within(sheet()).getAllByRole('link')) {
+      expect(row.className).toMatch(/min-h-12/)
+    }
+    expect(within(sheet()).getByRole('button', { name: 'Close' }).className).toMatch(/h-12/)
+  })
+})
+
+describe('Account sheet, as documented', () => {
+  it('closes when focus tabs out of the wide popover', async () => {
+    pretendOpfs()
+    renderShell()
+    const user = await openAccountMenu()
+
+    await user.keyboard('{End}')
+    expect(screen.getByRole('button', { name: 'Log out' })).toHaveFocus()
+    await user.tab()
+    await flushMotion()
+
+    expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument()
+  })
+
+  it('is not modal on a wide screen', async () => {
+    renderShell()
+    await openAccountMenu()
+
+    expect(sheet()).not.toHaveAttribute('aria-modal')
+  })
+
+  it('leaves focus on a focusable thing clicked outside it', async () => {
+    renderShell()
+    const user = await openAccountMenu()
+    const field = screen.getByRole('searchbox', { name: 'Search' })
+
+    await user.click(field)
+    await flushMotion()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument()
+    expect(field).toHaveFocus()
+  })
+
+  it('closes on a route change', async () => {
+    const { router } = renderShell()
+    await openAccountMenu()
+
+    await act(async () => {
+      await router.navigate('/schedule')
+    })
+    await flushMotion()
+
+    expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument()
+  })
+
+  it('closes on a switch between the phone and the wide chrome', async () => {
+    renderShell({ phone: true })
+    await openAccountMenu()
+    expect(sheet()).toHaveAttribute('aria-modal', 'true')
+
+    act(() => {
+      setMediaQuery(PHONE_MEDIA_QUERY, false)
+      setMediaQuery(LARGE_MEDIA_QUERY, true)
+    })
+    await flushMotion()
+
+    expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('searchbox', { name: 'Search' })).toBeInTheDocument()
+  })
+})
+
+describe('Route transition wrapper', () => {
+  function recordingShell(path = '/') {
+    const calls: unknown[][] = []
+    const shell = renderShell({
+      path,
+      beforeWrap: (base) => {
+        const inner = base.navigate.bind(base)
+        base.navigate = ((...args: Parameters<typeof inner>) => {
+          calls.push(args)
+          return inner(...args)
+        }) as typeof base.navigate
+      },
+    })
+    return { ...shell, calls }
+  }
+
+  it('keeps replace and state', async () => {
+    const { router, calls } = recordingShell()
+    await screen.findByRole('navigation', { name: 'Main' })
+
+    await act(async () => {
+      await router.navigate('/schedule', { replace: true, state: { from: 'test' } })
+    })
+
+    expect(calls.at(-1)).toEqual([
+      '/schedule',
+      { replace: true, state: { from: 'test' }, viewTransition: false },
+    ])
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('passes a history step through untouched', async () => {
+    const { router, calls } = recordingShell('/schedule')
+    await screen.findByRole('navigation', { name: 'Main' })
+
+    await act(async () => {
+      await router.navigate(-1)
+    })
+
+    expect(calls.at(-1)).toEqual([-1])
+  })
+
+  it("lets a caller's own viewTransition win", async () => {
+    const { router, calls } = recordingShell()
+    await screen.findByRole('navigation', { name: 'Main' })
+
+    await act(async () => {
+      await router.navigate('/schedule', { viewTransition: true })
+    })
+
+    expect(calls.at(-1)).toEqual(['/schedule', { viewTransition: true }])
+  })
+})
+
+describe('Safe areas on a phone', () => {
+  it('keeps the tab bar above the home indicator and the content clear of the tab bar', async () => {
+    renderShell({ phone: true })
+
+    const tabs = await screen.findByRole('navigation', { name: 'Main' })
+    expect(tabs.className).toContain('bottom-[calc(env(safe-area-inset-bottom,0px)+14px)]')
+    // 46px tabs + 10px padding + 14px gap = 70px; 104px leaves room for the last row.
+    expect(screen.getByRole('main').className).toContain(
+      'pb-[calc(104px+env(safe-area-inset-bottom))]',
+    )
+  })
+
+  it('keeps the top bar under the notch', async () => {
+    renderShell({ phone: true })
+
+    const header = (await screen.findByRole('link', { name: LOGO_LABEL })).closest('header')
+    expect(header?.className).toContain('pt-[calc(env(safe-area-inset-top)+12px)]')
   })
 })
