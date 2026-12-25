@@ -4,20 +4,27 @@ Enough to enqueue work and look at what happened to it — the M1 definition of
 done ("a job enqueued from the API is executed by the worker") and the seed of
 the admin queue view (FR-D3). The router is thin on purpose: everything it
 does lives in :mod:`arc.services.jobs`.
+
+Since M22 (FR-D6) it is full job control: stop, release and run now per job;
+the per-type table (policy, pause, counts, last and next run); running a
+recurring sweep by hand; and a stuck filter. What each type allows is
+:mod:`arc.services.jobs.policy`, which this process can import (the handler
+registry it cannot).
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import datetime
-from typing import Annotated, Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 
-from arc.api.deps import JobId, SessionDep, SettingsDep, get_admin_user
-from arc.models import DEFAULT_MAX_ATTEMPTS, DEFAULT_PRIORITY, Job, JobStatus
+from arc.api.deps import AdminUser, JobId, SessionDep, SettingsDep, get_admin_user
+from arc.models import DEFAULT_MAX_ATTEMPTS, DEFAULT_PRIORITY, Job, JobStatus, JobTypePause
 from arc.services.acquisition.names import COMPUTE_WANTS, POLL_QBIT
 from arc.services.jobs import (
     JobTransition,
@@ -27,6 +34,14 @@ from arc.services.jobs import (
     find_active,
     heartbeat_at,
     retry_job,
+)
+from arc.services.jobs.heartbeat import read_schedule
+from arc.services.jobs.policy import POLICIES, JobPolicy, policy_for
+from arc.services.jobs.queue import (
+    is_type_paused,
+    release_job,
+    run_now,
+    stop_job,
 )
 from arc.services.library.names import LIBRARY_SCAN
 
@@ -40,6 +55,17 @@ log = logging.getLogger(__name__)
 MAX_LIMIT = 200
 
 JOB_NOT_FOUND = "job not found"
+TYPE_NOT_FOUND = "job type not found"
+NOT_BY_HAND = "not a job that can be queued by hand"
+NOT_RECURRING = "{type} is not a recurring task"
+NOT_PAUSABLE = "{type} cannot be paused"
+
+#: A running job holding its lock this long while the worker's heartbeat is
+#: stale is "stuck" for the filter (FR-D6 item 8).
+STUCK_LOCK_AGE = timedelta(minutes=30)
+
+#: A job type in a path: the column is ``String(64)``.
+JobType = Annotated[str, Path(min_length=1, max_length=64, description="A job type.")]
 
 
 #: Bounds on what a caller may ask for. They are about keeping nonsense out of
@@ -66,11 +92,9 @@ class JobCreate(BaseModel):
     #: drop silently — a payload belongs under ``payload``.
     model_config = ConfigDict(extra="forbid")
 
-    # ``type`` is not checked against the registry: handlers register
-    # themselves from the worker's service packages, which the API process has
-    # no reason to import, so the API cannot know the full set. A typo becomes
-    # a `failed` row whose last_error names the unknown type and lists the
-    # known ones, which is a better diagnostic than a 422 that lies.
+    # Since M22 ``type`` must be one the policy table allows by hand (the
+    # recurring sweeps, ``noop``, ``fail_once``; decision 14): anything else —
+    # a deletion, a MyAnimeList write, a typo — is a 422 from the route.
     type: str = Field(min_length=1, max_length=64)
     payload: dict[str, Any] | None = None
     priority: int = Field(default=DEFAULT_PRIORITY, ge=0, le=MAX_PRIORITY)
@@ -100,6 +124,10 @@ class JobOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    #: M22 (FR-D6): a pending stop, who asked, and the run's last log lines.
+    stop_requested_at: datetime | None
+    stop_requested_by: int | None
+    log_tail: str | None
 
 
 class WorkerOut(BaseModel):
@@ -128,6 +156,53 @@ class JobSummaryOut(BaseModel):
     #: because the set of registered types lives in the worker process.
     by_type_pending: dict[str, int]
     worker: WorkerOut
+    #: M22 (FR-D6): every paused job type, for the header chip.
+    paused_types: list[str] = []
+
+
+class RecurringOut(BaseModel):
+    """When a recurring sweep runs and at what priority."""
+
+    priority: int
+    schedule: str
+
+
+class LastRunOut(BaseModel):
+    """The newest finished (``done`` or ``failed``) row of a type."""
+
+    status: JobStatus
+    finished_at: datetime | None
+
+
+class JobTypeOut(BaseModel):
+    """``GET /api/jobs/types`` — one job type's policy and state (FR-D6)."""
+
+    type: str
+    label: str
+    group: str
+    stop: Literal["interrupt", "never"]
+    stop_reason: str | None
+    stop_cleanup: str | None
+    pausable: bool
+    pause_warning: str | None
+    pause_refusal: str | None
+    recurring: RecurringOut | None
+    manual_enqueue: bool
+    paused: bool
+    paused_at: datetime | None
+    pending: int
+    running: int
+    last_run: LastRunOut | None
+    #: From the worker's ``worker.schedule.json``; null when unknown.
+    next_run_at: datetime | None
+
+
+class ReleaseIn(BaseModel):
+    """``POST /api/jobs/{id}/release``: what becomes of the job."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    then: Literal["requeue", "cancel"]
 
 
 @router.post(
@@ -137,6 +212,8 @@ class JobSummaryOut(BaseModel):
     summary="Enqueue a job (201, or 200 for a dedupe hit)",
 )
 async def create_job(body: JobCreate, session: SessionDep, response: Response) -> Job:
+    if not policy_for(body.type).manual_enqueue:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=NOT_BY_HAND)
     body = body.model_copy(
         update={"dedupe_key": body.dedupe_key or (body.type if body.type in TYPE_DEDUPED else None)}
     )
@@ -165,10 +242,12 @@ async def create_job(body: JobCreate, session: SessionDep, response: Response) -
 @router.get("/api/jobs", response_model=list[JobOut], summary="List jobs, newest first")
 async def list_jobs(
     session: SessionDep,
+    settings: SettingsDep,
     job_status: Annotated[JobStatus | None, Query(alias="status")] = None,
     type: Annotated[str | None, Query(max_length=64)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    stuck: bool = False,
 ) -> list[Job]:
     """Newest first, filtered and paged for the admin queue view (FR-D3).
 
@@ -176,12 +255,25 @@ async def list_jobs(
     so it is the same order without a second index, and it is *total* — two
     jobs enqueued in one transaction share a timestamp and would page
     unstably under it, which is how a row appears twice in an offset listing.
+
+    ``stuck=1`` (M22, FR-D6): running with a stop pending, or holding its lock
+    for over 30 minutes while the worker's heartbeat is stale.
     """
     statement = select(Job).order_by(Job.id.desc()).limit(limit).offset(offset)
     if job_status is not None:
         statement = statement.where(Job.status == job_status)
     if type is not None:
         statement = statement.where(Job.type == type)
+    if stuck:
+        reasons = [Job.stop_requested_at.is_not(None)]
+        if not check_heartbeat(settings):
+            reasons.append(
+                and_(
+                    Job.locked_at.is_not(None),
+                    Job.locked_at < datetime.now(UTC) - STUCK_LOCK_AGE,
+                )
+            )
+        statement = statement.where(Job.status == JobStatus.RUNNING, or_(*reasons))
     return list((await session.scalars(statement)).all())
 
 
@@ -202,13 +294,167 @@ async def summary(session: SessionDep, settings: SettingsDep) -> JobSummaryOut:
         select(Job.type, func.count()).where(Job.status == JobStatus.PENDING).group_by(Job.type)
     )
     beat = heartbeat_at(settings)
+    paused = (await session.scalars(select(JobTypePause.type).order_by(JobTypePause.type))).all()
     return JobSummaryOut(
         # Every status, always, so the client renders five figures rather than
         # however many happen to be non-zero this minute.
         by_status={member.value: counted.get(member, 0) for member in JobStatus},
         by_type_pending={job_type: count for job_type, count in sorted(type_rows.all())},
         worker=WorkerOut(heartbeat_at=beat, alive=check_heartbeat(settings)),
+        paused_types=list(paused),
     )
+
+
+def _type_out(
+    policy: JobPolicy,
+    *,
+    paused_at: datetime | None,
+    counts: dict[tuple[str, JobStatus], int],
+    last: dict[str, LastRunOut],
+    schedule: dict[str, datetime],
+) -> JobTypeOut:
+    recurring = policy.recurring
+    return JobTypeOut(
+        type=policy.type,
+        label=policy.label,
+        group=policy.group,
+        stop=policy.stop,
+        stop_reason=policy.stop_reason,
+        stop_cleanup=policy.stop_cleanup,
+        pausable=policy.pausable,
+        pause_warning=policy.pause_warning,
+        pause_refusal=policy.pause_refusal,
+        recurring=(
+            RecurringOut(priority=recurring.priority, schedule=recurring.schedule)
+            if recurring is not None
+            else None
+        ),
+        manual_enqueue=policy.manual_enqueue,
+        paused=paused_at is not None,
+        paused_at=paused_at,
+        pending=counts.get((policy.type, JobStatus.PENDING), 0),
+        running=counts.get((policy.type, JobStatus.RUNNING), 0),
+        last_run=last.get(policy.type),
+        next_run_at=schedule.get(policy.type) if recurring is not None else None,
+    )
+
+
+@router.get(
+    "/api/jobs/types",
+    response_model=list[JobTypeOut],
+    summary="Every job type: its policy, pause, counts, last and next run (admin, FR-D6)",
+)
+async def job_types(session: SessionDep, settings: SettingsDep) -> list[JobTypeOut]:
+    """Three small ``GROUP BY``-shaped reads and one file.
+
+    Declared before ``/api/jobs/{job_id}``, like the summary.
+    """
+    pauses = {
+        row.type: row.paused_at for row in (await session.scalars(select(JobTypePause))).all()
+    }
+    count_rows = await session.execute(
+        select(Job.type, Job.status, func.count())
+        .where(Job.status.in_((JobStatus.PENDING, JobStatus.RUNNING)))
+        .group_by(Job.type, Job.status)
+    )
+    counts = {(job_type, row_status): n for job_type, row_status, n in count_rows.all()}
+    last_rows = await session.execute(
+        select(Job.type, Job.status, Job.finished_at)
+        .where(Job.status.in_((JobStatus.DONE, JobStatus.FAILED)))
+        .distinct(Job.type)
+        .order_by(Job.type, Job.finished_at.desc().nulls_last(), Job.id.desc())
+    )
+    last = {
+        job_type: LastRunOut(status=row_status, finished_at=finished)
+        for job_type, row_status, finished in last_rows.all()
+    }
+    schedule = read_schedule(settings)
+    return [
+        _type_out(
+            policy, paused_at=pauses.get(policy.type), counts=counts, last=last, schedule=schedule
+        )
+        for policy in POLICIES.values()
+    ]
+
+
+def _known_policy(job_type: str) -> JobPolicy:
+    policy = POLICIES.get(job_type)
+    if policy is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=TYPE_NOT_FOUND)
+    return policy
+
+
+@router.put(
+    "/api/jobs/types/{job_type}/pause",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Pause a job type: no new job of it starts (admin, FR-D6)",
+    responses={404: {"description": TYPE_NOT_FOUND}, 409: {"description": "not pausable"}},
+)
+async def pause_type(job_type: JobType, session: SessionDep, admin: AdminUser) -> None:
+    """Idempotent: pausing a paused type keeps the first pause's time and author."""
+    policy = _known_policy(job_type)
+    if not policy.pausable:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=policy.pause_refusal or NOT_PAUSABLE.format(type=job_type),
+        )
+    await session.execute(
+        insert(JobTypePause)
+        .values(type=job_type, paused_at=datetime.now(UTC), paused_by=admin.id)
+        .on_conflict_do_nothing(index_elements=[JobTypePause.type])
+    )
+    await session.commit()
+    log.warning("job type paused by an admin", extra={"type": job_type, "by": admin.id})
+
+
+@router.delete(
+    "/api/jobs/types/{job_type}/pause",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Unpause a job type (admin, FR-D6)",
+    responses={404: {"description": TYPE_NOT_FOUND}},
+)
+async def unpause_type(job_type: JobType, session: SessionDep, admin: AdminUser) -> None:
+    """Idempotent: unpausing a type that is not paused changes nothing."""
+    _known_policy(job_type)
+    await session.execute(delete(JobTypePause).where(JobTypePause.type == job_type))
+    await session.commit()
+    log.info("job type unpaused by an admin", extra={"type": job_type, "by": admin.id})
+
+
+@router.post(
+    "/api/jobs/recurring/{job_type}/run",
+    response_model=JobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Run a recurring task now, deduplicated with a waiting one (admin, FR-D6)",
+    responses={404: {"description": TYPE_NOT_FOUND}, 409: {"description": "not runnable"}},
+)
+async def run_recurring(job_type: JobType, session: SessionDep, admin: AdminUser) -> Job:
+    """Exactly the row the scheduler queues — same type, priority and dedupe key —
+    made due now. It changes when the sweep runs, never what it does.
+    """
+    policy = _known_policy(job_type)
+    if policy.recurring is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=NOT_RECURRING.format(type=job_type)
+        )
+    if await is_type_paused(session, job_type):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{job_type} is paused; unpause it to run this task.",
+        )
+    job = await enqueue(session, job_type, priority=policy.recurring.priority, dedupe_key=job_type)
+    if job.status is JobStatus.PENDING:
+        try:
+            await run_now(session, job)
+        except JobTransition as exc:
+            await session.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await session.commit()
+    log.info(
+        "recurring task run by an admin",
+        extra={"type": job_type, "job_id": job.id, "by": admin.id},
+    )
+    return job
 
 
 @router.get("/api/jobs/{job_id}", response_model=JobOut, summary="One job")
@@ -247,6 +493,91 @@ async def _transition(job_id: int, session: SessionDep, retry: bool) -> Job:
 async def retry(job_id: JobId, session: SessionDep) -> Job:
     """200, not 202: nothing was enqueued — an existing row is due again."""
     return await _transition(job_id, session, retry=True)
+
+
+async def _load(job_id: int, session: SessionDep) -> Job:
+    job = await session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=JOB_NOT_FOUND)
+    return job
+
+
+@router.post(
+    "/api/jobs/{job_id}/stop",
+    response_model=JobOut,
+    summary="Stop a job: cancel a pending one, interrupt a running one (admin, FR-D6)",
+    responses={
+        202: {"description": "the worker was asked to stop it", "model": JobOut},
+        404: {"description": JOB_NOT_FOUND},
+        409: {"description": "not running, or its type is never interrupted"},
+    },
+)
+async def stop(job_id: JobId, session: SessionDep, admin: AdminUser, response: Response) -> Job:
+    """200 for a pending job (cancelled now), 202 for a running one (asked)."""
+    job = await _load(job_id, session)
+    policy = policy_for(job.type)
+    refusal = policy.stop_reason if policy.stop == "never" else None
+    try:
+        outcome = await stop_job(session, job, by=admin, refusal=refusal)
+    except JobTransition as exc:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await session.commit()
+    if outcome == "requested":
+        response.status_code = status.HTTP_202_ACCEPTED
+    log.warning(
+        "job stop requested by an admin" if outcome == "requested" else "job cancelled by an admin",
+        extra={"job_id": job.id, "type": job.type, "by": admin.id},
+    )
+    return job
+
+
+@router.post(
+    "/api/jobs/{job_id}/release",
+    response_model=JobOut,
+    summary="Release a stuck running job: requeue or cancel it (admin, FR-D6)",
+    responses={404: {"description": JOB_NOT_FOUND}, 409: {"description": "not releasable"}},
+)
+async def release(
+    job_id: JobId, body: ReleaseIn, session: SessionDep, settings: SettingsDep, admin: AdminUser
+) -> Job:
+    """Only once the worker's heartbeat is stale or a stop has gone unanswered 60 s."""
+    job = await _load(job_id, session)
+    try:
+        await release_job(
+            session,
+            job,
+            body.then,
+            by=admin,
+            heartbeat_stale=not check_heartbeat(settings),
+        )
+    except JobTransition as exc:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await session.commit()
+    log.warning(
+        "job released by an admin",
+        extra={"job_id": job.id, "type": job.type, "then": body.then, "by": admin.id},
+    )
+    return job
+
+
+@router.post(
+    "/api/jobs/{job_id}/run-now",
+    response_model=JobOut,
+    summary="Make a pending job due now, at the front of its priority (admin, FR-D6)",
+    responses={404: {"description": JOB_NOT_FOUND}, 409: {"description": "not pending, or paused"}},
+)
+async def run_now_route(job_id: JobId, session: SessionDep, admin: AdminUser) -> Job:
+    job = await _load(job_id, session)
+    try:
+        await run_now(session, job)
+    except JobTransition as exc:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await session.commit()
+    log.info("job run now by an admin", extra={"job_id": job.id, "type": job.type, "by": admin.id})
+    return job
 
 
 @router.post(
