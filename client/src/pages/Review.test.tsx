@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { summaryLine } from '@/lib/anime'
+import { MotionProvider } from '@/components/ui/motion'
 import { createQueryClient } from '@/lib/queryClient'
 import { Review } from '@/pages/Review'
 import {
@@ -28,6 +29,7 @@ import {
   reviewItem,
 } from '@/test/animeFixtures'
 import { callTo, jsonBodyOf, mockApi, requestsMade, type MockRoutes } from '@/test/apiMock'
+import { flushMotion } from '@/test/motionFrames'
 
 const PENDING = 'GET /api/review?state=pending'
 const IGNORED = 'GET /api/review?state=ignored'
@@ -57,7 +59,9 @@ function renderReview(routes: MockRoutes) {
   )
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return fetchMock
@@ -105,6 +109,18 @@ describe('Review', () => {
     expect(ignored).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('lets cards that arrive after the first paint rise in, and land visible', async () => {
+    // Spec §5 "Motion": the queue was not on hand at first paint, so its
+    // cards enter in a short wave — and nothing waits on it to be usable.
+    renderReview({ [PENDING]: { body: REVIEW_PAGE } })
+    const article = await card()
+    const item = article.closest('[data-stagger-item]') as HTMLElement
+    expect(item).not.toBeNull()
+    expect(within(article).getByRole('button', { name: 'Ask for a suggestion' })).toBeEnabled()
+    await flushMotion()
+    expect(item.style.opacity).toBe('1')
+  })
+
   it('shows the matcher’s candidates with their scores and reasons', async () => {
     renderReview({ [PENDING]: { body: REVIEW_PAGE } })
     const article = await card()
@@ -129,8 +145,9 @@ describe('Review', () => {
     // as a comment on the last one.
     expect(within(article).getByText(`Why it is here: ${REVIEW_REASON_LINE}`)).toBeInTheDocument()
     // Still the matcher talking, not the page: it stays muted.
+    // (M22 token name: the muted text utility.)
     expect(within(article).getByText(`Why it is here: ${REVIEW_REASON_LINE}`)).toHaveClass(
-      'text-[var(--arc-text-muted)]',
+      'text-muted',
     )
   })
 

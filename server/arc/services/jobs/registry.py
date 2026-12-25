@@ -20,12 +20,13 @@ editing every signature.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, CursorResult, literal, update
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import ColumnElement, CursorResult, Text, literal, update
+from sqlalchemy import cast as cast_
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
@@ -90,6 +91,36 @@ async def merge_payload(ctx: JobContext, values: dict[str, Any]) -> bool:
             update(Job)
             .where(*guard)
             .values(payload=Job.payload.op("||", return_type=JSONB)(literal(values, JSONB)))
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    return bool(result.rowcount)
+
+
+async def drop_payload_keys(ctx: JobContext, keys: Collection[str]) -> bool:
+    """Remove ``keys`` from the job row's payload, in SQL (``payload - keys``).
+
+    For a handler that must not leave something in its row once it has used
+    it — the address a "forgot password" request asked about (M22, FR-E2).
+    Guarded like :func:`merge_payload`: only while the row is still this run.
+    Not committed; the handler commits it with whatever it decided.
+    """
+    started = ctx.job.started_at
+    guard: list[ColumnElement[bool]] = [
+        Job.id == ctx.job.id,
+        Job.status == ctx.job.status,
+        Job.started_at.is_(None) if started is None else Job.started_at == started,
+    ]
+    result = cast(
+        CursorResult[Any],
+        await ctx.session.execute(
+            update(Job)
+            .where(*guard)
+            .values(
+                payload=Job.payload.op("-", return_type=JSONB)(
+                    cast_(literal(sorted(keys)), ARRAY(Text))
+                )
+            )
             .execution_options(synchronize_session=False)
         ),
     )
@@ -170,6 +201,7 @@ __all__ = [
     "JobHandler",
     "StopHandler",
     "UnknownJobType",
+    "drop_payload_keys",
     "get_handler",
     "get_stop_handler",
     "merge_payload",

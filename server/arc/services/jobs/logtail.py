@@ -19,8 +19,8 @@ says credential (``password``, ``token``, ``secret``, ``cookie``, ``api_key``,
 ``authorization``) are replaced — inside nested dicts and lists too — query
 parameters whose name says key, token, secret, password, code, state or
 signature are cut, JSON-shaped ``"token": "…"`` pairs are cut, and the
-credential URL shapes (an invite link, the MyAnimeList callback, a password
-reset link) are redacted.
+credential URL shapes (an invite link and its page, the MyAnimeList callback,
+a password reset link and its API path) are redacted.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ from collections.abc import Hashable
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from typing import Final
+
+from arc.core.logging import SECRET_URL
 
 #: Lines kept per job, and the cap on what is stored.
 MAX_TAIL_LINES: Final[int] = 50
@@ -66,7 +68,8 @@ _SECRET_PAIR = re.compile(
     r"""[^"']*["']\s*:\s*)(["'])(?:\\.|(?!\2).)*\2""",
     re.I,
 )
-_SECRET_URL = re.compile(r"(/api/invites/|/api/mal/callback\?|/reset-password/)[^\s\"']+")
+#: Shared with the api's access-line filter (:data:`arc.core.logging.SECRET_URL`).
+_SECRET_URL = SECRET_URL
 _BEARER = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.I)
 
 #: How deep :func:`scrub` walks nested extras before giving up on a value.

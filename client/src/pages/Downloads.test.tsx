@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/router'
+import { MotionProvider } from '@/components/ui/motion'
 import { createQueryClient } from '@/lib/queryClient'
 import { rememberUser } from '@/offline/cache'
 import { setDownloads, type DownloadRecord } from '@/offline/downloads'
@@ -33,7 +34,9 @@ function renderApp(path = '/downloads') {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
 }
@@ -85,7 +88,9 @@ describe('Downloads (FR-S9)', () => {
     expect(screen.queryByText('Can’t reach Arc')).not.toBeInTheDocument()
     const play = await screen.findByRole('link', { name: `Play ${TITLE} episode 1` })
     expect(play).toHaveAttribute('href', '/watch/9001')
-    expect(screen.getByText(/On this device · 393 MB/)).toBeInTheDocument()
+    // M22: the state is a chip with its words; the sizes sit on the line beside it.
+    expect(screen.getByText('On this device')).toHaveAttribute('data-tone', 'on-device')
+    expect(screen.getByText(/^393 MB · /)).toBeInTheDocument()
     // The second was mid-flight when the app closed: it comes back paused.
     expect(screen.getByRole('button', { name: `Resume ${TITLE} episode 2` })).toBeInTheDocument()
     expect(
@@ -197,8 +202,9 @@ describe('Downloads (FR-S9)', () => {
 
     renderApp()
 
-    expect(await screen.findByText(/On this device · 210 MB · smaller copy/)).toBeInTheDocument()
-    expect(screen.getByText(/On this device · 700 MB · full size/)).toBeInTheDocument()
+    expect(await screen.findByText(/^210 MB · smaller copy/)).toBeInTheDocument()
+    expect(screen.getByText(/^700 MB · full size/)).toBeInTheDocument()
+    expect(screen.getAllByText('On this device')).toHaveLength(2)
   })
 
   it('lists a copy the server is still making as "Preparing on the server"', async () => {

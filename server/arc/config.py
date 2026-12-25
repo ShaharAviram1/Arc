@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
+from pydantic_core import PydanticUseDefault
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Env = Literal["dev", "test", "prod"]
@@ -22,6 +23,10 @@ Env = Literal["dev", "test", "prod"]
 #: ``openrouter`` are both OpenAI-compatible and share one implementation;
 #: ``anthropic`` is the native SDK.
 RecsProvider = Literal["gemini", "openrouter", "anthropic"]
+
+#: How the SMTP connection is secured (M22, FR-E1): ``starttls`` upgrades a
+#: plain connection, ``tls`` is implicit TLS (``SMTP_SSL``), ``none`` is plain.
+SmtpTls = Literal["starttls", "tls", "none"]
 
 #: The OpenAI-compatible endpoint each provider is reached on when its
 #: ``*_BASE_URL`` override is unset. Anthropic is absent because it does not go
@@ -105,6 +110,55 @@ class Settings(BaseSettings):
     #: ``prod``; this is for the cases neither covers (a second hostname, a
     #: staging domain). Read through :attr:`extra_origins`.
     cors_allowed_origins: str = ""
+
+    # --- Account email and password reset (M22, spec FR-E1–FR-E4) --------
+    #: The SMTP server account email goes out through. Email counts as
+    #: configured when this and :attr:`smtp_from` are set
+    #: (:func:`arc.services.email.config.email_configured`); unset, every email
+    #: feature is off and says so. A relay or a server of Arc's own is the
+    #: operator's choice (spec §9) and changes nothing here.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    #: Both optional: a relay that trusts the host's address needs no login.
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    #: The From address, e.g. ``Arc <arc@example.com>``.
+    smtp_from: str | None = None
+    #: ``starttls`` (upgrade a plain connection, usually port 587), ``tls``
+    #: (implicit TLS through ``SMTP_SSL``, usually 465) or ``none`` (a relay on
+    #: the same host only; a startup warning in production).
+    smtp_tls: SmtpTls = "starttls"
+    #: Seconds before a connection or a command to the SMTP server gives up.
+    smtp_timeout_seconds: float = Field(default=20.0, gt=0, le=300)
+    #: Lifetime of a self-service reset link (FR-E2). An admin's link has its
+    #: own lifetime, chosen per link (FR-E3).
+    password_reset_ttl_minutes: int = Field(default=60, ge=5, le=1440)
+    #: "Forgot password?" requests allowed per client IP, and per address, in
+    #: an hour (:data:`arc.services.auth.reset.FORGOT_WINDOW_SECONDS`).
+    reset_rate_limit_per_ip: int = Field(default=5, ge=1)
+    reset_rate_limit_per_email: int = Field(default=3, ge=1)
+
+    @field_validator(
+        "smtp_port", "smtp_tls", "smtp_timeout_seconds", "password_reset_ttl_minutes", mode="before"
+    )
+    @classmethod
+    def _blank_is_default(cls, value: object) -> object:
+        """``SMTP_PORT=`` (blank, as ``.env.example`` may leave it) means the default.
+
+        Blanking a variable is how an operator turns something off; for these
+        a blank would otherwise be a parse error that stops the boot.
+        """
+        if isinstance(value, str) and not value.strip():
+            raise PydanticUseDefault
+        return value
+
+    @field_validator("smtp_host", "smtp_user", "smtp_from", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        """A blank ``SMTP_HOST=`` is "not configured", the same as absent."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
     # --- Secrets (validated only when the feature is used) ---------------
     # Secret-valued settings are ``SecretStr`` so they cannot leak through a

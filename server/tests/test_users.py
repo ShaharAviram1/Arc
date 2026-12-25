@@ -52,6 +52,7 @@ async def test_the_listing_shows_every_account_with_its_active_flag(
         "created_at",
         "is_active",
         "is_demo",
+        "last_reset_sent_at",
     }
     assert [row["is_active"] for row in rows] == [True, True, False]
 

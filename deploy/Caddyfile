@@ -10,6 +10,27 @@
 #   docker run --rm -e PUBLIC_HOST=arc.example -v "$PWD/deploy/Caddyfile":/c \
 #     caddy:2 caddy validate --config /c --adapter caddyfile
 
+# Global options. Only the default logger is configured here: it is the one
+# Caddy's own error lines go to (`http.log.error` — a 502 while the api
+# restarts, a dial failure), and each of those carries the request it was
+# about, URI and headers included. The site's access log below has its own
+# filter; this is the same two filters for everything else. Output and
+# format are what the default logger already used in the container (JSON on
+# stderr), so operational logs are otherwise unchanged. The pattern is the
+# access log's, kept identical by tests/test_email_sender.py.
+{
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(?i)^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
+				request>headers>Referer delete
+			}
+		}
+	}
+}
+
 {$PUBLIC_HOST} {
 	# zstd first, gzip for anything that cannot take it. This only touches the
 	# content types in Caddy's default encode match list — text/*, JSON,
@@ -33,15 +54,26 @@
 		# filenames from /media, and a sniffed text/html is how a video file
 		# becomes a script.
 		X-Content-Type-Options "nosniff"
-		# Referrers leak paths, and Arc's paths carry ids — and, on the invite
-		# route, a live credential. Origin-only when leaving the site.
-		Referrer-Policy "strict-origin-when-cross-origin"
 		# Nothing embeds Arc. The player is same-origin, so DENY costs nothing
 		# and removes clickjacking as a category.
 		X-Frame-Options "DENY"
 		# Caddy's own advertisement.
 		-Server
 	}
+
+	# Referrers leak paths, and Arc's paths carry ids — and two pages carry a
+	# live credential in their path: the invite page (`/invite/<token>`) and
+	# the password reset page (`/reset-password/<token>`). On those two, no
+	# Referer at all: every request the page makes afterwards — its scripts,
+	# its API calls, all same-origin — would otherwise carry the full URL,
+	# token included, into this access log and anywhere else that keeps
+	# Referers ("same-origin" would not help: those requests *are*
+	# same-origin). Everywhere else, origin-only when leaving the site. Two
+	# disjoint matchers, so neither header can overwrite the other.
+	@token_pages path /invite/* /reset-password/*
+	header @token_pages Referrer-Policy "no-referrer"
+	@other_pages not path /invite/* /reset-password/*
+	header @other_pages Referrer-Policy "strict-origin-when-cross-origin"
 
 	# HSTS, and only over HTTPS. A `Strict-Transport-Security` header sent over
 	# plain HTTP is ignored by browsers, but a local or reverse-proxied run on
@@ -127,12 +159,19 @@
 		format filter {
 			wrap console
 			fields {
-				# Three URLs carry a live credential: the invite link a person opens
+				# Five URLs carry a live credential: the invite link a person opens
 				# (`/invite/<token>` — a page, served and logged here, which the
-				# api's own redaction never sees), the API call that page makes, and
-				# MyAnimeList's callback with its `code` and `state`. One pattern,
-				# because a field takes one filter.
-				request>uri regexp "^((?:/api)?/invites?/|/api/mal/callback\\?).*$" "${1}REDACTED"
+				# api's own redaction never sees), the API call that page makes,
+				# MyAnimeList's callback with its `code` and `state`, and since M22
+				# the password reset page (`/reset-password/<token>`) and its API
+				# (`/api/auth/password/reset/<token>`). One pattern, because a
+				# field takes one filter.
+				request>uri regexp "(?i)^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
+				# And the Referer: a request made from one of those pages — or by an
+				# older client cached before the no-referrer policy above — names
+				# the page it came from, token included. Arc reads nothing from a
+				# logged Referer, so it is dropped rather than half-redacted.
+				request>headers>Referer delete
 			}
 		}
 	}

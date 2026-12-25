@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
-import { AuthShell, FormError } from '@/components/AuthShell'
+import { AuthShell, Field, FormError } from '@/components/AuthShell'
 import { AuthPending } from '@/components/RequireAuth'
-import { buttonClass, inputClass, LABEL_CLASS } from '@/components/ui'
+import { buttonClass, cx, FOCUS_RING } from '@/components/ui'
 import {
   authErrorMessage,
   browserTimezone,
@@ -12,6 +12,8 @@ import {
   useAcceptInvite,
   useInvite,
 } from '@/lib/auth'
+
+type InviteField = 'email' | 'password' | 'confirm'
 
 function formatExpiry(value: string): string | null {
   const at = new Date(value)
@@ -28,6 +30,23 @@ export function Invite() {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [clientError, setClientError] = useState<string | null>(null)
+  // Which field the complaint is about, so focus can go there and the field
+  // can name the complaint in `aria-describedby`. A fresh object per submit.
+  const [errorField, setErrorField] = useState<{ name: InviteField } | null>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const confirmRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (errorField === null) return
+    const target =
+      errorField.name === 'email'
+        ? emailRef
+        : errorField.name === 'confirm'
+          ? confirmRef
+          : passwordRef
+    target.current?.focus()
+  }, [errorField])
 
   // Accepting logs the new account in, so there is somewhere to go.
   if (accept.isSuccess) return <Navigate to="/" replace />
@@ -49,7 +68,7 @@ export function Invite() {
             : authErrorMessage(invite.error)
         }
       >
-        <Link className={buttonClass('secondary')} to="/login">
+        <Link className={buttonClass('secondary', 'w-full')} to="/login">
           Go to sign in
         </Link>
       </AuthShell>
@@ -66,27 +85,45 @@ export function Invite() {
     const email = emailValue.trim()
     if (fixedEmail === null && email === '') {
       setClientError('Enter your email address.')
+      setErrorField({ name: 'email' })
       return
     }
     if (password.length < MIN_PASSWORD_LENGTH) {
       setClientError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`)
+      setErrorField({ name: 'password' })
       return
     }
     if (password !== confirm) {
       setClientError('Passwords do not match.')
+      setErrorField({ name: 'confirm' })
       return
     }
 
     setClientError(null)
-    accept.mutate({
-      ...(fixedEmail === null ? { email } : {}),
-      password,
-      timezone: browserTimezone(),
-    })
+    setErrorField(null)
+    accept.mutate(
+      {
+        ...(fixedEmail === null ? { email } : {}),
+        password,
+        timezone: browserTimezone(),
+      },
+      {
+        onError: (error) => {
+          // A taken or mismatched address is about the email; a password the
+          // server refused (422) is about the password; the rest about neither.
+          if (isStatus(error, 409)) setErrorField({ name: 'email' })
+          else if (isStatus(error, 422)) setErrorField({ name: 'password' })
+        },
+      },
+    )
   }
 
   const conflict = isEmailTaken(accept.error)
   const serverError = accept.isError ? authErrorMessage(accept.error) : null
+  const shownError = clientError !== null || serverError !== null
+  /** The error id for the field the shown complaint is about, else `null`. */
+  const errorIdFor = (field: InviteField) =>
+    shownError && errorField?.name === field ? 'invite-error' : null
 
   return (
     <AuthShell
@@ -98,81 +135,70 @@ export function Invite() {
       }
     >
       <form onSubmit={handleSubmit} noValidate>
-        <div>
-          <label className={LABEL_CLASS} htmlFor="invite-email">
-            Email
-          </label>
-          <input
-            id="invite-email"
-            name="email"
-            type="email"
-            autoComplete="username"
-            required
-            readOnly={fixedEmail !== null}
-            value={emailValue}
-            onChange={(event) => {
-              setTypedEmail(event.target.value)
-            }}
-            className={inputClass('mt-2 w-full')}
-          />
-          {fixedEmail !== null ? (
-            <p className="mt-1.5 text-[13px] text-[var(--arc-text-muted)]">
-              This invite is tied to this address.
-            </p>
-          ) : null}
-        </div>
+        <Field
+          id="invite-email"
+          label="Email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          required
+          ref={emailRef}
+          readOnly={fixedEmail !== null}
+          value={emailValue}
+          onChange={(event) => {
+            setTypedEmail(event.target.value)
+          }}
+          hint={fixedEmail !== null ? 'This invite is tied to this address.' : undefined}
+          errorId={errorIdFor('email')}
+        />
 
-        <div className="mt-4">
-          <label className={LABEL_CLASS} htmlFor="invite-password">
-            Password
-          </label>
-          <input
-            id="invite-password"
-            name="new-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value)
-              // The complaint was about what was typed; typing answers it.
-              setClientError(null)
-            }}
-            className={inputClass('mt-2 w-full')}
-            aria-describedby="invite-password-hint"
-          />
-          <p id="invite-password-hint" className="mt-1.5 text-[13px] text-[var(--arc-text-muted)]">
-            At least {MIN_PASSWORD_LENGTH} characters.
-          </p>
-        </div>
+        <Field
+          id="invite-password"
+          className="mt-4"
+          label="Password"
+          name="new-password"
+          type="password"
+          autoComplete="new-password"
+          required
+          ref={passwordRef}
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value)
+            // The complaint was about what was typed; typing answers it.
+            setClientError(null)
+          }}
+          hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+          errorId={errorIdFor('password')}
+        />
 
-        <div className="mt-4">
-          <label className={LABEL_CLASS} htmlFor="invite-confirm">
-            Confirm password
-          </label>
-          <input
-            id="invite-confirm"
-            name="confirm-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={confirm}
-            onChange={(event) => {
-              setConfirm(event.target.value)
-              setClientError(null)
-            }}
-            className={inputClass('mt-2 w-full')}
-          />
-        </div>
+        <Field
+          id="invite-confirm"
+          className="mt-4"
+          label="Confirm password"
+          name="confirm-password"
+          type="password"
+          autoComplete="new-password"
+          required
+          ref={confirmRef}
+          value={confirm}
+          onChange={(event) => {
+            setConfirm(event.target.value)
+            setClientError(null)
+          }}
+          errorId={errorIdFor('confirm')}
+        />
 
-        {clientError !== null ? <FormError>{clientError}</FormError> : null}
+        {clientError !== null ? <FormError id="invite-error">{clientError}</FormError> : null}
         {clientError === null && serverError !== null ? (
-          <FormError>
+          <FormError id="invite-error">
             {serverError}
             {conflict ? (
               <>
                 {' '}
-                <Link className="text-[var(--arc-focus)] underline" to="/login">
+                <Link
+                  className={cx('rounded-sm text-accent-bright underline', FOCUS_RING)}
+                  to="/login"
+                >
                   Sign in instead.
                 </Link>
               </>

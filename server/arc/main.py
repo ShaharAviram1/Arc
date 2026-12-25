@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from arc import __version__
 from arc.api import (
     acquisition,
+    admin_email,
     anime,
     auth,
     catalog,
@@ -51,6 +52,7 @@ from arc.core.logging import setup_logging
 from arc.core.security import allowed_origins
 from arc.db import create_engine, create_session_factory
 from arc.services.auth import LoginRateLimiter, RateLimitWindow, bootstrap_admin
+from arc.services.auth.reset import FORGOT_WINDOW_SECONDS
 from arc.services.catalog.factory import create_catalog
 
 log = logging.getLogger(__name__)
@@ -177,6 +179,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.invite_rate_limiter = RateLimitWindow(
         settings.invite_rate_limit_per_ip, settings.login_rate_window_seconds
     )
+    #: M22 (spec FR-E2, FR-E4). "Forgot password?" is its own budget, per
+    #: network address and per address asked about, over an hour: it sends
+    #: email, so it is the tightest. The reset-link routes are budgeted like
+    #: the invite routes (same shape: a public question about a secret), and
+    #: a password change like a login (it is a guess at the password).
+    app.state.forgot_rate_limiter = LoginRateLimiter(
+        per_ip=settings.reset_rate_limit_per_ip,
+        per_email=settings.reset_rate_limit_per_email,
+        window_seconds=FORGOT_WINDOW_SECONDS,
+    )
+    app.state.reset_rate_limiter = RateLimitWindow(
+        settings.invite_rate_limit_per_ip, settings.login_rate_window_seconds
+    )
+    app.state.password_change_rate_limiter = LoginRateLimiter(
+        per_ip=settings.login_rate_limit_per_ip,
+        per_email=settings.login_rate_limit_per_email,
+        window_seconds=settings.login_rate_window_seconds,
+    )
 
     origins = allowed_origins(
         settings.public_url, is_prod=settings.is_prod, extra=settings.extra_origins
@@ -207,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(invites.router)
     app.include_router(users.router)
+    app.include_router(admin_email.router)
     app.include_router(jobs.router)
     app.include_router(settings_api.router)
     app.include_router(anime.router)
