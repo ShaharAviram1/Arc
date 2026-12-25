@@ -939,7 +939,7 @@ is its only user, and uses it daily.
   demand, and FR-T1's watched grace applies); (c) it has been **untouched for
   D days** (FR-T2: "touched" means pressed again — a device polling for the
   episode's state does not count; the download is cancelled). A keep that
-  has met (a) or (c) counts toward no cap even before the server tidies it
+  has met (a), (b) or (c) counts toward no cap even before the server tidies it
   up, and a press on it is a new keep; or (d) the user
   **withdraws** it ("Tap to stop waiting" on the button). **What the user
   sees:** the button on a not-ready episode reads "Arc is fetching this
