@@ -68,12 +68,16 @@ async def enqueue_forgot(session: AsyncSession, email: str) -> Job:
     )
 
 
-async def enqueue_reset(session: AsyncSession, reset_id: int) -> Job:
-    """Queue the email for an admin's emailed reset row."""
+async def enqueue_reset(session: AsyncSession, reset_id: int, *, ttl_minutes: int) -> Job:
+    """Queue the email for an admin's emailed reset row.
+
+    ``ttl_minutes`` is the lifetime the admin chose; the job gives each token
+    it mints that lifetime from the moment it mints it.
+    """
     return await enqueue(
         session,
         PASSWORD_RESET_EMAIL,
-        {"reset_id": reset_id},
+        {"reset_id": reset_id, "ttl_minutes": ttl_minutes},
         priority=EMAIL_PRIORITY,
         max_attempts=EMAIL_MAX_ATTEMPTS,
         dedupe_key=f"reset:{reset_id}",

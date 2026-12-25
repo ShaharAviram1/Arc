@@ -28,10 +28,10 @@ from sqlalchemy import func, select
 
 from arc.models import Invite, PasswordReset, User
 from arc.services.auth.invites import mint_invite
-from arc.services.auth.reset import create_email_reset, is_live, mint
+from arc.services.auth.reset import can_still_send, create_email_reset, mint, recently_emailed
 from arc.services.email import names, sender, templates
 from arc.services.email.config import email_configured
-from arc.services.jobs.registry import JobContext, merge_payload, register
+from arc.services.jobs.registry import JobContext, drop_payload_keys, merge_payload, register
 
 
 def _link(ctx: JobContext, path: str, token: str) -> str:
@@ -48,29 +48,58 @@ def _skip_unconfigured(ctx: JobContext) -> bool:
     return True
 
 
-async def _self_service_row(ctx: JobContext, email: str) -> int | None:
-    """Make the row for a "forgot password" request, or ``None`` for no account.
+#: What a "forgot password" job keeps of the address it was asked about once
+#: it has looked it up: nothing. The plain address goes at once and the dedupe
+#: key (a hash of it) goes when the job ends well, so a finished job row says
+#: nothing about who asked (FR-E2, Reviewer's finding S4).
+_ADDRESS_KEYS = ("email",)
+_DEDUPE_KEYS = ("dedupe_key",)
 
-    The address is never logged: whether it has an account is exactly what
-    the public route refuses to say.
+
+def _lifetime(ctx: JobContext, reset: PasswordReset) -> timedelta:
+    """The lifetime a freshly minted link gets: the one asked for.
+
+    An admin's emailed reset carries it on the job (``ttl_minutes``); a
+    self-service one is ``PASSWORD_RESET_TTL_MINUTES``. A row from before the
+    field existed falls back to the span it was created with.
+    """
+    minutes = ctx.payload.get("ttl_minutes")
+    if isinstance(minutes, int) and minutes > 0:
+        return timedelta(minutes=minutes)
+    if reset.created_by is None:
+        return timedelta(minutes=ctx.settings.password_reset_ttl_minutes)
+    return max(reset.expires_at - reset.created_at, timedelta(minutes=1))
+
+
+async def _self_service_row(ctx: JobContext, email: str) -> int | None:
+    """Make the row for a "forgot password" request, or ``None`` to send nothing.
+
+    Nothing is sent for an address with no active account, or for an account
+    that was emailed a link in the last ten minutes (its link is left alive:
+    asking again must not be a way to keep killing it). Either way the address
+    leaves the job's payload in the same transaction. It is never logged:
+    whether it has an account is exactly what the public route refuses to say.
     """
     user = await ctx.session.scalar(
         select(User).where(func.lower(User.email) == email, User.is_active.is_(True))
     )
-    if user is None:
+    if user is None or await recently_emailed(ctx.session, user.id):
+        await drop_payload_keys(ctx, (*_ADDRESS_KEYS, *_DEDUPE_KEYS))
+        await ctx.session.commit()
         ctx.log.info(
-            "no active account for this request; nothing sent", extra={"job_id": ctx.job.id}
+            "no active account, or a link was emailed in the last 10 minutes; nothing sent",
+            extra={"job_id": ctx.job.id},
         )
         return None
+    ttl_minutes = ctx.settings.password_reset_ttl_minutes
     reset = await create_email_reset(
-        ctx.session,
-        user.id,
-        lifetime=timedelta(minutes=ctx.settings.password_reset_ttl_minutes),
-        created_by=None,
+        ctx.session, user.id, lifetime=timedelta(minutes=ttl_minutes), created_by=None
     )
     # Remembered on the job, so a retry sends for this row (with a fresh
-    # token) instead of making another. An id, never a token.
-    await merge_payload(ctx, {"reset_id": reset.id})
+    # token) instead of making another, and never needs the address again.
+    # An id and a lifetime, never a token.
+    await merge_payload(ctx, {"reset_id": reset.id, "ttl_minutes": ttl_minutes})
+    await drop_payload_keys(ctx, _ADDRESS_KEYS)
     await ctx.session.commit()
     return reset.id
 
@@ -79,6 +108,8 @@ async def _self_service_row(ctx: JobContext, email: str) -> int | None:
 async def password_reset_email(ctx: JobContext) -> None:
     """Mint and send a reset link: ``{reset_id}`` or self-service ``{email}``."""
     if _skip_unconfigured(ctx):
+        await drop_payload_keys(ctx, (*_ADDRESS_KEYS, *_DEDUPE_KEYS))
+        await ctx.session.commit()
         return
 
     raw_id = ctx.payload.get("reset_id")
@@ -94,9 +125,9 @@ async def password_reset_email(ctx: JobContext) -> None:
         reset_id = int(raw_id)
 
     reset = await ctx.session.get(PasswordReset, reset_id, with_for_update=True)
-    if reset is None or reset.sent_at is not None or not is_live(reset):
+    if reset is None or not can_still_send(reset):
         ctx.log.info(
-            "reset link already sent, used or expired; nothing sent",
+            "reset link already sent, used or revoked; nothing sent",
             extra={"job_id": ctx.job.id, "reset_id": reset_id},
         )
         return
@@ -105,18 +136,19 @@ async def password_reset_email(ctx: JobContext) -> None:
         ctx.log.info("account is deactivated; nothing sent", extra={"job_id": ctx.job.id})
         return
 
-    token = await mint(ctx.session, reset)
+    lifetime = _lifetime(ctx, reset)
+    token = await mint(ctx.session, reset, lifetime=lifetime)
     expires_at = reset.expires_at
-    created_at = reset.created_at
     await ctx.session.commit()
 
-    valid_minutes = max(1, round((expires_at - created_at).total_seconds() / 60))
+    valid_minutes = max(1, round(lifetime.total_seconds() / 60))
     subject, body = templates.password_reset(
         _link(ctx, "reset-password", token), expires_at, valid_minutes
     )
     await sender.send(ctx.settings, user.email, subject, body)
 
     reset.sent_at = datetime.now(UTC)
+    await drop_payload_keys(ctx, _DEDUPE_KEYS)
     await ctx.session.commit()
     ctx.log.info("password reset email sent", extra={"job_id": ctx.job.id, "reset_id": reset_id})
 

@@ -186,6 +186,10 @@ async def update(
         # request, so a deactivated user's open tabs are logged out on their
         # next call rather than when their session eventually expires.
         user.is_active = body.is_active
+        if not body.is_active:
+            # N5: a deactivated account's reset links die now, so turning it
+            # back on later does not bring an old link back to life.
+            await reset_service.expire_open_resets(session, user.id)
     if body.role is not None:
         user.role = body.role
 
@@ -243,7 +247,7 @@ async def create_password_reset(
         reset = await reset_service.create_email_reset(
             session, user.id, lifetime=lifetime, created_by=admin.id
         )
-        await email_jobs.enqueue_reset(session, reset.id)
+        await email_jobs.enqueue_reset(session, reset.id, ttl_minutes=body.expires_in_hours * 60)
         await session.commit()
         response.status_code = status.HTTP_202_ACCEPTED
         return PasswordResetCreated(url=None, expires_at=reset.expires_at, emailed=True)

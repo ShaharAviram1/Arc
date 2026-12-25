@@ -67,18 +67,47 @@ class CreatedReset:
     token: str
 
 
+#: FR-E2 (Reviewer's finding, 2026-12-25): a self-service request for an
+#: account that was emailed a link this recently does nothing — it neither
+#: sends again nor kills that link — so "Forgot password?" cannot be used to
+#: flood somebody's inbox or keep invalidating the link they are about to use.
+RESEND_QUIET_PERIOD = timedelta(minutes=10)
+
+
 def is_live(reset: PasswordReset, *, now: datetime | None = None) -> bool:
-    """Unused and unexpired (the account's state is checked separately)."""
-    return reset.used_at is None and reset.expires_at > (now or datetime.now(UTC))
+    """Unused, not revoked and unexpired (the account is checked separately)."""
+    return (
+        reset.used_at is None
+        and reset.revoked_at is None
+        and reset.expires_at > (now or datetime.now(UTC))
+    )
+
+
+def can_still_send(reset: PasswordReset) -> bool:
+    """Whether the email job may (re-)mint and send ``reset``.
+
+    Unused, not revoked and not yet sent. Its expiry does not matter: the job
+    restarts the lifetime when it mints, so a send retried after the first
+    lifetime ran out still delivers a working link.
+    """
+    return reset.used_at is None and reset.revoked_at is None and reset.sent_at is None
 
 
 async def expire_open_resets(
-    db: AsyncSession, user_id: int, *, except_id: int | None = None
+    db: AsyncSession,
+    user_id: int,
+    *,
+    except_id: int | None = None,
+    self_service_only: bool = False,
 ) -> int:
-    """Make every unused, unexpired link of ``user_id`` dead now. Not committed.
+    """Revoke every unused link of ``user_id``; returns how many. Not committed.
 
-    Expired rather than deleted: the row is the record of who asked and when,
-    and it reads as dead from this instant on.
+    Revoked rather than deleted: the row is the record of who asked and when,
+    and from this instant it is dead (``revoked_at`` set, ``expires_at``
+    pulled in to now) — including an unsent emailed link waiting for its job
+    to retry, which therefore never goes out. ``self_service_only`` limits it
+    to links nobody but the user asked for (``created_by`` null): a
+    "forgot password" request never kills a link an admin made (FR-E2).
     """
     now = datetime.now(UTC)
     statement = (
@@ -86,15 +115,35 @@ async def expire_open_resets(
         .where(
             PasswordReset.user_id == user_id,
             PasswordReset.used_at.is_(None),
-            PasswordReset.expires_at > now,
+            PasswordReset.revoked_at.is_(None),
         )
-        .values(expires_at=now)
+        .values(revoked_at=now, expires_at=func.least(PasswordReset.expires_at, now))
         .execution_options(synchronize_session=False)
     )
     if except_id is not None:
         statement = statement.where(PasswordReset.id != except_id)
+    if self_service_only:
+        statement = statement.where(PasswordReset.created_by.is_(None))
     result = cast("CursorResult[Any]", await db.execute(statement))
     return max(result.rowcount, 0)
+
+
+async def recently_emailed(db: AsyncSession, user_id: int) -> bool:
+    """Whether ``user_id`` has a live emailed link sent in the quiet period."""
+    now = datetime.now(UTC)
+    found = await db.scalar(
+        select(PasswordReset.id)
+        .where(
+            PasswordReset.user_id == user_id,
+            PasswordReset.delivery == ResetDelivery.EMAIL,
+            PasswordReset.used_at.is_(None),
+            PasswordReset.revoked_at.is_(None),
+            PasswordReset.expires_at > now,
+            PasswordReset.sent_at >= now - RESEND_QUIET_PERIOD,
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 async def create_email_reset(
@@ -106,9 +155,12 @@ async def create_email_reset(
 ) -> PasswordReset:
     """A reset row for the email job to mint and send. No token yet. Flushed.
 
-    Expires the user's other unused links first: at most one is ever live.
+    Revokes the user's other unused links first — every one for an admin's
+    (``created_by`` set), only earlier self-service ones for a "forgot
+    password" (``created_by`` null): a stranger asking must not kill the link
+    an admin handed over (FR-E2, FR-E3).
     """
-    await expire_open_resets(db, user_id)
+    await expire_open_resets(db, user_id, self_service_only=created_by is None)
     reset = PasswordReset(
         user_id=user_id,
         token_hash=None,
@@ -139,14 +191,18 @@ async def create_link_reset(
     return CreatedReset(reset=reset, token=token)
 
 
-async def mint(db: AsyncSession, reset: PasswordReset) -> str:
-    """Give ``reset`` a fresh token and return it; any earlier one is dead.
+async def mint(db: AsyncSession, reset: PasswordReset, *, lifetime: timedelta) -> str:
+    """Give ``reset`` a fresh token and a full ``lifetime`` from now.
 
-    Only the hash is written. Flushed; the email job commits before it sends,
-    so the link in the message is valid the moment it arrives.
+    Any earlier token of the row is dead. Only the hash is written. The
+    lifetime restarts because the clock that matters is the one the reader
+    sees: a send retried an hour after the row was made must still deliver a
+    link that works for the time the email says. Flushed; the email job
+    commits before it sends, so the link is valid the moment it arrives.
     """
     token = generate_token()
     reset.token_hash = hash_token(token)
+    reset.expires_at = datetime.now(UTC) + lifetime
     await db.flush()
     return token
 
@@ -159,6 +215,7 @@ async def get_valid(db: AsyncSession, token: str) -> tuple[PasswordReset, User] 
         .where(
             PasswordReset.token_hash == hash_token(token),
             PasswordReset.used_at.is_(None),
+            PasswordReset.revoked_at.is_(None),
             PasswordReset.expires_at > datetime.now(UTC),
             User.is_active.is_(True),
         )
@@ -198,6 +255,7 @@ async def reset_password(
         .where(
             PasswordReset.token_hash == hash_token(token),
             PasswordReset.used_at.is_(None),
+            PasswordReset.revoked_at.is_(None),
             PasswordReset.expires_at > now,
             PasswordReset.user_id.in_(active_users.scalar_subquery()),
         )
@@ -207,11 +265,18 @@ async def reset_password(
     )
     row = claimed.first()
     if row is None:
-        raise ResetNotFound(token[:8])
+        raise ResetNotFound
 
+    # The user row is locked before the sessions go. Login does not lock it,
+    # but inserting a session takes a KEY SHARE lock on the user (the foreign
+    # key), which waits on this one: a sign-in racing the reset therefore
+    # commits only after it. Such a sign-in proved the *old* password before
+    # the reset committed, and its session survives — the same as a sign-in a
+    # moment earlier would have. Closing that would mean locking in login,
+    # which is left alone (V7, reported).
     user = await db.get(User, row.user_id, with_for_update=True)
     if user is None or not user.is_active:  # pragma: no cover - the claim checked
-        raise ResetNotFound(token[:8])
+        raise ResetNotFound
 
     user.password_hash = await hash_password_async(password)
     await delete_user_sessions(db, user.id)
