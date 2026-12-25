@@ -612,7 +612,7 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   a metric-matched Arial fallback face (`size-adjust` and ascent/descent
   overrides measured from the woff2 files) against layout shift. Headings
   (`h1`–`h3`) take `--font-display` from the base layer.
-- **Motion layer** (the Motion library, `motion/react`, loaded through `LazyMotion` with the `domAnimation` feature set so the cost stays small; owner 2026-12-25, overruling the first CSS-only call). Motion drives what CSS does poorly: the nav pill's sliding indicator (a measured `x`/`scaleX`; `layoutId` would need `domMax`), the hero's cross-fade and staggered text (`AnimatePresence`), list entrances and exits, springs on press and lift, the player's controls sliding in and out, and the countdown ring; `MotionConfig reducedMotion="user"` turns it off for a viewer who asks. Simple hover and press states and the tokens below stay CSS. Duration tokens `--dur-1 120ms`,
+- **Motion layer** (the Motion library, `motion/react`, loaded through `LazyMotion` with the `domAnimation` feature set so the cost stays small; owner 2026-12-25, overruling the first CSS-only call). Motion drives what CSS does poorly: the nav pill's sliding indicator (a measured `x`, the pill taking the new item's size at once; `layoutId` would need `domMax`), the hero's cross-fade and staggered text (`AnimatePresence`), list entrances and exits, springs on press and lift, the player's controls sliding in and out, and the countdown ring; `MotionConfig reducedMotion="user"` turns it off for a viewer who asks. Simple hover and press states and the tokens below stay CSS. Duration tokens `--dur-1 120ms`,
   `--dur-2 200ms`, `--dur-3 320ms`, easings `--ease-arc` (exists) and
   `--ease-out-quint`. Keyframes and utilities: `animate-rise` (exists),
   `animate-fade`, `stagger` (a `--i` custom property, `animation-delay:
@@ -641,7 +641,8 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   animation already running finishes on its own clock (no public API ends
   it; entrances are ≤ 320 ms). `domAnimation` has no layout
   animations (`layout`/`layoutId` need `domMax`), so a sliding indicator
-  animates a measured `x`/`scaleX` on the shared indicator spring instead
+  animates a measured `x` on the shared `indicatorTransition` (a 240 ms
+  ease-out quint since T1b's fix, not a spring) instead
   of `layoutId`. **Tests — the contract for every component test**
   (`client/src/test/motionFrames.ts`): render inside `MotionProvider`, then
   `await flushMotion()`; afterwards every Motion animation started so far
@@ -704,17 +705,23 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   (`buttonClass`, `iconButtonClass`, `chipClass`, `chipToneClass`,
   `GLASS_BAR`, `CARD_CLASS`). **Sliding indicator technique**
   (`SlidingIndicator`): the active item (`data-indicator-item`) is measured
-  by `offset*` in a passive effect (a parent's ref is not attached yet in
-  its children's layout effects) and again on `ResizeObserver`; the pill is
-  sized to the new item and remounted (keyed by index) with `initial` at the
-  old item's `x` and `scaleX` = old width ÷ new width from the left, then
-  springs to `x` = new, `scaleX` 1 on `indicatorTransition` — transform only.
-  Reduced motion: `initial={false}`, no animation. No measurement: no pill;
-  the container's `data-indicator-measured` attribute tells the active item
-  (through a `group-data-*` class) whether to keep its own fill. Its ink
-  swaps after 120 ms with zero duration, so dark ink never sits on the
-  ground while the pill travels. Hover brightens through an overlay's
-  opacity (`HOVER_SHEEN`), press scales 0.97 only under `motion-safe`.
+  by `offset*` against an inner `relative` track in a passive effect (a
+  parent's ref is not attached yet in its children's layout effects), again
+  on `ResizeObserver` and when items are added (`MutationObserver`). The
+  pill is one kept element: it takes the new item's size at once and
+  animates only `x` on `indicatorTransition` (240 ms ease-out quint), so its
+  round ends never squash and a change mid-slide continues from where it
+  is. Reduced motion: a plain element at its place, no frame. No
+  measurement: no pill; the track's `data-indicator-measured` attribute
+  tells the active item (a `group-data-*` class) whether to keep its own
+  fill. Label ink swaps 40 ms in with zero duration (`INDICATOR_INK_SWAP`),
+  when the pill has covered ~60 % of its travel. Hover brightens through an
+  overlay's opacity (`HOVER_SHEEN`), press scales 0.97 only under
+  `motion-safe`. **No class builder sets `position`**: a host's own
+  decoration (hover sheet, badge, shimmer) gets its containing block from
+  `CONTAINING_BLOCK` (`scale-100`: `scale` other than `none` establishes one
+  without touching `position`), so a caller's `absolute`/`fixed`/`sticky`
+  never depends on Tailwind's class order.
 - **Home** hero: two stacked layers with opacity transitions keyed by the
   item id (the next episode; spec FR-W1). **Player** chrome fades and
   slides 8 px; the "Next in N s" ring is an SVG circle whose
@@ -8574,4 +8581,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T1a) — **Tokens, fonts and motion layer as built.** Latin-only `@font-face` in `client/src/fonts.css` instead of the packages' all-subset stylesheets; metric-matched Arial fallbacks; `MotionProvider` in `components/ui/motion.tsx` also skips Motion animations under reduced motion; sliding indicators animate measured `x`/`scaleX` because `domAnimation` has no `layoutId`; Vitest makes Motion's frame loop synchronous (`test/motionFrames.ts`) and stubs `matchMedia` (`test/matchMedia.ts`); the Styling row's leftover "no animation library" rationale corrected (§1, §3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1a fix) — **Motion test contract and glass alias.** The synchronous test frame loop stranded Motion's jobs; frames now run as microtasks and tests call `await flushMotion()` before asserting on motion. Reduced motion skips animations through `MotionConfig skipAnimations` plus the global flag. `--arc-surface-raised` aliases the new translucent `--arc-glass-raised`, not the solid raised surface (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T1b) — **Primitives as built.** `Chip` gains a state role (`tone`, a labelled `<span>`) beside the M15 filter toggle; `Shelf` becomes `Rail` with `Shelf` kept as an alias; new `IconButton`, `GlassBar`, `PillTabBar`, `ProgressBar`, `PosterCard`, `LandscapeCard`, `SideCard`, `Avatar`, `Stagger`, `SlidingIndicator`. The sliding pill measures in a passive effect (a parent's ref is attached after its children's layout effects) and remounts per change with the old place as `initial` (`x`, `scaleX` ratio); hover is an overlay's opacity, press a motion-safe scale (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1b fix) — **Primitives never set `position`; the pill slides at its target size.** `HOVER_SHEEN` and the state chip had `relative`, which beat a caller's `absolute` by class order and dropped the rail arrows into the flow; containing blocks now come from `scale-100`. The sliding pill animates only `x` on a kept element (no `scaleX` squash, mid-slide changes continue), measures against an inner track, re-observes added items; `indicatorTransition` is a 240 ms ease-out quint with the ink swap at 40 ms (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
