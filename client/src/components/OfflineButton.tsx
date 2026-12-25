@@ -1,10 +1,19 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { BUTTON_PRESSED, cx, FOCUS_RING, HOVER_SHEEN } from '@/components/ui'
-import type { EpisodeOut } from '@/lib/anime'
+import { isUnreachable } from '@/lib/api'
+import type { EpisodeOut, OpenDemand } from '@/lib/anime'
+import { keepRefusal } from '@/lib/playback'
 import { formatSize } from '@/lib/review'
 import { PHASE_LABEL, type TripPhase } from '@/lib/trips'
-import { COPY_LABEL, downloads, SCREEN_NOTE, type DownloadRecord } from '@/offline/downloads'
+import {
+  COPY_LABEL,
+  downloads,
+  fetchingLine,
+  fetchPercent,
+  SCREEN_NOTE,
+  type DownloadRecord,
+} from '@/offline/downloads'
 import { canDownloadInApp } from '@/offline/opfs'
 import { useDownload } from '@/offline/useDownloads'
 
@@ -14,7 +23,8 @@ import { useDownload } from '@/offline/useDownloads'
  *
  * | state | glyph | a tap |
  * |---|---|---|
- * | no record | download arrow | starts the download |
+ * | no record | download arrow | starts the download (a ready episode), or keeps it (FR-A17: an aired one the server lacks) |
+ * | `fetching` | arrow inside a dotted ring, filling with the server's download percent | stops waiting (`DELETE …/keep`) |
  * | `preparing` | arrow inside a dotted ring, filling with the server's percent when known | stops waiting (removes the wish) |
  * | `queued` | arrow inside a dotted ring | pauses it |
  * | `downloading` | pause bars inside a ring that fills | pauses it |
@@ -41,8 +51,16 @@ import { useDownload } from '@/offline/useDownloads'
  * than at the auto-keep hook's next pass. Once there is a record, the record
  * decides, as for any episode.
  *
- * Renders nothing for an episode that is not ready and not the viewer's trip
- * episode, has no file route, or on a browser with no OPFS or no workers.
+ * **Any aired episode** (FR-A17, M22): on one that is not ready a press is a
+ * *keep* — `downloads().keep()`, the one place `POST …/keep` is sent from,
+ * once per press. The record is `fetching` until the server has it, then the
+ * ordinary path. A refusal (the cap, a pause, a hold, not aired) is the
+ * server's sentence under the button, with the open keeps linked for the
+ * cap; no record is left behind. A keep that ended on the server (`failed` /
+ * `unkept`) is pressed again only by a tap.
+ *
+ * Renders nothing for an un-aired episode that is not ready and not the
+ * viewer's trip episode, or on a browser with no OPFS or no workers.
  */
 
 export type OfflineButtonVariant = 'row' | 'player'
@@ -54,6 +72,10 @@ const TRIP_PREPARING_NOTE =
   'Arc is making a small copy of this episode for your trip. It downloads to this device by itself once it is ready, while Arc is open.'
 const PREPARING_NOTE =
   'Arc is making a smaller copy of this episode for your device. It downloads by itself when it is ready. Tap to stop waiting.'
+/** A press that could not reach Arc: nothing was asked, nothing is kept. */
+export const KEEP_UNREACHABLE = 'Could not reach Arc. Press Download again once you are online.'
+const KEEP_NOTE =
+  'Download into Arc: Arc fetches it on the server first, then it comes to this device'
 
 /**
  * A whole percentage; 0 until the size is known. While the server is making
@@ -66,6 +88,7 @@ function offlinePercent(
     const progress = record.serverProgress ?? 0
     return Math.max(0, Math.min(100, Math.floor(progress * 100)))
   }
+  if (record.state === 'fetching') return 0
   return record.total > 0 ? Math.min(100, Math.floor((record.bytes / record.total) * 100)) : 0
 }
 
@@ -83,6 +106,8 @@ type OfflineView =
   | 'server'
   | 'none'
   | 'start-failed'
+  /** A keep (FR-A17): Arc is fetching the episode on the server for this device. */
+  | 'fetching'
   | 'preparing'
   | 'queued'
   | 'downloading'
@@ -109,11 +134,13 @@ function offlineView(
   startFailed: boolean,
   ready: boolean,
   trip: TripRowInfo | null,
+  keepable: boolean,
 ): OfflineView | null {
   if (record !== undefined) {
-    return ready || trip !== null || record.tripId !== undefined ? record.state : null
+    return ready || keepable || trip !== null || record.tripId !== undefined ? record.state : null
   }
   if (ready) return startFailed ? 'start-failed' : 'none'
+  if (trip === null && keepable) return startFailed ? 'start-failed' : 'none'
   switch (trip?.phase) {
     case 'available':
       // No URL from the server yet: nothing to download, the server is on it.
@@ -145,6 +172,10 @@ function offlineLabel(
       return `Keep ${episode} offline`
     case 'start-failed':
       return `Could not start keeping ${episode} offline — try again`
+    case 'fetching':
+      return percentKnown
+        ? `Arc is fetching ${episode} on the server, ${String(percent)}% — stop waiting`
+        : `Arc is fetching ${episode} on the server — stop waiting`
     case 'preparing':
       return percentKnown
         ? `Episode ${String(number)} is being prepared on the server, ${String(percent)}% — cancel`
@@ -168,6 +199,8 @@ function announcement(view: OfflineView, number: number): string {
   switch (view) {
     case 'server':
       return `${episode} is on its way to the server.`
+    case 'fetching':
+      return `Arc is fetching ${episode.toLowerCase()} on the server.`
     case 'preparing':
       return `${episode} is being prepared on the server.`
     case 'queued':
@@ -187,10 +220,12 @@ function announcement(view: OfflineView, number: number): string {
 }
 
 /** The short word beside the icon: in the player on a wide screen, in a Show row from `sm`. */
-function shortLabel(view: OfflineView, percent: number): string {
+function shortLabel(view: OfflineView, percent: number, known = true): string {
   switch (view) {
     case 'server':
       return 'On the server'
+    case 'fetching':
+      return known ? `Fetching ${String(percent)}%` : 'Fetching'
     case 'none':
       return 'Download'
     case 'preparing':
@@ -281,8 +316,9 @@ function Ring({
 }) {
   const radius = 20
   const circumference = 2 * Math.PI * radius
-  const dotted = kind === 'queued' || kind === 'preparing' || kind === 'server'
-  const filled = kind === 'preparing' ? known : !dotted
+  const dotted =
+    kind === 'queued' || kind === 'preparing' || kind === 'server' || kind === 'fetching'
+  const filled = kind === 'preparing' || kind === 'fetching' ? known : !dotted
   return (
     <svg
       viewBox="0 0 44 44"
@@ -311,7 +347,7 @@ function Ring({
           r={radius}
           className={cx(
             'fill-none transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none',
-            kind === 'paused' || kind === 'preparing' || kind === 'server'
+            kind === 'paused' || kind === 'preparing' || kind === 'server' || kind === 'fetching'
               ? 'stroke-[var(--arc-text-muted)]'
               : 'stroke-[var(--arc-text)]',
           )}
@@ -351,7 +387,7 @@ const PLAYER_BUTTON = cx(
 const PLAYER_ICON_BOX = 'h-11 w-11 md:h-12 md:w-12'
 
 export interface OfflineButtonProps {
-  episode: Pick<EpisodeOut, 'id' | 'number' | 'state' | 'download_url'>
+  episode: Pick<EpisodeOut, 'id' | 'number' | 'state' | 'download_url'> & { aired?: boolean }
   variant?: OfflineButtonVariant
   /** The player is playing this episode *from the device*: removing it is off. */
   playingFromDevice?: boolean
@@ -359,6 +395,18 @@ export interface OfflineButtonProps {
   onMenuOpenChange?: (open: boolean) => void
   /** The viewer's trip holds this episode (M19): its phase drives the button until there is a record. */
   trip?: TripRowInfo | null
+  /**
+   * Whether a press on this aired, not-ready episode may keep it (FR-A17).
+   * Off where the row must offer nothing to keep (a trip kept on another
+   * device, or this device not checked yet — owner, 2026-10-30).
+   */
+  keepable?: boolean
+}
+
+/** A refused press, said under the button: the server's sentence and, for the cap, the open keeps. */
+interface PressRefusal {
+  message: string
+  open: OpenDemand[]
 }
 
 export function OfflineButton({
@@ -367,9 +415,11 @@ export function OfflineButton({
   playingFromDevice = false,
   onMenuOpenChange,
   trip = null,
+  keepable = true,
 }: OfflineButtonProps) {
   const record = useDownload(episode.id)
   const [startFailed, setStartFailed] = useState(false)
+  const [refused, setRefused] = useState<PressRefusal | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const wrapRef = useRef<HTMLSpanElement | null>(null)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
@@ -377,7 +427,8 @@ export function OfflineButton({
 
   const href = episode.download_url ?? null
   const ready = episode.state === 'ready' && href !== null
-  const view = offlineView(record, startFailed, ready, trip)
+  const canKeep = keepable && episode.aired === true && !ready
+  const view = offlineView(record, startFailed, ready, trip, canKeep)
   const open = menuOpen && view === 'downloaded'
 
   // Tell the player, and only on a real change (it passes a state setter).
@@ -406,13 +457,21 @@ export function OfflineButton({
     trip?.progress === null || trip?.progress === undefined
       ? null
       : Math.max(0, Math.min(100, Math.floor(trip.progress * 100)))
-  const percent = record === undefined ? (tripPercent ?? 0) : offlinePercent(record)
+  const fetched = record === undefined ? null : fetchPercent(record)
+  const percent =
+    record === undefined
+      ? (tripPercent ?? 0)
+      : view === 'fetching'
+        ? (fetched ?? 0)
+        : offlinePercent(record)
   const known =
     record === undefined
       ? view !== 'preparing' && view !== 'server'
         ? true
         : tripPercent !== null
-      : view !== 'preparing' || serverPercentKnown(record)
+      : view === 'fetching'
+        ? fetched !== null
+        : view !== 'preparing' || serverPercentKnown(record)
   /** Nothing the viewer can do here: the server is working for the trip. */
   const inert = record === undefined && (view === 'server' || view === 'preparing')
   const label =
@@ -427,18 +486,46 @@ export function OfflineButton({
       : inert
         ? TRIP_PREPARING_NOTE
         : view === 'none'
-          ? 'Download into Arc to watch without a connection'
-          : view === 'start-failed'
-            ? START_FAILED
-            : view === 'downloading'
-              ? SCREEN_NOTE
-              : view === 'preparing'
-                ? PREPARING_NOTE
-                : view === 'queued'
-                  ? 'Waiting for the download ahead of it'
-                  : view === 'downloaded'
-                    ? 'On this device'
-                    : (record?.message ?? undefined)
+          ? ready || trip !== null
+            ? 'Download into Arc to watch without a connection'
+            : KEEP_NOTE
+          : view === 'fetching'
+            ? `${(record === undefined ? null : fetchingLine(record)) ?? ''} Tap to stop waiting.`.trim()
+            : view === 'start-failed'
+              ? START_FAILED
+              : view === 'downloading'
+                ? SCREEN_NOTE
+                : view === 'preparing'
+                  ? PREPARING_NOTE
+                  : view === 'queued'
+                    ? 'Waiting for the download ahead of it'
+                    : view === 'downloaded'
+                      ? 'On this device'
+                      : (record?.message ?? undefined)
+
+  /**
+   * The press on an episode the server lacks (FR-A17): one `POST …/keep`,
+   * through the manager. A refusal leaves no record and is said here.
+   */
+  function press(): void {
+    setStartFailed(false)
+    setRefused(null)
+    downloads()
+      .keep({ episodeId: episode.id, url: href })
+      .catch((error: unknown) => {
+        const refusal = keepRefusal(error)
+        if (refusal !== null) {
+          setRefused({
+            message: refusal.message,
+            open: refusal.code === 'keep_cap' ? refusal.open : [],
+          })
+        } else if (isUnreachable(error)) {
+          setRefused({ message: KEEP_UNREACHABLE, open: [] })
+        } else {
+          setStartFailed(true)
+        }
+      })
+  }
 
   function activate(): void {
     const manager = downloads()
@@ -457,10 +544,18 @@ export function OfflineButton({
             })
           return
         }
+        if (!ready) {
+          if (canKeep) press()
+          return
+        }
         if (href === null) return
         manager.start({ episodeId: episode.id, url: href }).catch(() => {
           setStartFailed(true)
         })
+        return
+      case 'fetching':
+        // Stop waiting: the keep is withdrawn on the server, then the record goes.
+        void manager.stopWaiting(episode.id)
         return
       case 'preparing':
         // Stop waiting: the wish goes; the server keeps or expires its copy.
@@ -471,6 +566,12 @@ export function OfflineButton({
         manager.pause(episode.id)
         return
       case 'failed':
+        // A keep that ended on the server: only this press asks again (FR-A17).
+        if (record?.reason === 'unkept') {
+          if (canKeep) press()
+          else void manager.remove(episode.id)
+          return
+        }
         // A trip copy that vanished or could not be made: the trip's copy, if
         // it is there now; anything else is tried again as usual.
         if (
@@ -507,6 +608,7 @@ export function OfflineButton({
       glyph = <DownloadGlyph />
   }
   const ringed =
+    view === 'fetching' ||
     view === 'preparing' ||
     view === 'queued' ||
     view === 'downloading' ||
@@ -520,7 +622,8 @@ export function OfflineButton({
         'relative inline-flex shrink-0 items-center justify-center',
         player ? PLAYER_ICON_BOX : 'h-11 w-11',
         view === 'paused' && 'text-[var(--arc-text-muted)]',
-        (view === 'queued' || view === 'preparing' || view === 'server') && 'opacity-80',
+        (view === 'queued' || view === 'preparing' || view === 'server' || view === 'fetching') &&
+          'opacity-80',
       )}
     >
       {glyph}
@@ -579,7 +682,7 @@ export function OfflineButton({
               player ? 'font-medium lg:inline' : 'font-semibold sm:inline',
             )}
           >
-            {shortLabel(view, percent)}
+            {record?.reason === 'unkept' ? 'Download' : shortLabel(view, percent, known)}
           </span>
         </button>
         {ringed ? (
@@ -596,9 +699,11 @@ export function OfflineButton({
               label={
                 view === 'preparing'
                   ? `Preparing episode ${String(episode.number)} on the server`
-                  : view === 'server'
-                    ? `Episode ${String(episode.number)} on the server`
-                    : `Download of episode ${String(episode.number)}`
+                  : view === 'fetching'
+                    ? `Arc fetching episode ${String(episode.number)} on the server`
+                    : view === 'server'
+                      ? `Episode ${String(episode.number)} on the server`
+                      : `Download of episode ${String(episode.number)}`
               }
             />
           </span>
@@ -607,6 +712,52 @@ export function OfflineButton({
       <span aria-live="polite" className="sr-only">
         {announcement(view, episode.number)}
       </span>
+
+      {refused === null ? null : (
+        <div
+          role="alert"
+          data-keep-refusal=""
+          className={cx(
+            'absolute top-full right-0 z-30 mt-2 w-[17.5rem] rounded-card border-[0.5px] p-3 text-left text-[13px] leading-snug shadow-bar',
+            'border-hairline-strong bg-[rgba(17,25,22,0.98)] text-[var(--arc-text)]',
+          )}
+        >
+          <p>{refused.message}</p>
+          {refused.open.length === 0 ? null : (
+            <ul aria-label="Episodes Arc is fetching for you" className="mt-2 flex flex-col">
+              {refused.open.map((row) => (
+                <li key={row.episode_id} className="flex min-h-11 flex-wrap items-center gap-x-1.5">
+                  <Link
+                    to={`/anime/${String(row.anime_id)}`}
+                    className={cx('underline underline-offset-4', FOCUS_RING)}
+                  >
+                    {row.title}
+                  </Link>
+                  {' · '}
+                  <Link
+                    to={`/watch/${String(row.episode_id)}`}
+                    className={cx('whitespace-nowrap underline underline-offset-4', FOCUS_RING)}
+                  >
+                    {`Episode ${String(row.number)}`}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setRefused(null)
+            }}
+            className={cx(
+              'mt-1 inline-flex min-h-11 items-center rounded-[10px] px-2 text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
+              FOCUS_RING,
+            )}
+          >
+            Close
+          </button>
+        </div>
+      )}
 
       {open && record !== undefined ? (
         <div
@@ -680,7 +831,18 @@ export function OfflineButton({
 /** The reason a download stopped, as a short line, for wherever there is room. */
 export function OfflineReason({ episodeId, className }: { episodeId: number; className?: string }) {
   const record = useDownload(episodeId)
-  if (record === undefined || record.message === null) return null
+  if (record === undefined) return null
+  // A keep (FR-A17): where the server is with it, quietly.
+  const fetching = fetchingLine(record)
+  if (fetching !== null) {
+    const line = record.message === null || record.reason === 'network' ? fetching : record.message
+    return (
+      <span title={line} className={cx('text-[var(--arc-text-muted)]', className)}>
+        {line}
+      </span>
+    )
+  }
+  if (record.message === null) return null
   if (record.state !== 'paused' && record.state !== 'failed') return null
   return (
     <span

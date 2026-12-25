@@ -3922,21 +3922,43 @@ revision `4e76a09e547c`), no new dependency, no second road to MyAnimeList.
 
 ### 5.4d In-app offline episodes (M18, FR-S9)
 
-**M22: keeping an episode the server lacks (T10, spec FR-A17).** The
-download button renders on every aired episode (`OfflineButton.tsx`) and
-in the player's waiting view. A tap on a not-ready episode `POST`s
-`/api/episodes/{id}/keep`, the keep's own request (§8; never `…/offline`,
-which the installed client re-sends by itself), and
-makes a record in `preparing` with `serverPhase: 'fetching'`
-(`offline/downloads.ts`): the label is "Arc is fetching this episode
-(43 %)" and the ring shows the download percentage. A 20 s poll of the
-read-only `GET …/keep` and the "back on screen or online" re-asks drive it
-(never a repeated `POST …/keep`); when `GET …/keep` answers `ready` the
-existing path posts the copy request, waits through `preparing` and
-downloads. "Tap to stop waiting" calls `DELETE …/keep`. Refusals are a sentence; the cap lists the open keeps with
-links. The holdings report after the download (as today) ends the keep on
-the server. Offline, the record waits for a connection and is never
-dropped. Downloads shows "Arc is fetching it on the server" for it.
+**M22: keeping an episode the server lacks (T10, spec FR-A17), as built.**
+The download button renders on every **aired** episode (`OfflineButton.tsx`,
+`episode.aired`; un-aired rows have none) and in the player's waiting view
+(`PendingView`); a row whose trip is kept on another device, or not yet
+checked here, passes `keepable={false}` and offers nothing, as before. Ready
+rows are unchanged. On a not-ready row a press calls
+`DownloadManager.keep()` — **the only code that sends `POST
+/api/episodes/{id}/keep`**, once per call, and only the button's click
+handler calls it (never a poll, nudge, launch, sign-in, retry or service
+worker; a test counts POSTs against presses over a long fake-timer run). It
+reads `/play` for the snapshot, then posts: 202 → a record in its own
+**`fetching` state** (no URL, no bytes, `serverFetch {episode_state,
+progress, seeders}`), which the legacy `/offline` poll and re-ask never see
+(`awaitingServer` excludes it, and `pause()` ignores it); 200 `ready` → the
+record goes straight to `preparing` and `POST …/offline`; a 409
+(`not_aired`, `keep_cap` + `open[]`, `acquisition_paused`, `storage_held`),
+a 404 or no connection rejects and leaves no record — the button shows the
+server's sentence in an in-page panel, with the open keeps linked for the
+cap. A `fetching` record is read with `GET …/keep` only: every
+`KEEP_POLL_MS` (20 s, the spec's beat) while Arc is visible **and** online
+(a hidden page or a known-offline device skips the tick), on every nudge
+(back on screen, back online), at sign-in and at launch (a reopened app
+resumes with GET). `fetching` answers update the line ("Arc is fetching it
+on the server: searching / downloading · 43% · 12 seeders / preparing it";
+for `unavailable`, `NOTHING_FOUND`: Arc looks again by itself, or stop
+waiting and press Download to search now); `ready` reloads `/play` for
+`download_url` and moves the record to `preparing` → `POST …/offline` → the
+existing path; a 404 fails it `unkept` ("Arc is no longer fetching this
+episode for you. Press Download to ask again.") and nothing is asked again
+until a press, which replaces the record; 401/403 → `auth`, read again
+(GET) after sign-in; no answer → still `fetching` with the network sentence,
+never dropped. "Tap to stop waiting" (the button, and Downloads' "Stop
+waiting") is `stopWaiting()`: `DELETE …/keep`, then the record goes; if the
+DELETE cannot reach the server the record stays and says so. Downloads shows
+the row with a `Fetching on the server` chip (tone `arriving`) and the line;
+the shell's in-flight badge counts `fetching`. The holdings report after the
+download ends the keep on the server, as before.
 
 Owner, 2026-10-04: "so i can use arc when traveling". Ported from Audiosey
 (its spec §6 D1 and M0 spike, which ran on an iPhone), hardened after review
@@ -8988,3 +9010,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T8) — **Show page restyled** (§3 "Show page"). Client only, no behaviour, request, route or accessible-name change: backdrop header card with the poster always beside the title, episode cards with state `Chip`s and `ProgressBar`s in a `Stagger`, `SideCard`s (on this device, on demand, next season), the release sheet portalled to `body`. Four test queries follow the new structure (the number column, the header layer replacing the 21:9 frame, the row's art holder).
 - 2026-12-25 (M22 T7s; orchestrator's call on the owner's delegation for the redesign, revertible) — **`GET /api/home` answers `arriving`, `demand` and `keep`** (§5b `GET /api/home`; spec FR-W1, FR-A14, FR-A17). Additive and optional on `HomePage`, after the existing fields. New `services/catalog/arriving.py` (`arriving_for`, pure `order_arriving`, `ARRIVING_LIMIT` = 12); flags and counts reuse `open_demands`/`open_keeps`, progress reuses `episode_extras` (the arriving ids ride on the page's one lookup) and `PrepareState`. Read-only. No schema change, no new dependency.
 - 2026-12-25 (M22 T7) — **Home rebuilt to the approved mock** (§3 "Home as built"; spec FR-W1 as amended). Client only, no new request or dependency. The next-episode hero with a cross-fading thumbnail strip replaces the season hero, which stays as the fallback when there is nothing to watch; Ready to watch becomes 2:3 posters; This week becomes the Airing this week list with availability chips only; the Arriving now panel reads `arriving`/`demand`/`keep` (optional, absent on an older server); Picked for you carries the season recommendations and then the rest of the run's picks. `useHome` polls every 30 s only while an arriving row is downloading or preparing. Writer's calls, revertible: no chip for an aired slot that is neither ready nor arriving; counts of 0 are left out; the strip moves to small thumbnails at the frame's top right below `xl`.
+- 2026-12-25 (M22 T10) — **Keep one episode, client, as built** (§5.4d; spec FR-A17, FR-S9 item 10). Client only. A new `DownloadState` `fetching` rather than T0's `preparing` + `serverPhase: 'fetching'`, so the legacy `/offline` poll and re-ask cannot touch a keep record at all; `POST …/keep` is sent only by `DownloadManager.keep()` from the button's click; the record is read with `GET …/keep` every 20 s while visible and online, on nudges, sign-in and launch; a GET 404 ends it `unkept` without asking again; Stop waiting is `DELETE …/keep` and keeps the record if the server could not be told.

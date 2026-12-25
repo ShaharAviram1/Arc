@@ -8,6 +8,7 @@
  * | state | what the viewer sees |
  * |---|---|
  * | (no record) | "Keep offline" |
+ * | `fetching` | "Arc is fetching it on the server" — a keep (FR-A17, M22), see below |
  * | `preparing` | "Preparing on the server", with the server's percent when known |
  * | `queued` | waiting for the download ahead of it |
  * | `downloading` | a bar and `n %` |
@@ -48,6 +49,21 @@
  * reports the browser's allowance, not the iPad's free space.
  *
  * **One download at a time**, in the order they were asked for.
+ *
+ * **Keeping an episode the server lacks** (FR-A17, M22). A press on Download
+ * for an aired episode that is not ready is {@link DownloadManager.keep}: the
+ * one and only place `POST /api/episodes/{id}/keep` is sent from, once per
+ * press. 202 makes a record in its own state, `fetching` (no URL, no bytes),
+ * which the legacy `/offline` paths never see (`awaitingServer` is false for
+ * it); 200 `ready` and a 409 refusal leave no `fetching` record. A fetching
+ * record is watched with the read-only `GET …/keep` only — every
+ * {@link KEEP_POLL_MS} while Arc is on screen and online, on every nudge, at
+ * sign-in and at launch — and when that answers `ready` the record becomes
+ * `preparing` and the ordinary small-copy path (`POST …/offline`) takes over.
+ * A `GET` 404 (the keep ended on the server) fails the record `unkept`; no
+ * request is made again until the viewer presses Download. No answer at all
+ * leaves it `fetching`, waiting for a connection. "Stop waiting"
+ * ({@link DownloadManager.stopWaiting}) is `DELETE …/keep`, then the record goes.
  *
  * **Records belong to a user.** Each is keyed by (user, episode) and only the
  * signed-in owner's are in the snapshot; another account on the same iPad sees
@@ -118,7 +134,7 @@
 
 import { apiFetch, ApiError, isUnreachable } from '@/lib/api'
 import type { OfflineCopyOut } from '@/lib/anime'
-import type { CompletedEpisode, PlayInfo } from '@/lib/playback'
+import type { CompletedEpisode, KeepOut, PlayInfo } from '@/lib/playback'
 import { forgetCover, rememberCover } from '@/offline/cache'
 import {
   isTerminal,
@@ -147,7 +163,7 @@ import { outbox } from '@/offline/outbox'
 import { deviceId as storedDeviceId, isPersistent, openStore, type KeyStore } from '@/offline/store'
 
 export type DownloadState =
-  'preparing' | 'queued' | 'downloading' | 'paused' | 'downloaded' | 'failed'
+  'fetching' | 'preparing' | 'queued' | 'downloading' | 'paused' | 'downloaded' | 'failed'
 
 export type { CopyVariant }
 
@@ -161,9 +177,11 @@ export type PauseReason = 'by-hand' | 'interrupted' | 'network' | 'elsewhere' | 
 
 /**
  * Failures the manager itself decides, beside the worker's. `mismatch`
- * (M20.4 E): the copy's SHA-256 differed from the server's twice.
+ * (M20.4 E): the copy's SHA-256 differed from the server's twice. `unkept`
+ * (M22): the keep a `fetching` record waited on ended on the server (expired,
+ * or stopped from another device); only a new press asks again.
  */
-export type DeviceFailure = 'evicted' | 'unreadable' | 'unprepared' | 'mismatch'
+export type DeviceFailure = 'evicted' | 'unreadable' | 'unprepared' | 'mismatch' | 'unkept'
 
 export type DownloadReason = PauseReason | FailCode | DeviceFailure
 
@@ -192,6 +210,14 @@ export interface DownloadRecord {
   fullUrl?: string | null
   /** The server's progress making the small copy, 0–1, while `preparing`; null when unknown. */
   serverProgress?: number | null
+  /**
+   * The keep's last answer while the server fetches the episode (FR-A17,
+   * M22): set on a `fetching` record, and kept on one that failed out of
+   * `fetching` (so its Try again reads `GET …/keep` again rather than asking
+   * `…/offline`, which knows nothing of it). Cleared when the keep turns
+   * `ready` and the record moves on to `preparing`.
+   */
+  serverFetch?: KeepServer
   /**
    * The trip this copy is kept for (M19 T6, FR-A12): set when the auto-keep
    * hook starts it, or adopts a record the device already had for one of the
@@ -277,6 +303,13 @@ export interface DownloadRecord {
   snapshot: EpisodeSnapshot
   created_at: string
   updated_at: string
+}
+
+/** Where the server is with a kept episode: {@link KeepOut} less its `state`. */
+export interface KeepServer {
+  episode_state: string
+  progress: number | null
+  seeders: number | null
 }
 
 /** A complete copy a replacement keeps until the new one is whole. */
@@ -377,6 +410,7 @@ export const MESSAGES: Record<DownloadReason, string> = {
   unreadable: 'This download would not play. Try again to download it afresh.',
   unprepared: 'Arc could not make the smaller copy for this device. Try again.',
   mismatch: 'The copy on this device did not match the server’s. Try again to download it afresh.',
+  unkept: 'Arc is no longer fetching this episode for you. Press Download to ask again.',
 }
 
 /** Which copy is on the device, in words: the control's menu (M19). */
@@ -405,6 +439,60 @@ export function watchedNote(record: DownloadRecord, removeWatched: boolean): str
 
 /** How often a `preparing` record asks the server, while the page is on screen. */
 export const POLL_MS = 20_000
+
+/**
+ * How often a `fetching` record reads `GET …/keep` (FR-A17, M22), while Arc
+ * is on screen and online: the spec's 20 seconds, the same beat as the
+ * small-copy poll. A hidden page or no connection skips the tick; the next
+ * nudge (back on screen, back online) reads at once.
+ */
+export const KEEP_POLL_MS = 20_000
+
+/** A search that found nothing yet (episode `unavailable`): Arc looks again; a new press looks now. */
+export const NOTHING_FOUND =
+  'No release found yet: Arc looks again by itself, or stop waiting and press Download to search now.'
+
+/** The line a `fetching` record shows, wherever it has room (row, player, Downloads). */
+export const FETCHING = 'Arc is fetching it on the server'
+
+/**
+ * What a `fetching` record says about the server, in one line: the search,
+ * the download's percentage and seeders, the preparing step, or that nothing
+ * was found yet. `null` for a record that is not fetching.
+ */
+export function fetchingLine(record: DownloadRecord): string | null {
+  if (record.state !== 'fetching') return null
+  if (record.reason === 'network') return `${FETCHING}. ${MESSAGES.network}`
+  const server = record.serverFetch
+  switch (server?.episode_state) {
+    case 'unavailable':
+      return NOTHING_FOUND
+    case 'downloading': {
+      const parts = [`${FETCHING}: downloading`]
+      if (server.progress !== null) parts.push(`${String(fetchPercent(record) ?? 0)}%`)
+      if (server.seeders !== null) {
+        parts.push(server.seeders === 1 ? '1 seeder' : `${String(server.seeders)} seeders`)
+      }
+      return `${parts.join(' · ')}.`
+    }
+    case 'downloaded':
+    case 'matching':
+    case 'matched':
+    case 'preparing':
+      return `${FETCHING}: preparing it.`
+    case 'wanted':
+    case 'searching':
+      return `${FETCHING}: searching for a release.`
+    default:
+      return `${FETCHING}.`
+  }
+}
+
+/** The server's download percentage for a `fetching` record, or null when it has not said. */
+export function fetchPercent(record: DownloadRecord): number | null {
+  const progress = record.state === 'fetching' ? (record.serverFetch?.progress ?? null) : null
+  return progress === null ? null : Math.max(0, Math.min(100, Math.floor(progress * 100)))
+}
 
 /**
  * Whether this device's `<video>` can play a copy with these RFC 6381 codecs
@@ -441,6 +529,24 @@ function defaultRequestCopy(episodeId: number): Promise<OfflineCopyOut> {
 
 function defaultPollCopy(episodeId: number): Promise<OfflineCopyOut> {
   return apiFetch<OfflineCopyOut>(`/api/episodes/${String(episodeId)}/offline`)
+}
+
+/**
+ * `POST /api/episodes/{id}/keep` — **the press** (FR-A17). Called from
+ * {@link DownloadManager.keep} and nowhere else.
+ */
+function defaultPostKeep(episodeId: number): Promise<KeepOut> {
+  return apiFetch<KeepOut>(`/api/episodes/${String(episodeId)}/keep`, { method: 'POST' })
+}
+
+/** `GET /api/episodes/{id}/keep` — read-only, safe to poll. */
+function defaultGetKeep(episodeId: number): Promise<KeepOut> {
+  return apiFetch<KeepOut>(`/api/episodes/${String(episodeId)}/keep`)
+}
+
+/** `DELETE /api/episodes/{id}/keep` — stop waiting; 204 whether or not there was one. */
+function defaultDeleteKeep(episodeId: number): Promise<unknown> {
+  return apiFetch<null>(`/api/episodes/${String(episodeId)}/keep`, { method: 'DELETE' })
 }
 
 function defaultConfirmDelivered(
@@ -672,6 +778,9 @@ export const BACKGROUNDED =
  */
 export const STRIKES_FOR_SPACE = 2
 
+/** The stop could not reach the server: the record stays, and says so. */
+export const STOP_FAILED = 'Could not reach Arc to stop waiting. Try again.'
+
 const RESTARTED = 'Arc re-encoded this episode, so the download started again.'
 const WORKER_FAILED = 'Arc could not run its downloader on this device.'
 
@@ -714,6 +823,12 @@ export interface ManagerOptions {
   requestCopy?: (episodeId: number) => Promise<OfflineCopyOut>
   /** `GET /api/episodes/{id}/offline`: how the small copy is getting on. */
   pollCopy?: (episodeId: number) => Promise<OfflineCopyOut>
+  /** `POST /api/episodes/{id}/keep`: the press (FR-A17); {@link DownloadManager.keep} only. */
+  postKeep?: (episodeId: number) => Promise<KeepOut>
+  /** `GET /api/episodes/{id}/keep`: how the server is getting on with a kept episode. */
+  getKeep?: (episodeId: number) => Promise<KeepOut>
+  /** `DELETE /api/episodes/{id}/keep`: stop waiting. */
+  deleteKeep?: (episodeId: number) => Promise<unknown>
   /** `HTMLMediaElement.canPlayType`, for the codec check. */
   canPlayType?: (type: string) => string
   /** Whether the page is on screen; polling waits while it is not. */
@@ -910,6 +1025,9 @@ export class DownloadManager {
   private readonly now: () => number
   private readonly requestCopy: (episodeId: number) => Promise<OfflineCopyOut>
   private readonly pollCopy: (episodeId: number) => Promise<OfflineCopyOut>
+  private readonly postKeep: (episodeId: number) => Promise<KeepOut>
+  private readonly getKeep: (episodeId: number) => Promise<KeepOut>
+  private readonly deleteKeep: (episodeId: number) => Promise<unknown>
   private readonly canPlayType: (type: string) => string
   private readonly isVisible: () => boolean
   private readonly confirmDelivered: (
@@ -1008,6 +1126,12 @@ export class DownloadManager {
   private asking = new Map<string, number>()
   private asks = 0
   private ticker: ReturnType<typeof setInterval> | null = null
+  /** The `GET …/keep` beat, while a `fetching` record of the owner's waits (M22). */
+  private keepTicker: ReturnType<typeof setInterval> | null = null
+  /** `GET …/keep` reads in flight, by record key, with their token. */
+  private keepAsking = new Map<string, number>()
+  /** Presses whose `POST …/keep` (or payload read) is in flight: a second one waits for it. */
+  private pressing = new Set<string>()
   /** Trip confirmations in flight, by key, so a tick does not send a second. */
   private confirming = new Set<string>()
   /** Trip episodes taken off the device by hand: `trip-skip:<user>:<trip>:<episode>`. */
@@ -1045,6 +1169,9 @@ export class DownloadManager {
     this.now = options.now ?? (() => Date.now())
     this.requestCopy = options.requestCopy ?? defaultRequestCopy
     this.pollCopy = options.pollCopy ?? defaultPollCopy
+    this.postKeep = options.postKeep ?? defaultPostKeep
+    this.getKeep = options.getKeep ?? defaultGetKeep
+    this.deleteKeep = options.deleteKeep ?? defaultDeleteKeep
     this.canPlayType = options.canPlayType ?? defaultCanPlayType
     this.isVisible = options.isVisible ?? defaultIsVisible
     this.confirmDelivered = options.confirmDelivered ?? defaultConfirmDelivered
@@ -1179,6 +1306,7 @@ export class DownloadManager {
       }
       // Whatever of this account waits on the server asks now.
       this.poll()
+      this.pollKeeps()
       // And completions made elsewhere mark this account's copies.
       void this.syncWatched()
       // This account's launch, as far as the server's window is concerned.
@@ -1305,6 +1433,7 @@ export class DownloadManager {
       if (record.state === 'failed' && record.reason === 'auth') this.resume(record.episodeId)
     }
     this.poll()
+    this.pollKeeps()
     // The trip calls name this device: its id is read once, here (not
     // awaited — a storage that never answers must not hold the launch).
     void this.thisDevice().catch(() => undefined)
@@ -1421,6 +1550,11 @@ export class DownloadManager {
   }
 
   private reconcileOne(record: DownloadRecord, read: SizeRead): DownloadRecord {
+    if (record.state === 'fetching') {
+      // The keep lives on the server whether Arc is open or not: the
+      // `GET …/keep` poll picks it up again (never a new press).
+      return { ...record, bytes: 0 }
+    }
     if (record.state === 'preparing') {
       // The server carries on making it whether Arc is open or not; the
       // poll picks it up again.
@@ -1715,9 +1849,236 @@ export class DownloadManager {
     await this.ask(key, 'request')
   }
 
+  /**
+   * **The press** on Download for an aired episode the server does not have
+   * ready (FR-A17, M22): the only code that sends `POST
+   * /api/episodes/{id}/keep`, and it sends it once per call. Nothing in the
+   * manager calls this — not the poll, not a nudge, not a launch, not a
+   * retry — only the button's own click handler.
+   *
+   * Reads the episode's payload first (what the record remembers), then
+   * presses. 202 `fetching` → a `fetching` record, read with `GET …/keep`
+   * from then on; 200 `ready` → the ordinary small-copy path at once. A
+   * refusal (409 `not_aired` / `keep_cap` / `acquisition_paused` /
+   * `storage_held`, a 404, no connection) rejects with the error and leaves
+   * no record behind; the caller says the server's sentence.
+   *
+   * An episode this device already has a record of is that record's: a
+   * `fetching` one is only read again, a download carries on as `start` would
+   * — except a record that holds nothing and has stopped (a keep that ended,
+   * a copy the server lost), which this press replaces.
+   */
+  async keep(input: { episodeId: number; url?: string | null }): Promise<'fetching' | 'ready'> {
+    await this.hydrate()
+    const owner = this.owner
+    if (owner === null) throw new Error('signed out')
+    const key = keyOf(owner, input.episodeId)
+    const existing = this.all.get(key)
+    if (existing !== undefined) {
+      if (existing.state === 'fetching') {
+        if (!this.keepAsking.has(key)) void this.checkKeep(key)
+        return 'fetching'
+      }
+      const replaceable = existing.state === 'failed' && existing.url === null
+      if (!replaceable) {
+        if (existing.state !== 'downloaded') this.resume(input.episodeId)
+        return existing.serverFetch === undefined ? 'ready' : 'fetching'
+      }
+    }
+    // A second press while the first is still on its way is the same press.
+    if (this.pressing.has(key) || this.starting.has(key)) return 'fetching'
+    this.pressing.add(key)
+    let answer: KeepOut
+    let info: PlayInfo
+    try {
+      info = await this.loadInfo(input.episodeId)
+      answer = await this.postKeep(input.episodeId)
+    } finally {
+      this.pressing.delete(key)
+    }
+    if (this.owner !== owner) throw new Error('signed out')
+    const before = this.all.get(key)
+    if (before !== undefined) {
+      // The stopped record this press replaces.
+      this.all.delete(key)
+      this.queue = this.queue.filter((queued) => queued !== key)
+      this.asking.delete(key)
+      this.keepAsking.delete(key)
+    }
+    const at = this.stamp()
+    const record: DownloadRecord = {
+      userId: owner,
+      episodeId: input.episodeId,
+      animeId: info.anime.id,
+      name: fileNameFor(input.episodeId, 'small'),
+      url: null,
+      variant: 'small',
+      fullUrl: info.episode.download_url ?? input.url ?? null,
+      state: 'fetching',
+      serverProgress: null,
+      serverFetch: {
+        episode_state: answer.episode_state,
+        progress: answer.progress ?? null,
+        seeders: answer.seeders ?? null,
+      },
+      bytes: 0,
+      total: 0,
+      etag: null,
+      fresh: true,
+      reason: null,
+      message: null,
+      snapshot: { anime: info.anime, episode: info.episode, duration: info.duration },
+      created_at: at,
+      updated_at: at,
+    }
+    this.log('keep', record, `pressed: ${answer.state} (${answer.episode_state})`)
+    this.write(record)
+    void this.persist()
+    void this.keepCover(owner, info.anime.id, info.anime.cover_large_url ?? info.anime.cover_url)
+    if (answer.state === 'ready') {
+      await this.fetched(key)
+      return 'ready'
+    }
+    return 'fetching'
+  }
+
+  /**
+   * "Tap to stop waiting" on a `fetching` record (FR-A17): `DELETE …/keep`,
+   * then the record goes. Resolves `false`, and keeps the record with a
+   * sentence, when the server could not be told (no connection): a record
+   * removed while the keep stays open would leave Arc fetching for nobody.
+   */
+  async stopWaiting(episodeId: number): Promise<boolean> {
+    const record = this.snapshot[episodeId]
+    if (record === undefined) return true
+    const key = keyOfRecord(record)
+    this.keepAsking.delete(key)
+    try {
+      await this.deleteKeep(episodeId)
+    } catch (error) {
+      const settled = error instanceof ApiError && error.status === 404
+      if (!settled) {
+        if (this.all.get(key)?.state === 'fetching') {
+          this.patch(key, { message: STOP_FAILED })
+        }
+        return false
+      }
+    }
+    this.log('keep', record, 'stopped waiting')
+    await this.remove(episodeId)
+    return true
+  }
+
+  /** Read every `fetching` record of the signed-in account with `GET …/keep` (never a press). */
+  private pollKeeps(): void {
+    for (const record of Object.values(this.snapshot)) {
+      if (record.state !== 'fetching') continue
+      const key = keyOfRecord(record)
+      if (this.keepAsking.has(key)) continue
+      void this.checkKeep(key)
+    }
+  }
+
+  /**
+   * One `GET …/keep` for a `fetching` record, and what its answer means:
+   * `fetching` → the server's figures; `ready` → the small-copy path; 404 →
+   * the keep ended on the server (`unkept`, nothing asked again); 401/403 →
+   * `auth` (a sign-in reads again); no answer → still fetching, waiting for a
+   * connection. Never rejects; an answer that lands after a stop, a delete or
+   * a change of account is dropped.
+   */
+  private async checkKeep(key: string): Promise<void> {
+    const record = this.all.get(key)
+    if (record === undefined || record.state !== 'fetching') return
+    this.asks += 1
+    const token = this.asks
+    this.keepAsking.set(key, token)
+    let answer: KeepOut | null = null
+    let refusal: unknown = null
+    try {
+      answer = await this.getKeep(record.episodeId)
+    } catch (error) {
+      refusal = error
+    }
+    if (this.keepAsking.get(key) !== token) return
+    this.keepAsking.delete(key)
+    const current = this.all.get(key)
+    if (current === undefined || current.userId !== this.owner || current.state !== 'fetching') {
+      return
+    }
+    if (answer !== null && typeof answer === 'object') {
+      if (answer.state === 'ready') {
+        this.log('keep', current, 'ready on the server')
+        await this.fetched(key)
+        return
+      }
+      this.patch(key, {
+        serverFetch: {
+          episode_state: answer.episode_state,
+          progress: answer.progress ?? null,
+          seeders: answer.seeders ?? null,
+        },
+        reason: null,
+        message: null,
+      })
+      return
+    }
+    if (refusal instanceof ApiError && !isUnreachable(refusal)) {
+      if (refusal.status === 404) {
+        this.log('keep', current, 'ended on the server (404)')
+        this.fail(key, 'unkept')
+      } else if (refusal.status === 401 || refusal.status === 403) {
+        this.fail(key, 'auth')
+      }
+      // Anything else the server said oddly: the next tick reads again.
+      return
+    }
+    // No answer: still fetching on the server, as far as anyone knows. Said,
+    // never dropped, and never pressed again.
+    if (current.reason !== 'network') {
+      this.patch(key, { reason: 'network', message: MESSAGES.network })
+    }
+  }
+
+  /**
+   * The kept episode is ready on the server: the record becomes an ordinary
+   * `preparing` one and asks for the small copy (`POST …/offline`), exactly
+   * as a press on a ready episode does. The payload is read again first, for
+   * the full-size `download_url` the fallback needs (best effort).
+   */
+  private async fetched(key: string): Promise<void> {
+    const record = this.all.get(key)
+    if (record === undefined) return
+    let fullUrl = record.fullUrl ?? null
+    let snapshot = record.snapshot
+    try {
+      const info = await this.loadInfo(record.episodeId)
+      fullUrl = info.episode.download_url ?? fullUrl
+      snapshot = { anime: info.anime, episode: info.episode, duration: info.duration }
+    } catch {
+      // The payload from the press stands; the small copy needs no more.
+    }
+    const current = this.all.get(key)
+    if (current === undefined || current.userId !== this.owner || current.state !== 'fetching') {
+      return
+    }
+    this.patch(key, {
+      state: 'preparing',
+      serverFetch: undefined,
+      fullUrl,
+      snapshot,
+      url: null,
+      serverProgress: null,
+      reason: null,
+      message: null,
+    })
+    await this.ask(key, 'request')
+  }
+
   pause(episodeId: number): void {
     const record = this.snapshot[episodeId]
-    if (record === undefined || record.state === 'downloaded') return
+    // A keep is not paused: it is waited for, or stopped (`stopWaiting`).
+    if (record === undefined || record.state === 'downloaded' || record.state === 'fetching') return
     const key = keyOfRecord(record)
     if (this.active === key) this.halt(record)
     this.queue = this.queue.filter((queued) => queued !== key)
@@ -1752,6 +2113,16 @@ export class DownloadManager {
     const key = keyOfRecord(record)
     if (record.state === 'preparing') {
       if (!this.asking.has(key)) void this.ask(key, 'poll')
+      return
+    }
+    if (record.state === 'fetching' || record.serverFetch !== undefined) {
+      // A keep (M22): read where it stands, never press again. One whose keep
+      // ended on the server (`unkept`) waits for the viewer's own press.
+      if (record.state === 'failed' && record.reason === 'unkept') return
+      if (record.state !== 'fetching') {
+        this.patch(key, { state: 'fetching', reason: null, message: null, autoResume: false })
+      }
+      if (!this.keepAsking.has(key)) void this.checkKeep(key)
       return
     }
     const askAgain =
@@ -1818,6 +2189,7 @@ export class DownloadManager {
     const key = keyOfRecord(record)
     this.queue = this.queue.filter((queued) => queued !== key)
     this.asking.delete(key)
+    this.keepAsking.delete(key)
     this.urls.delete(key)
     this.all.delete(key)
     if (record.tripId !== undefined) {
@@ -2082,6 +2454,7 @@ export class DownloadManager {
   nudge(): void {
     // Whatever is waiting on the server asks now rather than at the next tick.
     this.poll()
+    this.pollKeeps()
     this.confirmPending()
     void this.flushReleases()
     const key = this.active
@@ -2162,6 +2535,21 @@ export class DownloadManager {
     } else if (!waiting && this.ticker !== null) {
       clearInterval(this.ticker)
       this.ticker = null
+    }
+    const fetching =
+      owner !== null &&
+      [...this.all.values()].some(
+        (record) => record.userId === owner && record.state === 'fetching',
+      )
+    if (fetching && this.keepTicker === null) {
+      this.keepTicker = setInterval(() => {
+        // Backed off while nobody can see it or there is no connection: the
+        // nudge on coming back reads at once.
+        if (this.isVisible() && this.isOnline()) this.pollKeeps()
+      }, KEEP_POLL_MS)
+    } else if (!fetching && this.keepTicker !== null) {
+      clearInterval(this.keepTicker)
+      this.keepTicker = null
     }
   }
 

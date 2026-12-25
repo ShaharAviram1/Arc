@@ -897,6 +897,28 @@ export function withdrawDemand(episodeId: number): Promise<null> {
   return apiFetch<null>(`/api/episodes/${String(episodeId)}/demand`, { method: 'DELETE' })
 }
 
+/**
+ * Where one kept episode stands (FR-A17, M22): what `POST`/`GET
+ * /api/episodes/{id}/keep` answer. `fetching`: the server is getting it —
+ * `episode_state` is the episode's own state (`wanted`, `searching`,
+ * `downloading`, `unavailable` …), `progress` the download's 0–1 (null before
+ * anything is reported), `seeders` the live release's. `ready`: the device
+ * asks `POST …/offline` for its copy, as for any ready episode.
+ *
+ * Only the download manager's `keep()` — a press on the Download button —
+ * ever sends the `POST`; the manager's poll reads `GET` only
+ * (`offline/downloads.ts`).
+ */
+export interface KeepOut {
+  state: 'fetching' | 'ready'
+  episode_state: string
+  progress: number | null
+  seeders: number | null
+}
+
+/** A refused keep: the same `{code, message, open[]}` as a refused demand. */
+export const keepRefusal = demandRefusal
+
 /** What a failed withdraw says, wherever the ✕ is. */
 export const WITHDRAW_FAILED = 'Could not withdraw that. Try again.'
 

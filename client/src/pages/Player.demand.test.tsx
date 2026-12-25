@@ -11,7 +11,9 @@ import {
   type SequelListState,
 } from '@/lib/playback'
 import { createQueryClient } from '@/lib/queryClient'
+import { setDownloads } from '@/offline/downloads'
 import { Player } from '@/pages/Player'
+import { managerHarness } from '@/test/downloadFixtures'
 import { PLAY_INFO, PLAY_INFO_EPISODE_2 } from '@/test/animeFixtures'
 import {
   callTo,
@@ -879,5 +881,55 @@ describe('Next season at a finished season’s end (FR-S5 item 3)', () => {
     })
     expect(count(fetchMock, LIST_PUT)).toBe(1)
     expect(requestsMade(fetchMock).some((made) => made.includes('/rewatch'))).toBe(false)
+  })
+})
+
+describe('Download in the waiting view (FR-A17, M22)', () => {
+  const KEEP = `/api/episodes/${String(EPISODE)}/keep`
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'storage')
+    setDownloads(null)
+  })
+
+  it('keeps the episode for this device on a press, once, and says Arc is fetching it', async () => {
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { getDirectory: () => Promise.reject(new Error('not in tests')) },
+    })
+    const routes: MockRoutes = {
+      'GET /api/auth/me': { body: TEST_USER },
+      [DEMAND]: { status: 202, body: { state: 'searching' } },
+      [PLAY]: { body: pendingInfo('searching', null, null) },
+      [`POST ${KEEP}`]: {
+        status: 202,
+        body: { state: 'fetching', episode_state: 'searching', progress: null, seeders: null },
+      },
+    }
+    vi.stubGlobal('Worker', class {})
+    // The manager's keep routes go through the mocked fetch.
+    const { manager } = managerHarness({ postKeep: undefined, getKeep: undefined })
+    manager.setOwner(TEST_USER.id)
+    setDownloads(manager)
+    const { fetchMock } = renderAt(routes, {
+      pathname: `/watch/${String(EPISODE)}`,
+      state: { demand: true },
+    })
+
+    const button = await screen.findByRole('button', { name: 'Keep episode 2 offline' })
+    await userEvent.setup().click(button)
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Arc is fetching episode 2 on the server — stop waiting',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Arc is fetching it on the server: searching for a release.'),
+    ).toBeInTheDocument()
+    expect(count(fetchMock, `POST ${KEEP}`)).toBe(1)
+    expect(manager.record(EPISODE)?.state).toBe('fetching')
+    // Still the waiting player: the demand's own poll goes on.
+    expect(screen.getByTestId('pending-spinner')).toBeInTheDocument()
   })
 })

@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { OfflineButton, OfflineReason } from '@/components/OfflineButton'
+import { KEEP_UNREACHABLE, OfflineButton, OfflineReason } from '@/components/OfflineButton'
+import { ApiError } from '@/lib/api'
 import type { EpisodeOut, OfflineCopyOut } from '@/lib/anime'
+import type { KeepOut } from '@/lib/playback'
 import { setDownloads } from '@/offline/downloads'
 import { TEST_USER } from '@/test/apiMock'
 import {
@@ -14,7 +16,9 @@ import {
   type ManagerHarness,
 } from '@/test/downloadFixtures'
 
-const EPISODE: Pick<EpisodeOut, 'id' | 'number' | 'state' | 'download_url'> = {
+const EPISODE: Pick<EpisodeOut, 'id' | 'number' | 'state' | 'download_url'> & {
+  aired?: boolean
+} = {
   id: 9001,
   number: 1,
   state: 'ready',
@@ -365,9 +369,26 @@ describe('OfflineButton (FR-S9, owner 2026-10-05)', () => {
   })
 
   describe('renders nothing', () => {
-    it('for an episode that is not ready', async () => {
+    it('for an un-aired episode that is not ready', async () => {
+      await install()
+      renderButton({
+        episode: { ...EPISODE, state: 'not_wanted', download_url: null, aired: false },
+      })
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    })
+
+    it('for a not-ready episode whose payload does not say it aired', async () => {
       await install()
       renderButton({ episode: { ...EPISODE, state: 'preparing' } })
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    })
+
+    it('for an aired episode the row may not keep (a trip on another device)', async () => {
+      await install()
+      renderButton({
+        episode: { ...EPISODE, state: 'downloading', download_url: null, aired: true },
+        keepable: false,
+      })
       expect(screen.queryByRole('button')).not.toBeInTheDocument()
     })
 
@@ -383,5 +404,162 @@ describe('OfflineButton (FR-S9, owner 2026-10-05)', () => {
       renderButton()
       expect(screen.queryByRole('button')).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('keeping an episode the server lacks (FR-A17, M22)', () => {
+  const NOT_READY = { ...EPISODE, state: 'searching', download_url: null, aired: true }
+
+  function fetchingOut(patch: Partial<KeepOut> = {}): KeepOut {
+    return {
+      state: 'fetching',
+      episode_state: 'searching',
+      progress: null,
+      seeders: null,
+      ...patch,
+    }
+  }
+
+  it('a tap keeps it once, says Arc is fetching it, and a second tap stops waiting', async () => {
+    const postKeep = vi.fn(() => Promise.resolve(fetchingOut()))
+    const deleteKeep = vi.fn(() => Promise.resolve(null))
+    const getKeep = vi.fn(() => Promise.resolve(fetchingOut()))
+    const { manager } = await install({ postKeep, deleteKeep, getKeep })
+    const user = userEvent.setup()
+    renderButton({ episode: NOT_READY })
+
+    const button = screen.getByRole('button', { name: 'Keep episode 1 offline' })
+    expect(button.getAttribute('title')).toContain('Arc fetches it on the server first')
+    await user.click(button)
+
+    const waiting = await screen.findByRole('button', {
+      name: 'Arc is fetching episode 1 on the server — stop waiting',
+    })
+    expect(waiting).toHaveAttribute('data-state', 'fetching')
+    expect(waiting.getAttribute('title')).toContain('searching for a release')
+    expect(postKeep).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByText('Arc is fetching it on the server: searching for a release.'),
+    ).toBeInTheDocument()
+    expect(liveText()).toBe('Arc is fetching episode 1 on the server.')
+
+    await user.click(waiting)
+    await screen.findByRole('button', { name: 'Keep episode 1 offline' })
+    expect(deleteKeep).toHaveBeenCalledTimes(1)
+    expect(manager.record(9001)).toBeUndefined()
+    expect(postKeep).toHaveBeenCalledTimes(1)
+  })
+
+  it('draws the server’s download percentage on the ring', async () => {
+    const postKeep = vi.fn(() =>
+      Promise.resolve(fetchingOut({ episode_state: 'downloading', progress: 0.43, seeders: 9 })),
+    )
+    await install({ postKeep })
+    const user = userEvent.setup()
+    renderButton({ episode: NOT_READY })
+    await user.click(screen.getByRole('button', { name: 'Keep episode 1 offline' }))
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Arc is fetching episode 1 on the server, 43% — stop waiting',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole('progressbar', { name: 'Arc fetching episode 1 on the server' })
+        .getAttribute('aria-valuenow'),
+    ).toBe('43')
+    expect(
+      screen.getByText('Arc is fetching it on the server: downloading · 43% · 9 seeders.'),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['acquisition_paused', 'Arc is not fetching new episodes right now.'],
+    ['storage_held', 'Arc is short of disk space.'],
+    ['not_aired', 'This episode has not aired yet.'],
+  ])('says the server’s sentence for %s and keeps nothing', async (code, message) => {
+    const postKeep = vi.fn(() => Promise.reject(new ApiError(409, { detail: { code, message } })))
+    const { manager } = await install({ postKeep })
+    const user = userEvent.setup()
+    renderButton({ episode: NOT_READY })
+    await user.click(screen.getByRole('button', { name: 'Keep episode 1 offline' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(manager.record(9001)).toBeUndefined()
+    expect(screen.getByRole('button', { name: 'Keep episode 1 offline' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('lists the open keeps, each linked, at the cap', async () => {
+    const open = [
+      { episode_id: 41, anime_id: 7, title: 'Mushishi', number: 3 },
+      { episode_id: 52, anime_id: 8, title: 'Dungeon Meshi', number: 1 },
+    ]
+    const postKeep = vi.fn(() =>
+      Promise.reject(
+        new ApiError(409, { detail: { code: 'keep_cap', message: 'You already have 2…', open } }),
+      ),
+    )
+    await install({ postKeep })
+    const user = userEvent.setup()
+    renderButton({ episode: NOT_READY })
+    await user.click(screen.getByRole('button', { name: 'Keep episode 1 offline' }))
+
+    const alert = await screen.findByRole('alert')
+    const list = within(alert).getByRole('list', { name: 'Episodes Arc is fetching for you' })
+    expect(within(list).getByRole('link', { name: 'Mushishi' })).toHaveAttribute('href', '/anime/7')
+    expect(within(list).getAllByRole('link', { name: 'Episode 3' })[0]).toHaveAttribute(
+      'href',
+      '/watch/41',
+    )
+    expect(within(list).getByRole('link', { name: 'Dungeon Meshi' })).toHaveAttribute(
+      'href',
+      '/anime/8',
+    )
+  })
+
+  it('says a press that found no connection kept nothing', async () => {
+    const postKeep = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')))
+    const { manager } = await install({ postKeep })
+    const user = userEvent.setup()
+    renderButton({ episode: NOT_READY })
+    await user.click(screen.getByRole('button', { name: 'Keep episode 1 offline' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(KEEP_UNREACHABLE)
+    expect(manager.record(9001)).toBeUndefined()
+  })
+
+  it('a keep that ended on the server is pressed again only by a tap', async () => {
+    const postKeep = vi.fn(() => Promise.resolve(fetchingOut()))
+    const getKeep = vi.fn(() => Promise.reject(new ApiError(404, null)))
+    const { manager } = await install({ postKeep, getKeep })
+    await manager.keep({ episodeId: 9001 })
+    await act(async () => {
+      manager.nudge()
+      await Promise.resolve()
+    })
+    const user = userEvent.setup()
+    renderButton({ episode: NOT_READY })
+
+    const stopped = await screen.findByRole('button', {
+      name: 'Download of episode 1 stopped — try again',
+    })
+    expect(screen.getByText(/no longer fetching this episode/)).toBeInTheDocument()
+    expect(postKeep).toHaveBeenCalledTimes(1)
+    await user.click(stopped)
+    await waitFor(() => {
+      expect(postKeep).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('leaves a ready episode on the old path: no keep is pressed', async () => {
+    const postKeep = vi.fn(() => Promise.resolve(fetchingOut()))
+    await install({ postKeep })
+    const user = userEvent.setup()
+    renderButton({ episode: { ...EPISODE, aired: true } })
+    await user.click(screen.getByRole('button', { name: 'Keep episode 1 offline' }))
+    await screen.findByRole('button', { name: /^Downloading episode 1/ })
+    expect(postKeep).not.toHaveBeenCalled()
   })
 })
