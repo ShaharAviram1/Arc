@@ -87,7 +87,10 @@ class PrettyFormatter(logging.Formatter):
 #: Everything after the prefix goes: nothing to the right of it is worth a log.
 SECRET_URL = re.compile(
     r"(/api/invites/|/invite/|/api/mal/callback\?|/reset-password/|/api/auth/password/reset/)"
-    r"[^\s\"']+"
+    r"[^\s\"']+",
+    # Case-insensitive: the client's router matches `/Invite/<t>` and
+    # `/RESET-PASSWORD/<t>` as well, so a link typed in any case still works.
+    re.I,
 )
 
 

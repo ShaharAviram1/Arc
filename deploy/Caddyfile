@@ -10,6 +10,27 @@
 #   docker run --rm -e PUBLIC_HOST=arc.example -v "$PWD/deploy/Caddyfile":/c \
 #     caddy:2 caddy validate --config /c --adapter caddyfile
 
+# Global options. Only the default logger is configured here: it is the one
+# Caddy's own error lines go to (`http.log.error` — a 502 while the api
+# restarts, a dial failure), and each of those carries the request it was
+# about, URI and headers included. The site's access log below has its own
+# filter; this is the same two filters for everything else. Output and
+# format are what the default logger already used in the container (JSON on
+# stderr), so operational logs are otherwise unchanged. The pattern is the
+# access log's, kept identical by tests/test_email_sender.py.
+{
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(?i)^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
+				request>headers>Referer delete
+			}
+		}
+	}
+}
+
 {$PUBLIC_HOST} {
 	# zstd first, gzip for anything that cannot take it. This only touches the
 	# content types in Caddy's default encode match list — text/*, JSON,
@@ -145,7 +166,7 @@
 				# the password reset page (`/reset-password/<token>`) and its API
 				# (`/api/auth/password/reset/<token>`). One pattern, because a
 				# field takes one filter.
-				request>uri regexp "^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
+				request>uri regexp "(?i)^((?:/api)?/invites?/|/api/mal/callback\\?|/reset-password/|/api/auth/password/reset/).*$" "${1}REDACTED"
 				# And the Referer: a request made from one of those pages — or by an
 				# older client cached before the no-referrer policy above — names
 				# the page it came from, token included. Arc reads nothing from a

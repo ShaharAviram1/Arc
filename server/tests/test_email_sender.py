@@ -340,6 +340,10 @@ def _caddy_uri_filter() -> tuple[re.Pattern[str], str]:
         ("/api/auth/password/forgot", "/api/auth/password/forgot"),
         ("/api/auth/password", "/api/auth/password"),
         ("/api/users/3/password-reset", "/api/users/3/password-reset"),
+        # N1: the client's router matches these in any case, so must the log.
+        (f"/RESET-PASSWORD/{TOKEN}", "/RESET-PASSWORD/REDACTED"),
+        (f"/Invite/{TOKEN}", "/Invite/REDACTED"),
+        (f"/API/Auth/Password/Reset/{TOKEN}", "/API/Auth/Password/Reset/REDACTED"),
     ],
 )
 def test_caddys_access_log_redacts_reset_links(uri: str, expected: str) -> None:
@@ -373,7 +377,8 @@ def test_caddy_serves_no_referrer_on_the_token_pages_and_only_there() -> None:
     assert re.search(
         r'^\s*header @other_pages Referrer-Policy "strict-origin-when-cross-origin"\s*$', text, re.M
     )
-    arc_site = text[text.index("{$PUBLIC_HOST} {") : text.index("\n}\n")]
+    site_start = text.index("{$PUBLIC_HOST} {")
+    arc_site = text[site_start : text.index("\n}\n", site_start)]
     assert len(re.findall(r"Referrer-Policy", arc_site)) == 2, "no third, unscoped policy"
 
 
@@ -400,3 +405,45 @@ def test_the_stop_confirmation_says_a_handed_over_message_may_still_arrive() -> 
     cleanup = POLICIES[names.PASSWORD_RESET_EMAIL].stop_cleanup or ""
     assert "may still arrive" in cleanup
     assert "stays valid" in cleanup
+
+
+# --- Fix round 2 ---------------------------------------------------------------------
+
+
+def _caddy_blocks() -> tuple[str, str]:
+    """The global options block and Arc's site block of ``deploy/Caddyfile``."""
+    text = (REPO / "deploy" / "Caddyfile").read_text()
+    site_start = text.index("{$PUBLIC_HOST} {")
+    global_start = text.index("\n{\n")
+    assert global_start < site_start, "the global options block comes first"
+    return text[global_start:site_start], text[site_start:]
+
+
+def test_caddys_default_logger_carries_both_token_filters() -> None:
+    """SF1: Caddy's error lines (a 502 while the api restarts) go to the default
+    logger, with the request's URI and headers. Checked live while fixing
+    (``caddy:2``, unreachable upstream): 502s on
+    ``/api/auth/password/reset/<t>`` and ``/api/invites/<t>`` sent with a
+    token Referer left the token nowhere in the container's log."""
+    global_block, site_block = _caddy_blocks()
+    assert re.search(r"^\s*log default \{", global_block, re.M)
+    assert re.search(r"^\s*output stderr\s*$", global_block, re.M)
+    assert re.search(r"^\s*wrap json\s*$", global_block, re.M)
+    assert re.search(r"^\s*request>headers>Referer delete\s*$", global_block, re.M)
+    patterns = re.findall(r'request>uri regexp ("(?:[^"\\]|\\.)*" "[^"]*")', global_block)
+    in_site = re.findall(r'request>uri regexp ("(?:[^"\\]|\\.)*" "[^"]*")', site_block)
+    assert len(patterns) == 1 and patterns == in_site, "one pattern, the same in both"
+
+
+@pytest.mark.parametrize(
+    "path", [f"/Reset-Password/{TOKEN}", f"/INVITE/{TOKEN}", f"/Api/Auth/Password/Reset/{TOKEN}"]
+)
+def test_arcs_own_redaction_ignores_case(path: str) -> None:
+    """N1."""
+    assert TOKEN not in logtail.redact(f"GET {path} 200")
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/1.1" %d',
+        ("1.2.3.4", "GET", path, 200), None,
+    )  # fmt: skip
+    RedactSecretUrls().filter(record)
+    assert TOKEN not in record.getMessage()
