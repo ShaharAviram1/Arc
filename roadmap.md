@@ -2654,7 +2654,7 @@ T5, T6a, T6b, T7) → **B** downloads (S2, T8, T9, T10, T11) → **C** parity
 its own worktree, each server Writer with its own test database;
 `xcodebuild` runs are sequenced. Migrations are linear: T1 → T16 (→ T15s).
 
-- [ ] **T0 — Docs first** (M, Validator). Spec §4.12 FR-N1–FR-N7, §1, §7,
+- [x] **T0 — Docs first** (M; verified by the orchestrator 2026-12-26: docs-only diff of four files, FR-N1–FR-N7 read against the plan and the owner's answers, decision 5 recorded as open, non-negotiables unchanged). Spec §4.12 FR-N1–FR-N7, §1, §7,
       §8, §9, FR-U1, FR-W1/FR-W6/FR-E1 notification lines, decision log;
       architecture §1, §3 "iOS client (M23)", §4, §5.10–§5.12, §5b, §7, §8,
       §9, §10, decision log; this milestone; CLAUDE.md header, iOS
