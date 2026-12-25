@@ -2541,7 +2541,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       §5 Player).
 - [ ] **T10 — Keep one episode, client** (M, Validator; Reviewer optional)
       (FR-A17, FR-S9). Depends on T6, T8, T9.
-- [ ] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M;
+- [x] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M; Verified by the orchestrator 2026-12-25: client only; my own run with main merged: 1748 passed in 80 files, `make lint` clean; seen in Chrome on mocked responses: Login with the Forgot password link, and the reset page, where the link's token is gone from the address bar and the page once read (checked with the real browser router). Not seen: the forgot and Account pages, password-manager behaviour, a real email round trip (needs SMTP).
       **Reviewer: auth**; Validator) (FR-E2–FR-E4). Depends on T2, T5.
 - [x] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on Verified by the orchestrator 2026-12-25: client only; my own run on the branch with main merged: 1688 passed in 74 files, `make lint` clean; seen in Chrome at 1440 px on fixture data (paused chip, status chips, per-status actions, the Stop confirm for a never-interrupted type with the server's reason, Release disabled until it opens). Not seen at 390 px. Follow-ups: the paused chip moves to the Admin header in T12b; the server should send `releasable`/`release_opens_at`, a release warning for every type and the stopping admin's email so the client stops working them out.
       T4.
