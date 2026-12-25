@@ -83,6 +83,14 @@ class Recurring:
     schedule: str
 
 
+#: The release dialog's warning for every type (FR-D6 item 4): a worker that is
+#: in fact alive may still be running the old run.
+DUPLICATE_RUN_WARNING: Final = (
+    "If the worker is in fact still running it, the job may run twice "
+    "(its handler is safe to run again)."
+)
+
+
 @dataclass(frozen=True, slots=True)
 class JobPolicy:
     """What the admin Jobs tab may do to one job type."""
@@ -105,9 +113,9 @@ class JobPolicy:
     recurring: Recurring | None
     #: Whether ``POST /api/jobs`` accepts this type (decision 14).
     manual_enqueue: bool
-    #: For ``never``: shown in the release dialog — the old run may still be
-    #: mid-step outside Arc.
-    release_warning: str | None = None
+    #: Shown in the release dialog for every type: the duplicate-run risk, and
+    #: for ``never`` first that the old run may still be mid-step outside Arc.
+    release_warning: str = DUPLICATE_RUN_WARNING
 
 
 # --- The sentences ------------------------------------------------------------
@@ -154,7 +162,8 @@ POLL_REASON = (
 
 #: The release dialog's warning for a ``never`` type (FR-D6 item 4).
 NEVER_RELEASE_WARNING = (
-    "The old run may still complete its step outside Arc; Cancel is the safe choice."
+    "The old run may still complete its step outside Arc; Cancel is the safe choice. "
+    + DUPLICATE_RUN_WARNING
 )
 DELETE_REASON = (
     "A deletion is never interrupted: it removes files before it updates the "
@@ -560,9 +569,11 @@ def recurring_types() -> frozenset[str]:
 
 
 __all__ = [
+    "DUPLICATE_RUN_WARNING",
     "FAIL_ONCE",
     "INTERRUPT",
     "NEVER",
+    "NEVER_RELEASE_WARNING",
     "NOOP",
     "POLICIES",
     "JobPolicy",

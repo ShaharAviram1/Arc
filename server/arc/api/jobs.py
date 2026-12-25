@@ -15,6 +15,7 @@ registry it cannot).
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -25,7 +26,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import defer
 
 from arc.api.deps import AdminUser, JobId, SessionDep, SettingsDep, get_admin_user
-from arc.models import DEFAULT_MAX_ATTEMPTS, DEFAULT_PRIORITY, Job, JobStatus, JobTypePause
+from arc.models import (
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_PRIORITY,
+    Job,
+    JobStatus,
+    JobTypePause,
+    User,
+)
 from arc.services.jobs import (
     JobTransition,
     cancel_job,
@@ -40,7 +48,9 @@ from arc.services.jobs.policy import POLICIES, JobPolicy, policy_for
 from arc.services.jobs.queue import (
     RELEASE_LATER,
     is_type_paused,
+    releasable,
     release_job,
+    release_opens_at,
     run_now,
     stop_job,
 )
@@ -127,6 +137,15 @@ class JobOut(BaseModel):
     #: M22 (FR-D6): a pending stop, and who asked.
     stop_requested_at: datetime | None
     stop_requested_by: int | None
+    #: M22 T12b: the asking admin's address, so the page needs no user lookup;
+    #: null when nobody asked or the account is gone.
+    stop_requested_by_email: str | None = None
+    #: M22 T12b: whether ``POST /api/jobs/{id}/release`` would accept it now —
+    #: the same :func:`~arc.services.jobs.queue.releasable` the route checks.
+    releasable: bool = False
+    #: When an unanswered stop opens Release (stop + 60 s); null when no stop
+    #: is pending on a running job.
+    release_opens_at: datetime | None = None
 
 
 class JobDetailOut(JobOut):
@@ -208,8 +227,9 @@ class JobTypeOut(BaseModel):
     pause_refusal: str | None
     recurring: RecurringOut | None
     manual_enqueue: bool
-    #: For a ``never`` type: the release dialog's warning.
-    release_warning: str | None
+    #: The release dialog's warning: the duplicate-run risk for every type,
+    #: and for a ``never`` type first that the old run may finish outside Arc.
+    release_warning: str
     paused: bool
     paused_at: datetime | None
     pending: int
@@ -217,6 +237,44 @@ class JobTypeOut(BaseModel):
     last_run: LastRunOut | None
     #: From the worker's ``worker.schedule.json``; null when unknown.
     next_run_at: datetime | None
+
+
+async def _render[Out: JobOut](
+    session: SessionDep,
+    settings: SettingsDep,
+    jobs: Sequence[Job],
+    model: type[Out],
+) -> list[Out]:
+    """The rows as the API sends them, with the per-row fields the table needs.
+
+    ``releasable`` is :func:`releasable` itself against the heartbeat as this
+    request sees it, so the page and the release route cannot disagree except
+    across the time between the two requests (the route checks again). One
+    lookup answers every stopping admin's address.
+    """
+    stale = not check_heartbeat(settings)
+    now = datetime.now(UTC)
+    asked_by = {job.stop_requested_by for job in jobs if job.stop_requested_by is not None}
+    emails: dict[int, str] = {}
+    if asked_by:
+        rows = await session.execute(select(User.id, User.email).where(User.id.in_(asked_by)))
+        emails = {user_id: email for user_id, email in rows.tuples().all()}
+    return [
+        model.model_validate(job).model_copy(
+            update={
+                "stop_requested_by_email": (
+                    None if job.stop_requested_by is None else emails.get(job.stop_requested_by)
+                ),
+                "releasable": releasable(job, heartbeat_stale=stale, now=now),
+                "release_opens_at": release_opens_at(job),
+            }
+        )
+        for job in jobs
+    ]
+
+
+async def _one(session: SessionDep, settings: SettingsDep, job: Job) -> JobOut:
+    return (await _render(session, settings, [job], JobOut))[0]
 
 
 class ReleaseIn(BaseModel):
@@ -233,7 +291,9 @@ class ReleaseIn(BaseModel):
     status_code=status.HTTP_201_CREATED,
     summary="Enqueue a job (201, or 200 for a dedupe hit)",
 )
-async def create_job(body: JobCreate, session: SessionDep, response: Response) -> Job:
+async def create_job(
+    body: JobCreate, session: SessionDep, settings: SettingsDep, response: Response
+) -> JobOut:
     policy = policy_for(body.type)
     if not policy.manual_enqueue:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=NOT_BY_HAND)
@@ -249,7 +309,7 @@ async def create_job(body: JobCreate, session: SessionDep, response: Response) -
         existing = await find_active(session, body.type, body.dedupe_key)
         if existing is not None:
             response.status_code = status.HTTP_200_OK
-            return existing
+            return await _one(session, settings, existing)
 
     job = await enqueue(
         session,
@@ -261,7 +321,7 @@ async def create_job(body: JobCreate, session: SessionDep, response: Response) -
         dedupe_key=body.dedupe_key,
     )
     await session.commit()
-    return job
+    return await _one(session, settings, job)
 
 
 @router.get("/api/jobs", response_model=list[JobOut], summary="List jobs, newest first")
@@ -273,7 +333,7 @@ async def list_jobs(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     stuck: bool = False,
-) -> list[Job]:
+) -> list[JobOut]:
     """Newest first, filtered and paged for the admin queue view (FR-D3).
 
     ``id`` descending is the order, not ``created_at``: the ids are a sequence,
@@ -301,7 +361,7 @@ async def list_jobs(
                 )
             )
         statement = statement.where(Job.status == JobStatus.RUNNING, or_(*reasons))
-    return list((await session.scalars(statement)).all())
+    return await _render(session, settings, (await session.scalars(statement)).all(), JobOut)
 
 
 @router.get(
@@ -473,7 +533,11 @@ async def unpause_type(job_type: JobType, session: SessionDep, admin: AdminUser)
     },
 )
 async def run_recurring(
-    job_type: JobType, session: SessionDep, admin: AdminUser, response: Response
+    job_type: JobType,
+    session: SessionDep,
+    settings: SettingsDep,
+    admin: AdminUser,
+    response: Response,
 ) -> RecurringRunOut:
     """Exactly the row the scheduler queues — same type, priority and dedupe key —
     made due now. It changes when the sweep runs, never what it does.
@@ -509,24 +573,28 @@ async def run_recurring(
         "recurring task run by an admin",
         extra={"type": job_type, "job_id": job.id, "by": admin.id, "new": existing is None},
     )
-    return RecurringRunOut(
-        **JobOut.model_validate(job).model_dump(),
-        already_queued=existing is not None and job.status is JobStatus.PENDING,
-        already_running=existing is not None and job.status is JobStatus.RUNNING,
+    out = (await _render(session, settings, [job], RecurringRunOut))[0]
+    return out.model_copy(
+        update={
+            "already_queued": existing is not None and job.status is JobStatus.PENDING,
+            "already_running": existing is not None and job.status is JobStatus.RUNNING,
+        }
     )
 
 
 @router.get(
     "/api/jobs/{job_id}", response_model=JobDetailOut, summary="One job, with its last log lines"
 )
-async def get_job(job_id: JobId, session: SessionDep) -> Job:
+async def get_job(job_id: JobId, session: SessionDep, settings: SettingsDep) -> JobDetailOut:
     job = await session.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=JOB_NOT_FOUND)
-    return job
+    return (await _render(session, settings, [job], JobDetailOut))[0]
 
 
-async def _transition(job_id: int, session: SessionDep, retry: bool) -> Job:
+async def _transition(
+    job_id: int, session: SessionDep, settings: SettingsDep, retry: bool
+) -> JobOut:
     """Shared body of the two buttons: load, transition, commit, or 409."""
     job = await session.get(Job, job_id)
     if job is None:
@@ -542,7 +610,7 @@ async def _transition(job_id: int, session: SessionDep, retry: bool) -> Job:
         "job retried by an admin" if retry else "job cancelled by an admin",
         extra={"job_id": job.id, "type": job.type, "was": was.value},
     )
-    return job
+    return await _one(session, settings, job)
 
 
 @router.post(
@@ -551,9 +619,9 @@ async def _transition(job_id: int, session: SessionDep, retry: bool) -> Job:
     summary="Queue a failed or cancelled job again (admin, FR-D3)",
     responses={404: {"description": JOB_NOT_FOUND}, 409: {"description": "wrong status"}},
 )
-async def retry(job_id: JobId, session: SessionDep) -> Job:
+async def retry(job_id: JobId, session: SessionDep, settings: SettingsDep) -> JobOut:
     """200, not 202: nothing was enqueued — an existing row is due again."""
-    return await _transition(job_id, session, retry=True)
+    return await _transition(job_id, session, settings, retry=True)
 
 
 async def _load(job_id: int, session: SessionDep) -> Job:
@@ -576,7 +644,13 @@ async def _load(job_id: int, session: SessionDep) -> Job:
         },
     },
 )
-async def stop(job_id: JobId, session: SessionDep, admin: AdminUser, response: Response) -> Job:
+async def stop(
+    job_id: JobId,
+    session: SessionDep,
+    settings: SettingsDep,
+    admin: AdminUser,
+    response: Response,
+) -> JobOut:
     """200 for a pending job (cancelled now), 202 for a running one (asked).
 
     A running job of a ``never`` type is not interrupted: 409 with the reason —
@@ -606,7 +680,7 @@ async def stop(job_id: JobId, session: SessionDep, admin: AdminUser, response: R
         "job stop requested by an admin" if outcome == "requested" else "job cancelled by an admin",
         extra={"job_id": job.id, "type": job.type, "by": admin.id},
     )
-    return job
+    return await _one(session, settings, job)
 
 
 @router.post(
@@ -617,7 +691,7 @@ async def stop(job_id: JobId, session: SessionDep, admin: AdminUser, response: R
 )
 async def release(
     job_id: JobId, body: ReleaseIn, session: SessionDep, settings: SettingsDep, admin: AdminUser
-) -> Job:
+) -> JobOut:
     """Only once the worker's heartbeat is stale or a stop has gone unanswered 60 s."""
     job = await _load(job_id, session)
     try:
@@ -636,7 +710,7 @@ async def release(
         "job released by an admin",
         extra={"job_id": job.id, "type": job.type, "then": body.then, "by": admin.id},
     )
-    return job
+    return await _one(session, settings, job)
 
 
 @router.post(
@@ -645,7 +719,9 @@ async def release(
     summary="Make a pending job due now, at the front of its priority (admin, FR-D6)",
     responses={404: {"description": JOB_NOT_FOUND}, 409: {"description": "not pending, or paused"}},
 )
-async def run_now_route(job_id: JobId, session: SessionDep, admin: AdminUser) -> Job:
+async def run_now_route(
+    job_id: JobId, session: SessionDep, settings: SettingsDep, admin: AdminUser
+) -> JobOut:
     job = await _load(job_id, session)
     try:
         await run_now(session, job)
@@ -654,7 +730,7 @@ async def run_now_route(job_id: JobId, session: SessionDep, admin: AdminUser) ->
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     await session.commit()
     log.info("job run now by an admin", extra={"job_id": job.id, "type": job.type, "by": admin.id})
-    return job
+    return await _one(session, settings, job)
 
 
 @router.post(
@@ -663,5 +739,5 @@ async def run_now_route(job_id: JobId, session: SessionDep, admin: AdminUser) ->
     summary="Take a pending job off the queue (admin, FR-D3)",
     responses={404: {"description": JOB_NOT_FOUND}, 409: {"description": "wrong status"}},
 )
-async def cancel(job_id: JobId, session: SessionDep) -> Job:
-    return await _transition(job_id, session, retry=False)
+async def cancel(job_id: JobId, session: SessionDep, settings: SettingsDep) -> JobOut:
+    return await _transition(job_id, session, settings, retry=False)
