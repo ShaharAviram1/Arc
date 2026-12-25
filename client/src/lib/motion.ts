@@ -76,9 +76,6 @@ export function progressStyle(value: number | null | undefined): CSSProperties {
 /** The default tween: an entrance's length on the arc easing. */
 export const tween: Transition = { duration: DURATION[3], ease: EASE_ARC }
 
-/** A firm spring for press and lift: settles fast, barely overshoots. */
-export const pressSpring: Transition = { type: 'spring', stiffness: 520, damping: 32, mass: 0.6 }
-
 /**
  * What a sliding indicator (the nav pill, a segmented control) moves on: a
  * 240 ms ease-out quint, not a spring (M22 T1b fix). A known length is what
@@ -130,19 +127,6 @@ export const crossFade = {
   animate: { opacity: 1 },
   exit: { opacity: 0 },
   transition: tween,
-} as const
-
-/** Spread on an `m.*` element: a card that lifts under a pointer and presses in. */
-export const liftGesture = {
-  whileHover: { y: -2, scale: 1.02 },
-  whileTap: { scale: 0.97 },
-  transition: pressSpring,
-} as const
-
-/** Spread on an `m.*` element: press-in feedback only. */
-export const pressGesture = {
-  whileTap: { scale: 0.97 },
-  transition: pressSpring,
 } as const
 
 /**
