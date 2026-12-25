@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorState } from '@/components/ErrorState'
 import {
-  Artwork,
   AspectProbe,
   Button,
   buttonClass,
@@ -14,10 +13,9 @@ import {
   HeroFrame,
   knownAspect,
   MAX_BANNER_ASPECT,
-  PosterWash,
-  Shelf,
+  PosterCard,
+  Rail,
   Skeleton,
-  useKnownAspect,
 } from '@/components/ui'
 import {
   catalogErrorMessage,
@@ -28,66 +26,62 @@ import {
   useMyList,
   useSetListEntry,
   type AnimeSummary,
-  type EpisodeOut,
   type MyListItem,
 } from '@/lib/anime'
 import { useMe } from '@/lib/auth'
+import { useEntrance } from '@/lib/entrance'
 import { OutboxProblemRows } from '@/offline/OutboxProblems'
 import { outboxRowCount, useOutboxProblems } from '@/offline/useOutbox'
 import { useHealth } from '@/lib/health'
 import { usePrefersReducedMotion } from '@/lib/media'
-import type { WatchState } from '@/lib/playback'
 import { useRecs, type RecsPage } from '@/lib/recs'
 import {
   seasonLabel,
   SEASONS,
   useHome,
-  todayInTimezone,
   useSchedule,
-  weekdayInTimezone,
-  WEEKDAY_LABELS,
   type BehindEntry,
   type FailureEntry,
-  type HomePage,
   type Season,
-  type ScheduleDay,
   type SchedulePage,
   type SeasonRef,
 } from '@/lib/schedule'
+import { appointments, holdings } from '@/pages/home/airing'
+import { AiringList } from '@/pages/home/AiringList'
+import { ArrivingPanel } from '@/pages/home/ArrivingPanel'
+import { ContinueCard, ReadyCard } from '@/pages/home/EpisodeCards'
+import { continueWatching, readyToWatch, type EpisodeItem } from '@/pages/home/episodes'
+import { NEXT_HERO_LIMIT, NextHero } from '@/pages/home/NextHero'
 
 /**
- * Watch Now (spec §4.6 FR-W1, §5; design handoff "Watch Now").
+ * Home (spec §4.6 FR-W1, §5; M22 redesign, notes/design/m22-mock/Main).
  *
- * The hero is what the season has to offer this viewer — not what they were
- * last doing (owner, 2026-09-11). A page whose biggest object is the episode
- * you paused says "finish your homework"; one that opens with a show you have
- * not heard of and might like is the reason to open a catalogue at all. What
- * you were doing is still the first thing under it, as a shelf of its own.
+ * Since M22 the page opens on **the viewer's next episode**: a banner-height
+ * hero for the first of Continue watching (else of Ready to watch), with a
+ * strip of the next few that cross-fades the hero when one is picked. The
+ * season recommendations that were the hero until M22 (owner, 2026-09-11)
+ * move to the Picked for you rail, and take the hero back only when there is
+ * nothing to watch — so nothing is lost.
  *
- * So: one cycling hero of season recommendations, then the shelves in the
- * order a week actually runs — what is half-watched, what is ready and
- * unstarted, what is coming this week, what has piled up, and what the last
- * recommendation run suggested. Every shelf hides itself when it is empty,
- * because a page of empty shelves says "broken", not "quiet week".
+ * Under it, the rails in the order a week runs: what is half-watched (16:9
+ * cards with progress), what is ready and unstarted (2:3 posters with a
+ * badge), the week's appointments as a list with one availability chip each
+ * beside the Arriving now panel (what is on its way to this viewer, with its
+ * progress), what has piled up, and what Arc would pick for you. Every block
+ * hides itself when it is empty, because a page of empty shelves says
+ * "broken", not "quiet week".
  *
- * The data is the `/api/home` aggregate — one shelf per section, all four
- * decided server-side since 2026-09-17 — plus the season grid the Schedule
- * page already asks for, the stored recommendation run the Recs page already
- * holds, and the viewer's list as My List already fetches it: four shared
- * caches, no new call shape and no new endpoint.
+ * The data is the `/api/home` aggregate — the shelves, the failures and, since
+ * M22, the arriving list and the demand and keep counts, all decided
+ * server-side — plus the season grid the Schedule page already asks for, the
+ * stored recommendation run the Recs page already holds, and the viewer's list
+ * as My List already fetches it: four shared caches, no new call shape and no
+ * new endpoint. The page keeps itself current through the episode-state
+ * events (§5.9), and asks again every 30 s only while a bar on the Arriving
+ * now panel is moving (`useHome`).
  */
 
-/** Where you stopped, then the first thing that is ready. Eight is a shelf. */
-const SHELF_LIMIT = 8
-
-/** Enough appointment cards to cover a week without turning into a schedule. */
-const THIS_WEEK_LIMIT = 12
-
-const CONTINUE_LEDE = 'Where you stopped. Picks up at the second you left.'
-const READY_LEDE = 'Arc has the file and you have not started it yet.'
-const THIS_WEEK_LEDE = 'Seasonal anime keeps appointments. Times are in your timezone.'
 const CATCH_UP_LEDE = 'Falling behind is normal. Arc keeps them ready.'
-const PICKS_LEDE = 'From your latest recommendation run.'
 
 const EMPTY_TITLE = 'Nothing here yet'
 const EMPTY_MESSAGE =
@@ -445,8 +439,10 @@ function HeroArtProbes({ items }: { items: AnimeSummary[] }) {
 }
 
 /**
- * The framed card at the top of Watch Now: shows of the season this viewer
- * might not have found, one at a time.
+ * The framed card at the top of Home when there is nothing to watch (M22;
+ * until M22 always): shows of the season this viewer might not have found,
+ * one at a time. With an episode to watch the next-episode hero takes the
+ * frame and these shows are the Picked for you rail.
  *
  * It advances itself every eight seconds and stops the moment a pointer or the
  * keyboard is anywhere inside it — a card that moves out from under the button
@@ -536,7 +532,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
           first render rather than after a measurement. */}
       <HeroFrame banner={wide.url} bannerAspect={wide.aspect} poster={keyVisual(anime)}>
         <Eyebrow>{HERO_EYEBROW}</Eyebrow>
-        <h1 className="mt-2.5 text-[clamp(30px,6vw,46px)] leading-[1.04] font-semibold tracking-[-0.03em] text-pretty text-white">
+        <h1 className="mt-2.5 font-display text-[clamp(30px,5vw,56px)] leading-[1.04] font-bold tracking-[-0.02em] text-pretty text-text">
           {anime.title.preferred}
         </h1>
         {native === null || native === '' ? null : (
@@ -623,357 +619,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
   )
 }
 
-/* --- Episode shelves --------------------------------------------------- */
-
-/**
- * One episode the viewer can press play on right now: either one they are part
- * way through, or one that is ready and unstarted. `position` is null for the
- * second kind, which is what the tile reads to decide between "Resume" and
- * "Play" — an unstarted episode has no progress strip and no clock, and
- * inventing a 0 % bar for it would read as "you stopped here".
- */
-interface EpisodeItem {
-  anime: AnimeSummary
-  episode: EpisodeOut
-  position: number | null
-  duration: number | null
-  /** Resumable only from the trip copy on the viewer's device (FR-A12). */
-  onDevice: boolean
-  /** The show is in an open rewatch pass (FR-W7): the tile says "Rewatch". */
-  inRewatch: boolean
-}
-
-/** Whole minutes left, or null when nothing knows how long the episode is. */
-function minutesLeft(item: EpisodeItem): number | null {
-  const { position, duration } = item
-  if (position === null || duration === null || duration <= 0) return null
-  return Math.max(1, Math.round(Math.max(0, duration - position) / 60))
-}
-
-/** How far in, 0–1, or null when there is no fraction to state. */
-function fractionWatched(item: EpisodeItem): number | null {
-  const { position, duration } = item
-  if (position === null || duration === null || duration <= 0) return null
-  return Math.min(1, Math.max(0, position / duration))
-}
-
-/** What the viewer started and has not finished, newest first (FR-W1). */
-function continueWatching(home: HomePage): EpisodeItem[] {
-  return home.continue_watching.slice(0, SHELF_LIMIT).map((entry) => ({
-    anime: entry.anime,
-    episode: entry.episode,
-    position: entry.position_s,
-    duration: entry.duration_s,
-    onDevice: entry.on_device,
-    inRewatch: entry.in_rewatch === true,
-  }))
-}
-
-/**
- * Episodes Arc holds a file for that the viewer has not started (FR-W1).
- *
- * The server decides the whole shelf — ready, on a followed show, unstarted
- * and unwatched, newest file first — and this only cuts it to a shelf's worth.
- * It used to be a filter over `new_this_week`, which meant the shelf quietly
- * also required the episode to have been broadcast in the last seven days: a
- * ready episode of a show that finished airing a fortnight ago could not reach
- * Watch Now at all (owner, 2026-09-17, from production). Deriving one shelf
- * from another's window was the bug, so the derivation is gone.
- */
-function readyToWatch(home: HomePage): EpisodeItem[] {
-  return home.ready_to_watch.slice(0, SHELF_LIMIT).map((entry) => ({
-    anime: entry.anime,
-    episode: entry.episode,
-    position: null,
-    duration: null,
-    onDevice: false,
-    inRewatch: entry.in_rewatch === true,
-  }))
-}
-
-/**
- * "Episode 12 · 9 min left", or the episode alone when there is nothing to add
- * — the Ready shelf's own heading already says the episode is ready, and
- * repeating it on every tile is noise. "In progress" is the honest middle
- * case: started, but nothing ever recorded how long the episode runs.
- * "On this device" closes a line whose only copy is the viewer's trip copy
- * (FR-A12, owner 2026-10-08): the server cannot stream it, so the card says
- * where it will play from.
- */
-function tileLine(item: EpisodeItem): string {
-  const parts = [`Episode ${String(item.episode.number)}`]
-  const left = minutesLeft(item)
-
-  if (left !== null) parts.push(`${String(left)} min left`)
-  else if (item.position !== null) parts.push('In progress')
-  if (item.onDevice) parts.push('On this device')
-
-  return parts.join(' · ')
-}
-
-/**
- * Wider than this and a picture is a strip: an AniList banner is 1900 × 400,
- * around 4.75:1, and `object-cover` in a 280 × 157 card shows a 3× zoom of a
- * sliver of it — the "continue watching posters need adjustment" the owner
- * reported on 2026-09-12. A TMDB backdrop is 16:9 and passes untouched.
- */
-const MAX_TILE_ASPECT = 2.2
-
-/** The card's own classes, on whichever frame the art rule lands on. */
-const TILE_ART =
-  'shadow-tile transition-transform duration-[240ms] ease-arc group-hover:-translate-y-[5px]'
-
-/**
- * The 16:9 art for an episode, in the order it is worth showing:
- *
- * 1. the episode's own still, which is what the card is for;
- * 2. the show's banner, **only if** it is no wider than
- *    {@link MAX_TILE_ASPECT} — a TMDB backdrop, not an AniList strip;
- * 3. otherwise the key visual, blurred into a wash with the crisp poster
- *    framed inside it, the same treatment a hero with no banner gets.
- *
- * Until the banner's shape is known the poster treatment is what shows, so a
- * card never flashes a zoomed strip on its way to the right answer. A show
- * with no poster at all keeps the old behaviour — a cropped banner is still
- * the show's own artwork, and beats a striped box on a shelf people press play
- * from.
- *
- * "Known" is the hero's three sources, for the hero's reason (owner,
- * 2026-09-13): the catalogue says a `backdrop_url` is 16:9, so a card whose
- * art is a backdrop draws it on the first render instead of washing a poster
- * for one paint, and everything any probe has measured is remembered for the
- * tab, so a card scrolled past and back does not ask twice.
- */
-function EpisodeArt({ item }: { item: EpisodeItem }) {
-  const still = item.episode.still_url ?? null
-  const art = heroArt(item.anime)
-  const banner = art.url
-  const measured = useKnownAspect(banner)
-  const aspect = art.aspect ?? measured
-  const poster = keyVisual(item.anime)
-  const progress = fractionWatched(item)
-
-  if (still !== null) {
-    return <Artwork url={still} shape="still" progress={progress} className={TILE_ART} />
-  }
-  if (poster === null) {
-    return <Artwork url={banner} shape="still" progress={progress} className={TILE_ART} />
-  }
-
-  if (banner !== null && aspect !== null && aspect <= MAX_TILE_ASPECT) {
-    return <Artwork url={banner} shape="still" progress={progress} className={TILE_ART} />
-  }
-
-  return (
-    <>
-      <PosterWash
-        poster={poster}
-        shape="still"
-        progress={progress}
-        padding="p-3"
-        align="center"
-        className={TILE_ART}
-      />
-      {banner !== null && aspect === null ? <AspectProbe url={banner} /> : null}
-    </>
-  )
-}
-
-/**
- * Whether pressing the tile has to ask Arc to fetch the episode first (FR-A14,
- * M20): its files are gone (deleted after watching, swept) or not here yet,
- * and no copy on this device plays it. The player demands it, then waits with
- * "Searching" / "Downloading n %", or shows the server's sentence when it
- * cannot.
- */
-function needsDemand(item: EpisodeItem): boolean {
-  return item.episode.state !== 'ready' && !item.onDevice
-}
-
-/**
- * The label on a tile whose show is in an open rewatch pass (FR-W7, M21): the
- * episode plays as any other, but finishing it moves the pass, not the list.
- */
-const REWATCH_LABEL = 'Rewatch'
-
-function EpisodeTile({ item }: { item: EpisodeItem }) {
-  const resuming = item.position !== null
-  const state: WatchState | undefined = needsDemand(item) ? { demand: true } : undefined
-
-  return (
-    <Link
-      to={`/watch/${String(item.episode.id)}`}
-      state={state}
-      aria-label={`${resuming ? 'Resume' : 'Play'} ${item.anime.title.preferred} episode ${String(item.episode.number)}`}
-      className={cx('group block w-[280px] max-w-[78vw] rounded-art', FOCUS_RING)}
-    >
-      <EpisodeArt item={item} />
-      <p className="mt-2.5 truncate text-[16px] font-medium text-[var(--arc-text)]">
-        {item.anime.title.preferred}
-      </p>
-      <p className="mt-1 flex items-center gap-2 text-[14px] text-[var(--arc-text-muted)]">
-        {item.inRewatch ? (
-          <span className="shrink-0 rounded-full border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-2 py-px text-[12px] text-[var(--arc-text)]">
-            {REWATCH_LABEL}
-          </span>
-        ) : null}
-        <span className="truncate">{tileLine(item)}</span>
-      </p>
-    </Link>
-  )
-}
-
-/* --- This week --------------------------------------------------------- */
-
-/** One broadcast the viewer keeps an appointment with (design: "This week"). */
-interface Appointment {
-  anime: AnimeSummary
-  weekday: number
-  time: string
-  episode: string
-  /**
-   * True once the viewer has watched the episode this card names (FR-W5).
-   * Always false for a broadcast that has not happened yet — the server sends
-   * null for those, and null is not a tick.
-   */
-  watched: boolean
-  tonight: boolean
-}
-
-/**
- * The week ahead — today and the six dates after it, from the schedule's
- * dated days: the shelf is read left to right as "tonight, then tomorrow", so
- * a Thursday viewer should not have to scroll past Monday to find it, and a
- * day already gone this week is not an appointment.
- *
- * **This shelf carries no acquisition state** (owner, 2026-09-13). It used to
- * label every tile with the episode's state, which meant most of a following
- * read "Not fetched" — Arc's resting state, which says "nobody has asked for
- * this yet" to Arc and "something is wrong" to a person, and which is
- * acquisition jargon nobody outside the Show page needs. An appointment card
- * is a broadcast time; what Arc is doing about the file belongs on the Show
- * page, where FR-A7's per-episode state still lives in full.
- *
- * What is left is the one fact a viewer wants from a week's calendar: have I
- * seen it? That is `entry.watched`, which the server answers **about the
- * episode the card names** and leaves null for one that has not aired. The
- * page used to look the tick up by show in `new_this_week` — the newest aired
- * episode of that show, whichever episode the card happened to be about — so
- * Friday's slot read "Episode 23 ✓ Watched" on a list standing at 22 (owner,
- * 2026-09-17, from production). Nobody has watched a broadcast that has not
- * happened.
- */
-function appointments(schedule: SchedulePage, timezone: string): Appointment[] {
-  const today = weekdayInTimezone(timezone)
-  const todayDate = todayInTimezone(timezone)
-  const dated = schedule.days.length > 0 && schedule.days.every((day) => day.date !== null)
-
-  // The current season's days are dated, Monday of this week to six days past
-  // today (owner, 2026-10-04). The shelf is appointments, so it takes today
-  // and the six dates after it, in date order — never this week's days that
-  // have already gone, whose slots name episodes that aired.
-  let days: ScheduleDay[]
-  if (dated && todayDate !== null) {
-    days = schedule.days
-      .filter((day) => day.date !== null && day.date >= todayDate)
-      .sort((left, right) => (left.date ?? '').localeCompare(right.date ?? ''))
-  } else {
-    // An undated week (or a zone Intl cannot read): by weekday from today,
-    // wrapping. -1 means the weekday did not resolve; the week then starts on
-    // Monday and nothing is "tonight", which is the honest fallback.
-    const start = today < 0 ? 0 : today
-    days = WEEKDAY_LABELS.map((_, index) => (start + index) % 7).flatMap((weekday) =>
-      schedule.days.filter((day) => day.weekday === weekday).slice(0, 1),
-    )
-  }
-
-  const cards: Appointment[] = []
-  for (const day of days) {
-    const tonight = dated && todayDate !== null ? day.date === todayDate : day.weekday === today
-    for (const entry of day.entries) {
-      if (!entry.following) continue
-      cards.push({
-        anime: entry.anime,
-        weekday: day.weekday,
-        time: entry.air_time_local ?? '—',
-        episode:
-          entry.next_episode === null ? 'Next episode' : `Episode ${String(entry.next_episode)}`,
-        tonight,
-        watched: entry.watched === true,
-      })
-    }
-  }
-  return cards.slice(0, THIS_WEEK_LIMIT)
-}
-
-function AppointmentCard({ card }: { card: Appointment }) {
-  return (
-    <Link
-      to={`/anime/${String(card.anime.id)}`}
-      className={cx(
-        'block w-[210px] rounded-card border-[0.5px] p-[18px] transition-colors duration-200',
-        card.tonight
-          ? 'border-[rgba(255,122,41,0.3)] bg-[rgba(255,122,41,0.07)]'
-          : 'border-[var(--arc-border)] bg-[var(--arc-surface)] hover:bg-[rgba(255,255,255,0.08)]',
-        FOCUS_RING,
-      )}
-    >
-      <div className="flex items-center gap-2">
-        {card.tonight ? (
-          <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--arc-spark)]" />
-        ) : null}
-        <Eyebrow tone={card.tonight ? 'ember' : 'muted'} className="tracking-[0.08em]">
-          {card.tonight ? 'Tonight' : (WEEKDAY_LABELS[card.weekday] ?? '')}
-        </Eyebrow>
-      </div>
-
-      <p className="mt-1.5 text-[28px] leading-tight font-semibold tracking-[-0.02em] tabular-nums text-[var(--arc-text)]">
-        {card.time}
-      </p>
-
-      <div className="mt-3.5 flex items-center gap-2.5">
-        <Artwork url={keyVisual(card.anime)} shape="thumb" className="w-[38px] shrink-0" />
-        <div className="min-w-0">
-          <p className="truncate text-[14px] text-[var(--arc-text)]">
-            {card.anime.title.preferred}
-          </p>
-          <p className="truncate text-[13px] text-[var(--arc-text-muted)]">{card.episode}</p>
-        </div>
-      </div>
-
-      {card.watched ? (
-        <p className="mt-3 flex items-center gap-1.5 text-[13px] text-[var(--arc-text-muted)]">
-          <span aria-hidden>✓</span>
-          Watched
-        </p>
-      ) : null}
-    </Link>
-  )
-}
-
-/* --- Key-visual shelves ------------------------------------------------ */
-
-/** A 172px 2:3 tile: catch-up shows and recommendation picks. No badge on art. */
-function KeyTile({ anime, meta }: { anime: AnimeSummary; meta: string }) {
-  return (
-    <Link
-      to={`/anime/${String(anime.id)}`}
-      className={cx('group block w-[172px] rounded-art', FOCUS_RING)}
-    >
-      <Artwork
-        url={keyVisual(anime)}
-        shape="key"
-        className="shadow-tile transition-transform duration-[240ms] ease-arc group-hover:-translate-y-[5px]"
-      />
-      <p className="mt-2.5 line-clamp-2 text-[15px] leading-snug font-medium text-[var(--arc-text)]">
-        {anime.title.preferred}
-      </p>
-      {meta === '' ? null : (
-        <p className="mt-1 truncate text-[13px] text-[var(--arc-text-muted)]">{meta}</p>
-      )}
-    </Link>
-  )
-}
+/* --- Catch up ----------------------------------------------------------- */
 
 /**
  * "Fall 2023 · 4 episodes behind" — the count is prose and muted on purpose
@@ -1214,7 +860,81 @@ function FailureBanner({ userId, failures }: { userId: number; failures: Failure
   )
 }
 
+/* --- Picked for you ---------------------------------------------------- */
+
+const PICKS_LEDE = 'From your latest recommendation run.'
+const SEASON_PICKS_LEDE =
+  'Shows of this season Arc thinks you would like, and your latest recommendation run.'
+
+/** "Fall 2026 · TV", with whatever the catalogue knows. */
+function pickMeta(anime: AnimeSummary): string {
+  return [seasonText(anime), anime.format]
+    .filter((part) => part !== null && part !== '')
+    .join(' · ')
+}
+
+/**
+ * Picked for you (M22): the season recommendations that were the hero until
+ * M22, then the rest of the latest run's picks — every show the old hero and
+ * the old picks shelf offered, once each. When the season recommendations
+ * are the hero (nothing to watch), the rail carries only what the hero does
+ * not.
+ */
+function pickedForYou(
+  season: AnimeSummary[],
+  picks: AnimeSummary[],
+  seasonIsHero: boolean,
+): { shows: AnimeSummary[]; fromSeason: boolean } {
+  const shows: AnimeSummary[] = []
+  const taken = new Set<number>()
+  const take = (anime: AnimeSummary) => {
+    if (taken.has(anime.id)) return
+    taken.add(anime.id)
+    shows.push(anime)
+  }
+  if (seasonIsHero) {
+    for (const anime of season) taken.add(anime.id)
+  } else {
+    for (const anime of season) take(anime)
+  }
+  for (const anime of picks) take(anime)
+  return { shows, fromSeason: !seasonIsHero && season.length > 0 }
+}
+
 /* --- Page -------------------------------------------------------------- */
+
+/** The spacing between the page's blocks: the mock's 48px rhythm. */
+const RHYTHM = 'gap-12'
+
+/** The page's shape while `/api/home` is on its way: a hero, two rails, the list and the panel. */
+function HomeSkeleton() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden className={cx('flex flex-col', RHYTHM)}>
+        <div className="skeleton-sweep h-[468px] w-full rounded-hero sm:h-[520px] lg:h-[560px]" />
+        <div>
+          <div className="skeleton-sweep h-6 w-48 rounded-thumb" />
+          <Skeleton shape="tile" count={4} label={null} className="mt-4" />
+        </div>
+        <div>
+          <div className="skeleton-sweep h-6 w-40 rounded-thumb" />
+          <Skeleton shape="key" count={6} label={null} className="mt-4" />
+        </div>
+        <div className="flex flex-wrap gap-6">
+          <div className="min-w-0 flex-[999_1_560px]">
+            <div className="skeleton-sweep h-6 w-44 rounded-thumb" />
+            <Skeleton shape="row" count={4} label={null} className="mt-4" />
+          </div>
+          <div className="min-w-0 flex-[1_1_320px]">
+            <div className="skeleton-sweep h-6 w-36 rounded-thumb" />
+            <div className="skeleton-sweep mt-4 h-[220px] rounded-[20px]" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function Home() {
   const { data: me } = useMe()
@@ -1223,11 +943,11 @@ export function Home() {
   const recs = useRecs()
   const myList = useMyList()
 
-  // The hero's line-up is worked out once, from the first render at which all
-  // three of its inputs have answered — a set that is rebuilt on every render
-  // would drop the show under the cursor the moment it was added to the list,
-  // and a set built while `/api/list` was still in flight would be the
-  // no-genres fallback rather than this viewer's own.
+  // The season recommendations' line-up is worked out once, from the first
+  // render at which all three of its inputs have answered — a set that is
+  // rebuilt on every render would drop the show under the cursor the moment
+  // it was added to the list, and a set built while `/api/list` was still in
+  // flight would be the no-genres fallback rather than this viewer's own.
   const heroReady = !schedule.isPending && !recs.isPending && !myList.isPending
   const candidates = heroReady
     ? seasonRecommendations(schedule.data, recs.data, myList.data ?? [])
@@ -1237,12 +957,20 @@ export function Home() {
     setHeroOrder(candidates.map((anime) => anime.id))
   }
   const pool = heroPool(schedule.data, recs.data)
-  const heroItems = (heroOrder ?? [])
+  const seasonItems = (heroOrder ?? [])
     .map((id) => pool.get(id))
     .filter((anime): anime is AnimeSummary => anime !== undefined)
 
   const data = home.data
   const timezone = me?.timezone ?? ''
+
+  // A page drawn from a cached answer is there at once on its first paint;
+  // anything that arrives after it rises in (spec §5 "Motion"). The schedule
+  // and the recommendations answer on their own clocks, so each block that
+  // reads them has its own.
+  const enter = useEntrance(data !== undefined)
+  const weekEnter = useEntrance(schedule.data !== undefined)
+  const picksEnter = useEntrance(heroReady)
 
   if (home.isError) {
     return (
@@ -1264,9 +992,7 @@ export function Home() {
     return (
       <section>
         <h1 className="sr-only">Watch Now</h1>
-        <Skeleton shape="hero" />
-        <Skeleton shape="tile" count={4} label={null} className="mt-[72px]" />
-        <Skeleton shape="key" count={6} label={null} className="mt-[72px]" />
+        <HomeSkeleton />
         <Footer />
       </section>
     )
@@ -1274,86 +1000,125 @@ export function Home() {
 
   const started = continueWatching(data)
   const ready = readyToWatch(data)
+  const fresh = new Set(data.new_this_week.map((entry) => entry.episode.id))
+  const held = holdings(data)
   const week = schedule.data === undefined ? [] : appointments(schedule.data, timezone)
-  const picks = recs.data?.run?.picks ?? []
+  const arriving = data.arriving ?? []
 
-  // Built as a list rather than five conditionals in the tree, so the 72px
-  // section rhythm is one gap between whatever survived rather than a margin
-  // each shelf has to work out for itself.
-  const shelves: ReactNode[] = []
+  // The hero is the viewer's next episode — the first of Continue watching,
+  // else of Ready to watch — with the next few in its strip. With nothing to
+  // watch, the season recommendations take it (FR-W1 as amended in M22).
+  const nextItems: EpisodeItem[] = []
+  for (const item of [...started, ...ready]) {
+    if (nextItems.some((taken) => taken.episode.id === item.episode.id)) continue
+    nextItems.push(item)
+    if (nextItems.length === NEXT_HERO_LIMIT) break
+  }
+  const seasonIsHero = nextItems.length === 0 && seasonItems.length > 0
+  const hasHero = nextItems.length > 0 || seasonIsHero
+
+  const picks = heroReady
+    ? pickedForYou(
+        seasonItems,
+        (recs.data?.run?.picks ?? []).map((pick) => pick.anime),
+        seasonIsHero,
+      )
+    : { shows: [], fromSeason: false }
+
+  // Built as a list rather than conditionals in the tree, so the 48px rhythm
+  // is one gap between whatever survived rather than a margin each block has
+  // to work out for itself. Every block hides itself when it is empty: a page
+  // of empty shelves says "broken", not "quiet week".
+  const blocks: ReactNode[] = []
 
   if (started.length > 0) {
-    shelves.push(
-      <Shelf key="continue" title="Continue watching" lede={CONTINUE_LEDE}>
+    blocks.push(
+      <Rail key="continue" title="Continue watching" stagger appear={enter}>
         {started.map((item) => (
-          <EpisodeTile key={item.episode.id} item={item} />
+          <ContinueCard key={item.episode.id} item={item} grow={enter} />
         ))}
-      </Shelf>,
+      </Rail>,
     )
   }
 
   if (ready.length > 0) {
-    shelves.push(
-      <Shelf key="ready" title="Ready to watch" lede={READY_LEDE}>
+    blocks.push(
+      <Rail key="ready" title="Ready to watch" stagger appear={enter}>
         {ready.map((item) => (
-          <EpisodeTile key={item.episode.id} item={item} />
+          <ReadyCard key={item.episode.id} item={item} fresh={fresh.has(item.episode.id)} />
         ))}
-      </Shelf>,
+      </Rail>,
     )
   }
 
-  if (week.length > 0) {
-    shelves.push(
-      <Shelf
-        key="this-week"
-        title="This week"
-        lede={THIS_WEEK_LEDE}
-        scrollerClassName="gap-4"
-        action={
-          <Link to="/schedule" className={buttonClass('chip')}>
-            Full schedule
-          </Link>
-        }
-      >
-        {week.map((card) => (
-          <AppointmentCard key={`${String(card.weekday)}:${String(card.anime.id)}`} card={card} />
-        ))}
-      </Shelf>,
+  if (week.length > 0 || arriving.length > 0) {
+    blocks.push(
+      <div key="week" className="flex flex-wrap items-start gap-6">
+        {week.length > 0 ? (
+          <div className="min-w-0 flex-[999_1_560px]">
+            <AiringList
+              rows={week}
+              held={held}
+              enter={weekEnter}
+              action={
+                <Link to="/schedule" className={buttonClass('chip')}>
+                  Full schedule
+                </Link>
+              }
+            />
+          </div>
+        ) : null}
+        {arriving.length > 0 ? (
+          <div className="min-w-0 flex-[1_1_320px]">
+            <ArrivingPanel entries={arriving} demand={data.demand} keep={data.keep} enter={enter} />
+          </div>
+        ) : null}
+      </div>,
     )
   }
 
   if (data.behind.length > 0) {
-    shelves.push(
-      <Shelf key="catch-up" title="Catch up" lede={CATCH_UP_LEDE}>
+    blocks.push(
+      <Rail key="catch-up" title="Catch up" lede={CATCH_UP_LEDE} stagger appear={enter}>
         {data.behind.map((item) => (
-          <KeyTile key={item.anime.id} anime={item.anime} meta={behindMeta(item)} />
+          <PosterCard
+            key={item.anime.id}
+            to={`/anime/${String(item.anime.id)}`}
+            title={item.anime.title.preferred}
+            image={keyVisual(item.anime)}
+            sub={behindMeta(item)}
+          />
         ))}
-      </Shelf>,
+      </Rail>,
     )
   }
 
-  if (picks.length > 0) {
-    shelves.push(
-      <Shelf
+  if (picks.shows.length > 0) {
+    blocks.push(
+      <Rail
         key="picks"
         title="Picked for you"
-        lede={PICKS_LEDE}
+        lede={picks.fromSeason ? SEASON_PICKS_LEDE : PICKS_LEDE}
+        stagger
+        appear={picksEnter}
         action={
           <Link to="/recs" className={buttonClass('chip')}>
             Recommendations
           </Link>
         }
       >
-        {picks.map((pick) => (
-          <KeyTile key={pick.anime.id} anime={pick.anime} meta={pick.anime.format ?? ''} />
+        {picks.shows.map((anime) => (
+          <PosterCard
+            key={anime.id}
+            to={`/anime/${String(anime.id)}`}
+            title={anime.title.preferred}
+            image={keyVisual(anime)}
+            sub={pickMeta(anime)}
+          />
         ))}
-      </Shelf>,
+      </Rail>,
     )
   }
-
-  // With no hero the page has to start with something, and a frame's worth of
-  // blank space is not it: the sr-only title becomes the visible one.
-  const hasHero = heroItems.length > 0
 
   // The viewer's own failures (FR-W6). Keyed on the account so that signing in
   // as somebody else starts from their own dismissals rather than inheriting a
@@ -1370,15 +1135,19 @@ export function Home() {
       */}
       {me != null ? <FailureBanner key={me.id} userId={me.id} failures={failures} /> : null}
 
-      {hasHero ? (
-        <SeasonHero items={heroItems} />
+      {nextItems.length > 0 ? (
+        <NextHero items={nextItems} arriving={held.arriving} enter={enter} />
+      ) : seasonIsHero ? (
+        <SeasonHero items={seasonItems} />
       ) : (
-        <h1 className="text-[clamp(26px,4.5vw,34px)] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
+        // With no hero the page has to start with something, and a frame's
+        // worth of blank space is not it.
+        <h1 className="font-display text-[clamp(26px,4.5vw,34px)] leading-tight font-bold tracking-[-0.02em] text-text">
           Watch Now
         </h1>
       )}
 
-      {shelves.length === 0 && !hasHero ? (
+      {blocks.length === 0 && !hasHero ? (
         <EmptyState
           className="mt-7"
           title={EMPTY_TITLE}
@@ -1391,9 +1160,9 @@ export function Home() {
         />
       ) : null}
 
-      {shelves.length === 0 ? null : (
-        <div className={cx('flex flex-col gap-[72px]', hasHero ? 'mt-[72px]' : 'mt-9')}>
-          {shelves}
+      {blocks.length === 0 ? null : (
+        <div className={cx('flex flex-col', RHYTHM, hasHero ? 'mt-10 sm:mt-12' : 'mt-8')}>
+          {blocks}
         </div>
       )}
 
