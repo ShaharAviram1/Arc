@@ -906,7 +906,9 @@ is its only user, and uses it daily.
   download button"). FR-S9's download button is on **every aired episode**,
   ready or not — the show page's row and the player's waiting view. On a
   ready episode it is FR-S9 as before and writes no want. On an aired episode
-  that is **not ready**, a press is a **keep**: the server wants the episode
+  that is **not ready**, a press is a **keep** — made only by its own
+  explicit request, never by the request a device sends for a ready
+  episode's copy, which the installed app also re-sends by itself: the server wants the episode
   for that user whatever their list status, progress, dormancy (FR-A9), slot
   cap (FR-A10: a kept episode holds no slot and is never refused one) or
   what a device of theirs holds (no device skip until the device has it),
@@ -920,7 +922,8 @@ is its only user, and uses it daily.
   `keep_max_open` keeps open at once (default 5, 0..20, 0 = no cap; FR-D2),
   counted apart from `demand_max_open` (a demand and a keep on one episode
   coexist and each cap counts its own). Pressing again on an episode already
-  kept restamps it and never counts twice; a press beyond the cap is refused
+  kept never counts twice, starts no new search and restamps it at most once
+  an hour; a press beyond the cap is refused
   (`keep_cap`) with a sentence and the list of the open keeps, each linking
   to its episode; the count is taken under the same lock as the write, so two
   presses at once cannot both take the last place. **Refused** too, with a
@@ -935,7 +938,9 @@ is its only user, and uses it daily.
   **finishes** the episode after the press (the want is deleted, as for a
   demand, and FR-T1's watched grace applies); (c) it has been **untouched for
   D days** (FR-T2: "touched" means pressed again — a device polling for the
-  episode's state does not count; the download is cancelled); or (d) the user
+  episode's state does not count; the download is cancelled). A keep that
+  has met (a) or (c) counts toward no cap even before the server tidies it
+  up, and a press on it is a new keep; or (d) the user
   **withdraws** it ("Tap to stop waiting" on the button). **What the user
   sees:** the button on a not-ready episode reads "Arc is fetching this
   episode (43 %)" with the ring showing the download percentage, then
@@ -3957,3 +3962,10 @@ through the same edge, without the grace period.
   address, and the 5-per-network / 3-per-address hourly limits stand. An
   admin making a link, a reset and a password change still kill every
   earlier link, and so does deactivating the account.
+- 2026-12-25 (orchestrator, on the T6 Reviewer's finding) — FR-A17: a keep
+  needs its own request, because the installed app re-sends the offline
+  request by itself (its 20-second poll and its re-ask when a copy is
+  missing, trip records included); that request on a not-ready episode is
+  refused as before and keeps nothing. A repeated press on an open keep
+  starts no new search and restamps it at most once an hour; a satisfied or
+  stale keep counts toward no cap.
