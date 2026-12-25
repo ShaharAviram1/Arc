@@ -294,6 +294,11 @@ class ForgotRequest(BaseModel):
     email: str = Field(min_length=1, max_length=MAX_EMAIL_LENGTH)
 
 
+def _could_be_an_address(email: str) -> bool:
+    """No control characters (CR, LF, NUL…) and an ``@``: nothing more is asked."""
+    return "@" in email and not any(ord(char) < 32 or ord(char) == 127 for char in email)
+
+
 class Accepted(BaseModel):
     detail: str
 
@@ -305,7 +310,9 @@ class Accepted(BaseModel):
     summary="Ask for a password reset link by email (public)",
     responses={429: {"description": FORGOT_RATE_LIMITED}},
 )
-async def forgot_password(body: ForgotRequest, request: Request, session: SessionDep) -> Accepted:
+async def forgot_password(
+    body: ForgotRequest, request: Request, session: SessionDep, settings: SettingsDep
+) -> Accepted:
     """Always 202 with the same body (FR-E2).
 
     No account lookup happens here: the request always queues the same job
@@ -322,8 +329,13 @@ async def forgot_password(body: ForgotRequest, request: Request, session: Sessio
         raise _too_many(FORGOT_RATE_LIMITED, wait)
     limiter.record(ip=ip, email=email)
 
-    await email_jobs.enqueue_forgot(session, email)
-    await session.commit()
+    # Queued only while email is configured (a global fact, not a per-address
+    # one, so skipping says nothing about accounts) and only for an address
+    # that could be one: a control character (a NUL cannot even be stored in a
+    # JSON payload) never is, whoever asks. The answer is the same either way.
+    if email_configured(settings) and _could_be_an_address(email):
+        await email_jobs.enqueue_forgot(session, email)
+        await session.commit()
     return Accepted(detail=FORGOT_ACCEPTED)
 
 
