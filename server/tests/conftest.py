@@ -252,6 +252,8 @@ def pg_engine(test_database_url: str) -> Iterator[AsyncEngine]:
 #: somebody forgets to add.
 CLEANUP_TABLES = (
     "jobs",
+    # M22 (FR-D6): a pause left behind would stop the next test's claims.
+    "job_type_pauses",
     "rec_runs",
     "watch_progress",
     # Before ``anime``: ``mal_write_log.anime_id`` is RESTRICT on purpose (the

@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Index, Integer, String, Text, func, text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -106,3 +106,32 @@ class Job(Base):
     created_at: Mapped[datetime] = created_at()
     started_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: When an admin asked for this running job to be stopped (M22, FR-D6).
+    #: The worker polls for it (``loop._watch_stops``); a claim clears it, so a
+    #: stop never carries over into a later run of the same row.
+    stop_requested_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: Who asked. ``SET NULL`` so deleting an account never deletes history.
+    stop_requested_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    #: The run's last log lines (at most 50, at most 4 KB), written when it
+    #: finishes (``arc.services.jobs.logtail``). Shown in the admin job detail.
+    log_tail: Mapped[str | None] = mapped_column(Text)
+
+
+class JobTypePause(Base):
+    """A paused job type (M22, FR-D6): no new job of it is claimed.
+
+    One row per paused type; unpausing deletes it. Read inside the claim
+    statement itself (``runner.claim_statement``), so a pause is never stale
+    and costs no extra round trip. A job of the type that is already running
+    is not touched.
+    """
+
+    __tablename__ = "job_type_pauses"
+
+    type: Mapped[str] = mapped_column(String(64), primary_key=True)
+    paused_at: Mapped[datetime] = mapped_column(
+        TZDateTime, nullable=False, server_default=func.now()
+    )
+    paused_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
