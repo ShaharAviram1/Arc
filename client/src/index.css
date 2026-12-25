@@ -26,6 +26,12 @@
   --arc-raised: #17211d;
   /* Floating bars and the player's pills: the surface, see-through, blurred. */
   --arc-glass: rgba(17, 25, 22, 0.72);
+  /*
+   * A glass control (a secondary pill, the round ‹ › buttons, a chip): white
+   * at 9 % over whatever is under it, so `backdrop-blur` shows through and
+   * the 13 % hover reads brighter than rest. Never a solid surface.
+   */
+  --arc-glass-raised: rgba(255, 255, 255, 0.09);
 
   /* Hairlines */
   --arc-hairline: rgba(255, 255, 255, 0.07);
@@ -89,7 +95,8 @@
    * their names and took new values above.
    */
   --arc-bg: var(--arc-ground);
-  --arc-surface-raised: var(--arc-raised);
+  /* Glass, not `--arc-raised`: every M15 use is a control over art (T1a fix). */
+  --arc-surface-raised: var(--arc-glass-raised);
   --arc-surface-hover: rgba(255, 255, 255, 0.06);
   --arc-surface-input: rgba(255, 255, 255, 0.06);
   --arc-nav-active: rgba(255, 255, 255, 0.1);
@@ -114,6 +121,7 @@
   --color-surface: var(--arc-surface);
   --color-raised: var(--arc-raised);
   --color-glass: var(--arc-glass);
+  --color-glass-raised: var(--arc-glass-raised);
   --color-hairline: var(--arc-hairline);
   --color-hairline-strong: var(--arc-hairline-strong);
   --color-text: var(--arc-text);
