@@ -802,7 +802,7 @@ describe('Home hero', () => {
     expect(hero().querySelector('img')).toHaveAttribute('src', bannerOf(slide(1)))
   })
 
-  it('warms the next slide’s pixels an interval ahead, and only the next', async () => {
+  it('warms the next slide’s pixels one step ahead, and only the next', async () => {
     const warmed: string[] = []
     class CountedImage {
       set src(url: string) {
@@ -834,25 +834,40 @@ describe('Home hero', () => {
     // One slide ahead, not the whole season.
     expect(warmed).toEqual([paints[slide(1)]])
 
+    // M22 T15: the season hero no longer advances itself, so the step is a
+    // press of ›, not the eight seconds it used to wait.
+    fireEvent.click(screen.getByRole('button', { name: 'Next recommendation' }))
+    expect(heroTitle()).toBe(slide(1))
+    // The slide that just arrived was already fetched; the one after it is
+    // what is being fetched now.
+    expect(warmed).toEqual([paints[slide(1)], paints[slide(2)]])
+  })
+
+  it('never moves by itself: only ‹ › and the dots change the slide', async () => {
+    renderHome({
+      'GET /api/home': { body: EMPTY_HOME },
+      'GET /api/schedule': { body: seasonSchedule(BOTH_KINDS_OF_ART, KAIJU, POSTER_ONLY) },
+      'GET /api/list': { body: [] },
+    })
+
+    await screen.findByText('Recommended this season')
+    const order = heroSlides()
+    expect(heroTitle()).toBe(order[0])
+
     vi.useFakeTimers()
     try {
-      // Re-arm the rotation under the fake clock: the interval the hero is
-      // already waiting on was scheduled before the clock was swapped, and
-      // the carousel restarts it whenever a pointer leaves the card.
-      fireEvent.mouseEnter(hero())
-      fireEvent.mouseLeave(hero())
-
-      // The hero's own eight seconds (HERO_INTERVAL_MS).
+      // The new hero never rotates by itself, and the fallback now matches it
+      // (M22 T15): what used to be several eight-second turns changes nothing.
       act(() => {
-        vi.advanceTimersByTime(8000)
+        vi.advanceTimersByTime(60_000)
       })
-      expect(heroTitle()).toBe(slide(1))
-      // The slide that just arrived was already fetched; the one after it is
-      // what is being fetched now.
-      expect(warmed).toEqual([paints[slide(1)], paints[slide(2)]])
+      expect(heroTitle()).toBe(order[0])
     } finally {
       vi.useRealTimers()
     }
+
+    fireEvent.click(screen.getByRole('button', { name: order[2] as string }))
+    expect(heroTitle()).toBe(order[2])
   })
 
   it('never stretches a poster across the frame when a show has no banner', async () => {

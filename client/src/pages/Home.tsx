@@ -33,7 +33,6 @@ import { useEntrance } from '@/lib/entrance'
 import { OutboxProblemRows } from '@/offline/OutboxProblems'
 import { outboxRowCount, useOutboxProblems } from '@/offline/useOutbox'
 import { useHealth } from '@/lib/health'
-import { usePrefersReducedMotion } from '@/lib/media'
 import { useRecs, type RecsPage } from '@/lib/recs'
 import {
   seasonLabel,
@@ -133,9 +132,6 @@ const TOP_GENRE_COUNT = 3
  * filtered, so it can always fill the rest.
  */
 const HERO_PICK_LIMIT = 2
-
-/** How long a hero slide holds. Long enough to read the meta line twice. */
-const HERO_INTERVAL_MS = 8000
 
 /** An entry with no score still says something; it says it from the middle. */
 const NEUTRAL_SCORE = 5
@@ -444,43 +440,30 @@ function HeroArtProbes({ items }: { items: AnimeSummary[] }) {
  * one at a time. With an episode to watch the next-episode hero takes the
  * frame and these shows are the Picked for you rail.
  *
- * It advances itself every eight seconds and stops the moment a pointer or the
- * keyboard is anywhere inside it — a card that moves out from under the button
- * you were about to press is worse than one that never moved. Under
- * `prefers-reduced-motion` it never starts: the chevrons and dots are then the
- * only way through, which is the whole carousel, just hand-driven.
+ * It never advances by itself (M22 T15), like the next-episode hero above it:
+ * a card that moves out from under the button you were about to press is
+ * worse than one that never moved. The chevrons and the dots are the way
+ * through; the next slide's pixels are fetched one step ahead.
  */
 function SeasonHero({ items }: { items: AnimeSummary[] }) {
   const [index, setIndex] = useState(0)
-  const [paused, setPaused] = useState(false)
   // What this hero has put on the list in this session. The caches it reads
   // are refetched after a write, and until that lands the button would say
   // "Add to list" over a show that is already planned.
   const [added, setAdded] = useState<number[]>([])
-  const reduced = usePrefersReducedMotion()
   const setEntry = useSetListEntry()
 
   const count = items.length
   const position = count === 0 ? 0 : Math.min(index, count - 1)
   const anime = items[position]
 
-  useEffect(() => {
-    if (count < 2 || paused || reduced) return
-    const timer = setTimeout(() => {
-      setIndex((current) => (current + 1) % count)
-    }, HERO_INTERVAL_MS)
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [count, paused, reduced, position])
-
-  // The next slide's pixels, fetched an interval before the frame swaps to
+  // The next slide's pixels, fetched a step before the frame swaps to
   // them. Knowing a picture's shape is not having it: the swap itself was
   // still a moment of empty frame while the network answered. A probe brings
   // its own copy, so what this really covers is the art no probe touches —
   // the backdrops, which is most of a season. One slide ahead and no further:
   // warming all six on load is the season's whole artwork for the sake of a
-  // carousel the viewer may not sit through.
+  // carousel the viewer may not step through.
   const upcoming = count < 2 ? undefined : items[(position + 1) % count]
   const warm = upcoming === undefined ? null : heroPixels(upcoming)
   useEffect(() => {
@@ -513,21 +496,7 @@ function SeasonHero({ items }: { items: AnimeSummary[] }) {
   }
 
   return (
-    <section
-      aria-label={HERO_EYEBROW}
-      onMouseEnter={() => {
-        setPaused(true)
-      }}
-      onMouseLeave={() => {
-        setPaused(false)
-      }}
-      onFocus={() => {
-        setPaused(true)
-      }}
-      onBlur={() => {
-        setPaused(false)
-      }}
-    >
+    <section aria-label={HERO_EYEBROW}>
       {/* The shape travels with the url: a backdrop fills the frame on the
           first render rather than after a measurement. */}
       <HeroFrame banner={wide.url} bannerAspect={wide.aspect} poster={keyVisual(anime)}>

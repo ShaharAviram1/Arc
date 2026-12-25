@@ -644,9 +644,10 @@ ratio. A poster is never scaled up to fill a wide frame.
 
 The reduced-motion rule in `index.css` turns off every CSS animation and
 transition, but it cannot reach movement driven by a timer. Anything that
-advances itself — today only Home's hero — asks
-`usePrefersReducedMotion` (`client/src/lib/media.ts`, alongside `useIsPhone`)
-and simply never starts the timer.
+advances itself asks `usePrefersReducedMotion` (`client/src/lib/media.ts`,
+alongside `useIsPhone`) and simply never starts the timer. Since M22 T15
+nothing on Home does: the season hero lost its 8 s rotation to match the
+next-episode hero.
 
 **A shelf (`ui/Shelf.tsx`) can be scrolled with whatever is in the viewer's
 hand.** The strip keeps its hidden scrollbar and its mandatory snap points, and
@@ -878,7 +879,7 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `AnimatePresence` layers keyed by episode (picture and text; `crossFade`;
   a leaving layer is `aria-hidden` and `inert`); no auto-rotation. With
   nothing to watch the season hero (`SeasonHero`, `HeroFrame`, its chevrons,
-  dots and 8 s rotation, unchanged in behaviour) takes the frame, and the
+  dots; since T15 no rotation either, only ‹ › and the dots move it) takes the frame, and the
   visible "Home" heading stays for a page with neither. **Rails:**
   Continue watching, Ready to watch, a row of Airing this week (a list, one
   availability chip per row from `airing.availability`: Watched, Ready —
