@@ -21,7 +21,10 @@ the poll deletes, rechecks, stops and starts torrents before it commits), the
 deletes (files go before rows), and — found while checking the rollback-only types for this
 milestone — ``mal_import``, whose token refresh is committed only with the
 handler: interrupting it after MyAnimeList has rotated the refresh token would
-roll the new token back and force the user to link again. A stuck ``never``
+roll the new token back and force the user to link again. The account emails
+(M22 T5) are ``interrupt``: each commits its freshly minted token before it
+sends and mints again on every retry, so a stop at any point leaves at most
+one usable link and no half-written row. A stuck ``never``
 job is ended only by **release**: Stop on one is refused but recorded, and
 once it has gone unanswered for 60 s the job may be released (its
 ``release_warning`` is shown in the dialog).
@@ -36,6 +39,7 @@ from arc.models import DEFAULT_PRIORITY
 from arc.services.acquisition import names as acquisition
 from arc.services.catalog import names as catalog
 from arc.services.catalog.offline import names as offline_catalog
+from arc.services.email import names as email
 from arc.services.library import names as library
 from arc.services.mal import names as mal
 from arc.services.media import names as media
@@ -61,6 +65,7 @@ GROUP_CATALOGUE = "Catalogue"
 GROUP_MAL = "MyAnimeList"
 GROUP_RETENTION = "Retention"
 GROUP_TRIPS = "Trips"
+GROUP_ACCOUNTS = "Accounts"
 GROUP_QUEUE = "Queue"
 
 
@@ -120,6 +125,12 @@ LIVE_CLEANUP = (
     "ffmpeg is killed, the live stream is refused and its directory removed; "
     "the episode keeps downloading but cannot be watched while it downloads "
     "until someone presses play again."
+)
+
+EMAIL_CLEANUP = (
+    "The send is abandoned (a message already handed to the mail server may still "
+    "arrive); Retry sends it again, and a link it carries is minted afresh, so an "
+    "earlier one stops working."
 )
 
 MAL_WRITE_REASON = (
@@ -455,6 +466,37 @@ _POLICIES: tuple[JobPolicy, ...] = (
         GROUP_TRIPS,
         reason=DELETE_REASON,
         warning="delivered copies are not cleaned up",
+    ),
+    # --- Accounts (M22 T5) ---------------------------------------------------
+    _interrupt(
+        email.PASSWORD_RESET_EMAIL,
+        "Email a password reset link",
+        GROUP_ACCOUNTS,
+        warning=(
+            "reset links are not emailed, so people who asked wait (an admin can still copy a link)"
+        ),
+        cleanup=EMAIL_CLEANUP,
+    ),
+    _interrupt(
+        email.INVITE_EMAIL,
+        "Email an invite",
+        GROUP_ACCOUNTS,
+        warning="invites are not emailed (invite links shown to an admin still work)",
+        cleanup=EMAIL_CLEANUP,
+    ),
+    _interrupt(
+        email.PASSWORD_CHANGED_EMAIL,
+        "Email a password-changed notice",
+        GROUP_ACCOUNTS,
+        warning="nobody is told by email that their password was changed",
+        cleanup=EMAIL_CLEANUP,
+    ),
+    _interrupt(
+        email.EMAIL_TEST,
+        "Email a test message",
+        GROUP_ACCOUNTS,
+        warning="the test message is not sent",
+        cleanup=EMAIL_CLEANUP,
     ),
     # --- The queue's own -----------------------------------------------------
     _interrupt(NOOP, "No-op (test)", GROUP_QUEUE, warning=None, manual=True),
