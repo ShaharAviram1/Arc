@@ -787,6 +787,95 @@ describe('Route transitions', () => {
       Reflect.deleteProperty(document, 'startViewTransition')
     })
 
+    /** A `startViewTransition` that runs the update at once, as Chrome's does eventually. */
+    function liveViewTransitions() {
+      const start = vi.fn((update: () => unknown) => {
+        const done = Promise.resolve().then(update)
+        const settled = done.then(() => undefined)
+        return {
+          finished: settled,
+          ready: settled,
+          updateCallbackDone: settled,
+          skipTransition: () => undefined,
+        }
+      })
+      Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start })
+      return start
+    }
+
+    /** Navigates and lets the router settle (a transition included). */
+    async function go(router: ReturnType<typeof createMemoryRouter>, to: string | number) {
+      await act(async () => {
+        await (typeof to === 'number' ? router.navigate(to) : router.navigate(to))
+      })
+      await flushMotion()
+    }
+
+    it('start a transition on an ordinary push', async () => {
+      const start = liveViewTransitions()
+      const { router } = renderShell()
+      await screen.findByRole('navigation', { name: 'Main' })
+
+      await go(router, '/schedule')
+      expect(router.state.location.pathname).toBe('/schedule')
+      expect(start).toHaveBeenCalledTimes(1)
+    })
+
+    it('never start one on Back out of the player, even to a page that faded before', async () => {
+      const start = liveViewTransitions()
+      const { router } = renderShell()
+      await screen.findByRole('navigation', { name: 'Main' })
+
+      // Home → Schedule fades, which react-router remembers for Home…
+      await go(router, '/schedule')
+      await go(router, -1)
+      expect(router.state.location.pathname).toBe('/')
+      // …then Home → the player (no fade) and Back over the video.
+      await go(router, '/watch/1')
+      expect(router.state.location.pathname).toBe('/watch/1')
+      start.mockClear()
+
+      await go(router, -1)
+      expect(router.state.location.pathname).toBe('/')
+      expect(start).not.toHaveBeenCalled()
+    })
+
+    it('never start one on Forward into the player', async () => {
+      const start = liveViewTransitions()
+      const { router } = renderShell()
+      await screen.findByRole('navigation', { name: 'Main' })
+
+      await go(router, '/schedule')
+      await go(router, '/watch/1')
+      await go(router, -1)
+      start.mockClear()
+
+      await go(router, 1)
+      expect(router.state.location.pathname).toBe('/watch/1')
+      expect(start).not.toHaveBeenCalled()
+    })
+
+    it('never start one on a push into the player', async () => {
+      const start = liveViewTransitions()
+      const { router } = renderShell()
+      await screen.findByRole('navigation', { name: 'Main' })
+
+      await go(router, '/watch/1')
+      expect(start).not.toHaveBeenCalled()
+    })
+
+    it('fade Back between ordinary pages', async () => {
+      const start = liveViewTransitions()
+      const { router } = renderShell()
+      await screen.findByRole('navigation', { name: 'Main' })
+
+      await go(router, '/schedule')
+      start.mockClear()
+      await go(router, -1)
+      expect(router.state.location.pathname).toBe('/')
+      expect(start).toHaveBeenCalledTimes(1)
+    })
+
     it('cross-fade between pages', () => {
       stubViewTransitions()
       expect(routeTransitionFor('/', '/schedule')).toBe(true)
