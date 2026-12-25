@@ -15,13 +15,20 @@
  *   window) while something is waiting: a warning that a reload loses it.
  */
 
-import { cx, FOCUS_RING } from '@/components/ui'
+import { Chip, IconButton } from '@/components/ui'
 import { formatClock } from '@/lib/playback'
 import type { OutboxRecord } from '@/offline/outbox'
 import type { OutboxProblems } from '@/offline/useOutbox'
 
+/**
+ * A row of the banner (M22): the state as a chip with its words, then the
+ * sentence; hairline-separated like every grouped list in the redesign.
+ */
 const ROW =
-  'flex items-baseline gap-2.5 border-t-[0.5px] border-[var(--arc-border)] px-3.5 py-2.5 text-[14px] first:border-t-0'
+  'flex flex-wrap items-start gap-x-3 gap-y-1.5 border-t-[0.5px] border-hairline px-3.5 py-3 text-[14px] leading-[1.5] first:border-t-0 sm:flex-nowrap'
+
+/** The sentence beside the chip: takes the rest of the row, wraps under it on a phone. */
+const TEXT = 'min-w-0 flex-1 basis-[calc(100%-4rem)] pt-[3px] text-muted sm:basis-auto'
 
 export const OUTBOX_LABEL = 'Offline progress'
 
@@ -45,33 +52,30 @@ export function OutboxProblemRows({ problems }: { problems: OutboxProblems }) {
         const subject = `${what(record)}${when(record)}`
         return (
           <li key={record.id} className={ROW}>
-            <span className="shrink-0 font-semibold text-[var(--arc-text)]">Not synced</span>
-            <span className="min-w-0 flex-1 text-[var(--arc-text-muted)]">
-              <span className="text-[var(--arc-text)]">{subject}</span>
+            <Chip tone="failed">Not synced</Chip>
+            <span className={TEXT}>
+              <span className="text-text">{subject}</span>
               {' — '}
               {record.problem}
             </span>
-            <button
-              type="button"
-              aria-label={`Dismiss ${OUTBOX_LABEL}: ${subject}`}
+            {/* 44px under a finger; the negative margin keeps the row its own height. */}
+            <IconButton
+              variant="ghost"
+              label={`Dismiss ${OUTBOX_LABEL}: ${subject}`}
+              icon={<span className="text-[14px] leading-none">✕</span>}
+              className="-my-2 -mr-2 ml-auto"
               onClick={() => {
                 problems.dismiss(record)
               }}
-              className={cx(
-                'shrink-0 rounded-full px-2 py-1 text-[14px] leading-none text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
-                FOCUS_RING,
-              )}
-            >
-              <span aria-hidden>✕</span>
-            </button>
+            />
           </li>
         )
       })}
       {problems.stuck.count > 0 ? (
         <li className={ROW}>
-          <span className="shrink-0 font-semibold text-[var(--arc-text)]">{OUTBOX_LABEL}</span>
-          <span className="min-w-0 flex-1 text-[var(--arc-text-muted)]">
-            <span className="text-[var(--arc-text)]">
+          <Chip tone="airing">{OUTBOX_LABEL}</Chip>
+          <span className={TEXT}>
+            <span className="text-text">
               {problems.stuck.count === 1
                 ? '1 offline record not yet synced'
                 : `${String(problems.stuck.count)} offline records not yet synced`}
@@ -83,8 +87,8 @@ export function OutboxProblemRows({ problems }: { problems: OutboxProblems }) {
       ) : null}
       {problems.foreign > 0 ? (
         <li className={ROW}>
-          <span className="shrink-0 font-semibold text-[var(--arc-text)]">{OUTBOX_LABEL}</span>
-          <span className="min-w-0 flex-1 text-[var(--arc-text-muted)]">
+          <Chip tone="soon">{OUTBOX_LABEL}</Chip>
+          <span className={TEXT}>
             {problems.foreign === 1
               ? '1 record from another account on this device is waiting for it to sign in.'
               : `${String(problems.foreign)} records from another account on this device are waiting for it to sign in.`}
@@ -93,8 +97,8 @@ export function OutboxProblemRows({ problems }: { problems: OutboxProblems }) {
       ) : null}
       {!problems.persistent && problems.waiting > 0 ? (
         <li className={ROW}>
-          <span className="shrink-0 font-semibold text-[var(--arc-text)]">{OUTBOX_LABEL}</span>
-          <span className="min-w-0 flex-1 text-[var(--arc-text-muted)]">
+          <Chip tone="airing">{OUTBOX_LABEL}</Chip>
+          <span className={TEXT}>
             This browser is not storing data, so progress saved while offline is lost if this page
             reloads before the connection is back.
           </span>
