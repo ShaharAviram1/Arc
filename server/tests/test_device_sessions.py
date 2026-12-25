@@ -9,6 +9,7 @@ the app presents it as ``Authorization: Bearer`` (and AVPlayer as the
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,7 +19,13 @@ from fastapi import FastAPI, Request
 from httpx import AsyncClient, Response
 from sqlalchemy import select, update
 
-from arc.api.auth import BAD_DEVICE_ID, INVALID_CREDENTIALS, RATE_LIMITED, SESSION_NOT_FOUND
+from arc.api.auth import (
+    BAD_DEVICE_ID,
+    CONTROL_CHARACTERS,
+    INVALID_CREDENTIALS,
+    RATE_LIMITED,
+    SESSION_NOT_FOUND,
+)
 from arc.api.csrf import DENIED
 from arc.api.deps import (
     ADMIN_REQUIRED,
@@ -131,9 +138,16 @@ async def test_nothing_token_like_reaches_the_logs(
     assert (await api_client.get("/api/auth/sessions", headers=bearer(token))).status_code == 200
     assert (await api_client.delete("/api/auth/token", headers=bearer(token))).status_code == 204
 
+    # A failing request: a NUL in the label once reached the INSERT, whose
+    # error would carry the bound parameters (the session id among them).
+    refused = await sign_in_device(api_client, label="iPad\x00")
+    assert refused.status_code == 422
+
     assert token not in caplog.text
     assert hash_token(token) not in caplog.text
     assert USER_PASSWORD not in caplog.text
+    assert re.search(r"[0-9a-f]{64}", caplog.text) is None
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 async def test_the_device_id_is_canonicalised_and_must_be_a_v4_uuid(
@@ -189,6 +203,69 @@ async def test_a_malformed_body_never_echoes_the_password(
     )
     assert garbled.status_code == 422
     assert USER_PASSWORD not in garbled.text
+
+
+async def test_control_characters_are_a_422_that_echoes_nothing(
+    api_client: AsyncClient, api_factory: SessionFactory
+) -> None:
+    """A NUL used to reach PostgreSQL (which cannot store one) and 500: in the
+    label on the INSERT, in the address on the lookup, on both routes."""
+    user = await add_user(api_factory, USER_EMAIL, USER_PASSWORD)
+    device = new_device()
+    token_bodies: list[dict[str, Any]] = [
+        {"email": USER_EMAIL, "password": USER_PASSWORD, "device_id": device, "label": "a\x00b"},
+        {"email": USER_EMAIL, "password": USER_PASSWORD, "device_id": device, "label": "a\nb"},
+        {"email": USER_EMAIL, "password": USER_PASSWORD, "device_id": device, "label": "a\x7fb"},
+        {"email": f"{USER_EMAIL}\x00", "password": USER_PASSWORD, "device_id": device},
+        {"email": "view\ter@arc.test", "password": USER_PASSWORD, "device_id": device},
+        {"email": USER_EMAIL, "password": f"{USER_PASSWORD}\x00", "device_id": device},
+    ]
+    login_bodies: list[dict[str, Any]] = [
+        {"email": f"{USER_EMAIL}\x00", "password": USER_PASSWORD},
+        {"email": USER_EMAIL, "password": f"{USER_PASSWORD}\x00"},
+    ]
+    for path, bodies in (("/api/auth/token", token_bodies), ("/api/auth/login", login_bodies)):
+        for body in bodies:
+            response = await api_client.post(path, json=body)
+            assert response.status_code == 422, (path, body, response.text)
+            assert CONTROL_CHARACTERS in response.text
+            assert USER_PASSWORD not in response.text
+            assert "arc.test" not in response.text
+            assert '"input"' not in response.text
+    assert await session_rows(api_factory, user.id) == []
+    assert COOKIE_NAME not in api_client.cookies
+
+    # Surrounding whitespace is still just trimmed, as before.
+    ok = await sign_in_device(api_client, email=f" {USER_EMAIL}\n", label="iPad\n")
+    assert ok.status_code == 200, ok.text
+    rows = await session_rows(api_factory, user.id)
+    assert [row.label for row in rows] == ["iPad"]
+    # Bad credentials still answer exactly as before.
+    wrong = await api_client.post(
+        "/api/auth/login", json={"email": USER_EMAIL, "password": "not-the-password"}
+    )
+    assert wrong.status_code == 401
+    assert wrong.json() == {"detail": INVALID_CREDENTIALS}
+
+
+async def test_a_password_with_a_tab_still_signs_in(
+    api_client: AsyncClient, api_factory: SessionFactory
+) -> None:
+    """Only a NUL is refused in a password: a tab is a character it may hold."""
+    await add_user(api_factory, USER_EMAIL, "tab\tpassword")
+    assert (await sign_in_device(api_client, password="tab\tpassword")).status_code == 200
+    await login(api_client, USER_EMAIL, "tab\tpassword")
+
+
+async def test_json_nested_too_deep_is_the_json_invalid_422(api_client: AsyncClient) -> None:
+    """``json.loads`` raises ``RecursionError`` here, which used to escape as a 500."""
+    deep = "[" * 100_000 + "]" * 100_000
+    for path in ("/api/auth/token", "/api/auth/login"):
+        response = await api_client.post(
+            path, content=deep, headers={"Content-Type": "application/json"}
+        )
+        assert response.status_code == 422, path
+        assert [e["type"] for e in response.json()["detail"]] == ["json_invalid"]
 
 
 # --- Failures and the rate limit, exactly like /login ---------------------------------
@@ -289,6 +366,7 @@ async def test_the_bearer_scheme_is_case_insensitive_and_others_are_ignored(
     api_client: AsyncClient, api_factory: SessionFactory
 ) -> None:
     await add_user(api_factory, USER_EMAIL, USER_PASSWORD)
+    await add_user(api_factory, OTHER_EMAIL, OTHER_PASSWORD)
     token = await device_token(api_client)
 
     lower = await api_client.get("/api/auth/me", headers={"Authorization": f"bearer {token}"})
@@ -297,6 +375,37 @@ async def test_the_bearer_scheme_is_case_insensitive_and_others_are_ignored(
     assert empty.status_code == 401
     basic = await api_client.get("/api/auth/me", headers={"Authorization": f"Basic {token}"})
     assert basic.status_code == 401
+
+    # With a valid browser cookie alongside: another scheme is not ours, so the
+    # cookie decides; an empty Bearer is still the Bearer scheme, so it does not.
+    await login(api_client, OTHER_EMAIL, OTHER_PASSWORD)
+    assert COOKIE_NAME in api_client.cookies
+    basic = await api_client.get("/api/auth/me", headers={"Authorization": f"Basic {token}"})
+    assert basic.status_code == 200
+    assert basic.json()["email"] == OTHER_EMAIL
+    for header in ("Bearer ", "Bearer", "Bearer   "):
+        empty = await api_client.get("/api/auth/me", headers={"Authorization": header})
+        assert empty.status_code == 401, repr(header)
+
+
+async def test_any_whitespace_separates_the_bearer_scheme(
+    api_client: AsyncClient, api_factory: SessionFactory
+) -> None:
+    """``Bearer\\t<token>`` is the Bearer scheme: a cookie alongside is ignored."""
+    await add_user(api_factory, USER_EMAIL, USER_PASSWORD)
+    await add_user(api_factory, OTHER_EMAIL, OTHER_PASSWORD)
+    token = await device_token(api_client)
+
+    for header in (f"Bearer\t{token}", f"Bearer   {token}", f"BEARER \t {token}"):
+        me = await api_client.get("/api/auth/me", headers={"Authorization": header})
+        assert me.status_code == 200, repr(header)
+        assert me.json()["email"] == USER_EMAIL
+
+    await login(api_client, OTHER_EMAIL, OTHER_PASSWORD)
+    assert (await api_client.get("/api/auth/me")).json()["email"] == OTHER_EMAIL
+    for header in ("Bearer\tnot-a-real-token", "Bearer    not-a-real-token"):
+        refused = await api_client.get("/api/auth/me", headers={"Authorization": header})
+        assert refused.status_code == 401, repr(header)
 
 
 async def test_a_browser_token_sent_as_a_bearer_is_refused(

@@ -20,13 +20,21 @@ for the same reason: it re-issues that cookie, so it must use those flags.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
@@ -77,6 +85,34 @@ BAD_DEVICE_ID = "device_id must be a version 4 UUID"
 
 MAX_EMAIL_LENGTH = 320
 
+#: A NUL or other control character in an address or a device label (M23
+#: review). PostgreSQL cannot store a NUL at all (the INSERT, or the address
+#: lookup, would be a 500 whose error carries the bound parameters into the
+#: log); the others have no business in either. Surrounding whitespace that
+#: :func:`normalize_email` / the label's own strip would remove is not counted.
+CONTROL_CHARACTERS = "must not contain control characters"
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _no_control_characters(value: str) -> str:
+    if "\x00" in value or _CONTROL.search(value.strip()):
+        raise ValueError(CONTROL_CHARACTERS)
+    return value
+
+
+def _no_nul(value: str) -> str:
+    """A password may hold any other character, control ones included: one
+    set with a tab must still sign in. A NUL is refused like everywhere else."""
+    if "\x00" in value:
+        raise ValueError(CONTROL_CHARACTERS)
+    return value
+
+
+#: An address or label with no control characters (see :data:`_CONTROL`).
+PlainText = Annotated[str, AfterValidator(_no_control_characters)]
+#: A password with no NUL.
+NoNulText = Annotated[str, AfterValidator(_no_nul)]
+
 #: The one answer "forgot password" ever gives (FR-E2): the same sentence and
 #: status whether or not an active account has the address.
 FORGOT_ACCEPTED = "If an active account has that address, a reset link is on its way."
@@ -101,12 +137,13 @@ class LoginRequest(BaseModel):
     # probe, and answering 422 is cheaper than silently ignoring it.
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=1, max_length=MAX_EMAIL_LENGTH)
+    email: PlainText = Field(min_length=1, max_length=MAX_EMAIL_LENGTH)
     #: Deliberately *not* `max_length`-bounded. Pydantic's 422 for a length
     #: violation echoes the offending value back in `input`, which would put
     #: the caller's password in the response body and in any log that keeps
     #: bodies. The length is checked in the handler instead (see `login`).
-    password: str = Field(min_length=1)
+    #: Parsed by hand (:func:`parse_body`) so no 422 echoes either field.
+    password: NoNulText = Field(min_length=1)
 
 
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
@@ -250,16 +287,20 @@ async def check_credentials(
     summary="Sign in with email and password",
     responses={
         401: {"description": INVALID_CREDENTIALS},
+        422: {"description": "malformed body (never echoed back)"},
         429: {"description": RATE_LIMITED},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": LoginRequest.model_json_schema()}},
+        }
     },
 )
 async def login(
-    body: LoginRequest,
-    request: Request,
-    response: Response,
-    session: SessionDep,
-    settings: SettingsDep,
+    request: Request, response: Response, session: SessionDep, settings: SettingsDep
 ) -> User:
+    body = await parse_body(request, LoginRequest)
     user = await check_credentials(request, session, body.email, body.password)
     issued = await create_session(
         session,
@@ -312,14 +353,14 @@ class TokenRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=1, max_length=MAX_EMAIL_LENGTH)
+    email: PlainText = Field(min_length=1, max_length=MAX_EMAIL_LENGTH)
     #: Not length-bounded, like :class:`LoginRequest`'s (see there).
-    password: str = Field(min_length=1)
+    password: NoNulText = Field(min_length=1)
     #: The device's own UUID (version 4), the one it also reports holdings
     #: under. Any spelling :class:`uuid.UUID` accepts; stored canonical.
     device_id: str = Field(min_length=32, max_length=45)
     #: What the device calls itself, shown in the signed-in sessions list.
-    label: str | None = Field(default=None, max_length=SESSION_LABEL_LENGTH)
+    label: PlainText | None = Field(default=None, max_length=SESSION_LABEL_LENGTH)
 
     @field_validator("device_id")
     @classmethod
@@ -350,17 +391,23 @@ class TokenOut(BaseModel):
 NO_STORE: Final[dict[str, str]] = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 
-async def _token_request(request: Request) -> TokenRequest:
-    """The body as a :class:`TokenRequest`, or a 422 that carries no input."""
+_JSON_INVALID: Final = [{"type": "json_invalid", "loc": ("body",), "msg": "JSON decode error"}]
+
+
+async def parse_body[M: BaseModel](request: Request, model: type[M]) -> M:
+    """The JSON body as ``model``, or a 422 that carries no input.
+
+    For the credential routes (``/login``, ``/token``): FastAPI's own 422
+    echoes each offending value back as ``input`` (and a missing field's error
+    the whole object, password included). Malformed JSON, nested too deep to
+    decode (``RecursionError``), is the same ``json_invalid`` 422 as any other.
+    """
     try:
         raw: Any = await request.json()
-    except ValueError:
-        raise RequestValidationError(
-            [{"type": "json_invalid", "loc": ("body",), "msg": "JSON decode error"}],
-            body=None,
-        ) from None
+    except ValueError, RecursionError:
+        raise RequestValidationError(_JSON_INVALID, body=None) from None
     try:
-        return TokenRequest.model_validate(raw)
+        return model.model_validate(raw)
     except ValidationError as exc:
         errors = [
             {**error, "loc": ("body", *error["loc"])}
@@ -395,7 +442,7 @@ async def issue_token(
     is stored. A new token for the same user and device ends that device's
     previous session, so a reinstall does not pile up rows.
     """
-    body = await _token_request(request)
+    body = await parse_body(request, TokenRequest)
     user = await check_credentials(request, session, body.email, body.password)
     issued = await create_device_session(
         session,
@@ -412,7 +459,7 @@ async def issue_token(
     )
 
 
-def _forget_refresh(request: Request) -> None:
+def forget_refresh(request: Request) -> None:
     """Drop a pending cookie refresh: the session it would refresh is gone."""
     setattr(request.state, SESSION_REFRESHED_UNTIL, None)
 
@@ -433,7 +480,7 @@ async def end_token(request: Request, user: OptionalUser, session: SessionDep) -
     if user is not None and session_id is not None:
         await delete_session_by_id(session, session_id)
         await session.commit()
-        _forget_refresh(request)
+        forget_refresh(request)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -492,7 +539,7 @@ async def sessions_revoke(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SESSION_NOT_FOUND)
     await session.commit()
     if ended == getattr(request.state, SESSION_ID, None):
-        _forget_refresh(request)
+        forget_refresh(request)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -736,6 +783,7 @@ async def change_password(
 __all__ = [
     "BAD_DEVICE_ID",
     "CHANGE_RATE_LIMITED",
+    "CONTROL_CHARACTERS",
     "FORGOT_ACCEPTED",
     "FORGOT_RATE_LIMITED",
     "INVALID_CREDENTIALS",
@@ -750,6 +798,8 @@ __all__ = [
     "TokenOut",
     "TokenRequest",
     "check_credentials",
+    "forget_refresh",
+    "parse_body",
     "check_reset_rate_limit",
     "SessionRefreshMiddleware",
     "clear_session_cookie",

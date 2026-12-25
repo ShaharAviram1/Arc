@@ -125,15 +125,17 @@ def bearer_token(request: Request) -> str | None:
     scheme, so the caller still treats the request as bearer-authenticated
     and refuses it rather than falling back to the cookie. Any other scheme
     (``Basic`` from a proxy, say) is not ours and is ignored. The scheme is
-    case-insensitive (RFC 9110 §11.1).
+    case-insensitive (RFC 9110 §11.1), and any run of whitespace (a tab,
+    several spaces) separates it from the token: ``Bearer\t<token>`` is still
+    the Bearer scheme, so the cookie is still ignored.
     """
     header = request.headers.get("authorization")
     if header is None:
         return None
-    scheme, _, credentials = header.strip().partition(" ")
-    if scheme.lower() != "bearer":
+    parts = header.split(maxsplit=1)
+    if not parts or parts[0].lower() != "bearer":
         return None
-    return credentials.strip()
+    return parts[1].strip() if len(parts) == 2 else ""
 
 
 async def get_optional_user(
