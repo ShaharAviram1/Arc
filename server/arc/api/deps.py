@@ -8,6 +8,7 @@ Three levels of access, used as annotations on a route or as a router-wide
 * :data:`AdminUser` — additionally 403 ``admin required`` for a non-admin.
 
 Every ``/api`` route except ``/api/health``, the login/logout pair, the
+device sign-in ``POST /api/auth/token`` (M23), the
 two public invite routes and, since M22, the public password routes
 (``/api/auth/options``, ``/api/auth/password/forgot`` and the two
 ``/api/auth/password/reset/{token}`` routes) takes one of the latter two
@@ -23,7 +24,6 @@ at the edge, so an out-of-range id is a 422 before any query is built.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated, Final
 
 from fastapi import Depends, HTTPException, Request, status
@@ -31,26 +31,33 @@ from fastapi import Path as PathParam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
-from arc.core.security import hash_token
 from arc.db import get_session
-from arc.models import User, UserRole
-from arc.services.auth import COOKIE_NAME, resolve_session
+from arc.models import SessionKind, User, UserRole
+from arc.services.auth import COOKIE_NAME, resolve_token
 from arc.services.catalog import CatalogService
 
 NOT_AUTHENTICATED = "not authenticated"
 ADMIN_REQUIRED = "admin required"
 
 #: ``request.state`` attribute set to the new expiry when this request slid a
-#: session's row forward. Read by
-#: :class:`arc.api.csrf.SessionRefreshMiddleware`, which re-issues the cookie.
+#: *browser* session's row forward through the cookie. Read by
+#: :class:`arc.api.auth.SessionRefreshMiddleware`, which re-issues the cookie.
 SESSION_REFRESHED_UNTIL = "session_refreshed_until"
 
 #: ``request.state`` attribute holding the id (``sha256`` of the token) of the
 #: session this request was authenticated by, once :func:`get_optional_user`
 #: has resolved one. M22 (FR-E4): changing a password ends every *other*
 #: session, and this is how the route knows which one is its own without
-#: reading the cookie itself — a later token sign-in (M23) sets it the same way.
+#: reading the cookie itself. A device session (M23), by bearer or cookie, sets
+#: it the same way.
 SESSION_ID = "auth_session_id"
+
+#: ``request.state`` attribute set to ``True`` when the request carried an
+#: ``Authorization: Bearer`` header (M23). Read by
+#: :class:`arc.api.auth.SessionRefreshMiddleware`, which then never sets a
+#: cookie: the token is the app's, and a cookie would hand it a second,
+#: ambient credential.
+AUTH_VIA_BEARER = "auth_via_bearer"
 
 #: Marker for "the cookie has not been looked up yet on this request".
 _UNSET = object()
@@ -111,38 +118,87 @@ def get_catalog(request: Request) -> CatalogService:
 CatalogDep = Annotated[CatalogService, Depends(get_catalog)]
 
 
+def bearer_token(request: Request) -> str | None:
+    """The token of an ``Authorization: Bearer <token>`` header, else ``None``.
+
+    ``""`` (not ``None``) for a Bearer header with nothing usable after the
+    scheme, so the caller still treats the request as bearer-authenticated
+    and refuses it rather than falling back to the cookie. Any other scheme
+    (``Basic`` from a proxy, say) is not ours and is ignored. The scheme is
+    case-insensitive (RFC 9110 §11.1).
+    """
+    header = request.headers.get("authorization")
+    if header is None:
+        return None
+    scheme, _, credentials = header.strip().partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return credentials.strip()
+
+
 async def get_optional_user(
     request: Request, session: SessionDep, settings: SettingsDep
 ) -> User | None:
-    """Resolve the session cookie once per request, caching on ``request.state``.
+    """Resolve the caller's session once per request, caching on ``request.state``.
+
+    Two channels carry a token (M23, architecture.md §5 "device sessions"):
+
+    * ``Authorization: Bearer <token>`` — the native app. Accepted **only** for
+      a ``device`` session: a browser session's token (a stolen cookie value)
+      sent as a bearer is refused, so the header is no way to replay a cookie.
+      When a Bearer header is present it is the only credential looked at: the
+      cookie is ignored, even if the bearer fails, so a request is never
+      silently signed in as somebody other than the bearer says.
+    * the ``arc_session`` cookie — the browser, and also AVPlayer, which
+      carries the app's *device* token as this cookie because it cannot set
+      headers. Any kind is accepted here.
 
     The cache matters because a route can depend on this transitively more
     than once (``AdminUser`` on the router *and* ``CurrentUser`` on the
     handler); without it each would be a separate query, and each could
     separately extend the session's expiry.
 
-    When the session *is* extended, the new expiry is recorded on
+    When a **browser** session is extended, the new expiry is recorded on
     ``request.state`` so the cookie can be re-issued with a matching
-    ``Max-Age`` on the way out (:data:`SESSION_REFRESHED_UNTIL`).
+    ``Max-Age`` on the way out (:data:`SESSION_REFRESHED_UNTIL`). A device
+    session never is: its cookie (AVPlayer's) is the app's to set, and a
+    bearer-authenticated response must carry no ``Set-Cookie`` at all
+    (:data:`AUTH_VIA_BEARER`).
     """
     cached = getattr(request.state, "auth_user", _UNSET)
     if cached is not _UNSET:
         return cached  # type: ignore[return-value]
 
-    def refreshed(until: datetime) -> None:
-        setattr(request.state, SESSION_REFRESHED_UNTIL, until)
+    bearer = bearer_token(request)
+    if bearer is not None:
+        setattr(request.state, AUTH_VIA_BEARER, True)
+        resolved = await resolve_token(
+            session,
+            bearer,
+            ttl=settings.session_ttl,
+            device_ttl=settings.device_session_ttl,
+            require_kind=SessionKind.DEVICE,
+        )
+    else:
+        resolved = await resolve_token(
+            session,
+            request.cookies.get(COOKIE_NAME),
+            ttl=settings.session_ttl,
+            device_ttl=settings.device_session_ttl,
+        )
 
-    token = request.cookies.get(COOKIE_NAME)
-    user = await resolve_session(
-        session,
-        token,
-        ttl=settings.session_ttl,
-        on_extend=refreshed,
-    )
-    request.state.auth_user = user
-    if user is not None and token:
-        setattr(request.state, SESSION_ID, hash_token(token))
-    return user
+    if resolved is None:
+        request.state.auth_user = None
+        return None
+    request.state.auth_user = resolved.user
+    setattr(request.state, SESSION_ID, resolved.session_id)
+    if (
+        bearer is None
+        and resolved.kind is SessionKind.BROWSER
+        and resolved.extended_until is not None
+    ):
+        setattr(request.state, SESSION_REFRESHED_UNTIL, resolved.extended_until)
+    return resolved.user
 
 
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]
@@ -174,6 +230,7 @@ AdminUser = Annotated[User, Depends(get_admin_user)]
 
 __all__ = [
     "ADMIN_REQUIRED",
+    "AUTH_VIA_BEARER",
     "MAX_ID",
     "MIN_ID",
     "NOT_AUTHENTICATED",
@@ -191,6 +248,7 @@ __all__ = [
     "SessionDep",
     "SettingsDep",
     "UserId",
+    "bearer_token",
     "get_admin_user",
     "get_app_settings",
     "get_catalog",

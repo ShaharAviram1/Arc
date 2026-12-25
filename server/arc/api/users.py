@@ -1,4 +1,4 @@
-"""User administration (spec §4.10 FR-D1): list, enable, promote.
+"""User administration (spec §4.10 FR-D1): list, enable, promote; end a session (M23).
 
 Admin-only apart from ``PATCH /api/users/me``, which is every account's own
 profile: the timezone the schedule's weekdays are grouped in (FR-C3). It is
@@ -33,10 +33,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.api.admin_email import EMAIL_NOT_CONFIGURED
+from arc.api.auth import SESSION_NOT_FOUND, SessionRef
 from arc.api.deps import AdminUser, CurrentUser, SessionDep, SettingsDep, UserId
 from arc.api.schemas import UserAdminOut, UserOut
 from arc.models import User, UserRole
-from arc.services.auth import count_active_admins, lock_admin_changes
+from arc.services.auth import count_active_admins, lock_admin_changes, revoke_session
 from arc.services.auth import reset as reset_service
 from arc.services.email import names as email_jobs
 from arc.services.email.config import email_configured
@@ -261,6 +262,30 @@ async def create_password_reset(
         expires_at=created.reset.expires_at,
         emailed=False,
     )
+
+
+@router.delete(
+    "/{user_id}/sessions/{ref}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Sign one of an account's sessions out (admin)",
+    responses={404: {"description": f"{USER_NOT_FOUND} / {SESSION_NOT_FOUND}"}},
+)
+async def revoke_user_session(
+    user_id: UserId, ref: SessionRef, admin: AdminUser, session: SessionDep
+) -> Response:
+    """M23: end one browser or device session of ``user_id``.
+
+    404 when the account does not exist, and when ``ref`` is not one of *that*
+    account's sessions (another account's ref included). Ending the admin's own
+    current session is allowed: it is the same as signing out there.
+    """
+    if await session.get(User, user_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=USER_NOT_FOUND)
+    if await revoke_session(session, user_id, ref) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SESSION_NOT_FOUND)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 __all__ = [
