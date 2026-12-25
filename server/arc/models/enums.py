@@ -24,6 +24,15 @@ class UserRole(StrEnum):
     USER = "user"
 
 
+class ResetDelivery(StrEnum):
+    """How a password reset link reaches its user (M22, spec FR-E2, FR-E3)."""
+
+    #: Sent by the ``password_reset_email`` job, which mints the token.
+    EMAIL = "email"
+    #: Shown once to the admin who made it, to pass on by hand.
+    LINK = "link"
+
+
 class EpisodeState(StrEnum):
     """spec §6 — the episode lifecycle.
 

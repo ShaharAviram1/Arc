@@ -1,4 +1,4 @@
-"""Accounts: ``users``, ``invites``, ``sessions`` (architecture.md §4)."""
+"""Accounts: ``users``, ``invites``, ``password_resets``, ``sessions`` (architecture.md §4)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from arc.db import Base
 from arc.models._columns import TZDateTime, bigint_pk, created_at
-from arc.models.enums import UserRole, enum_column
+from arc.models.enums import ResetDelivery, UserRole, enum_column
 
 
 class User(Base):
@@ -69,6 +69,40 @@ class Invite(Base):
     created_at: Mapped[datetime] = created_at()
     expires_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: M22 (spec FR-E3): when the ``invite_email`` job sent the link. An
+    #: emailed invite is created with an unusable placeholder ``token_hash``
+    #: and the job mints the real token (architecture.md §7).
+    sent_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+
+
+class PasswordReset(Base):
+    """One password reset link (M22, spec FR-E2, FR-E3; architecture.md §7).
+
+    Only ``sha256(token)`` is stored, like an invite's. ``token_hash`` is null
+    until a token has been minted: an emailed reset's token is minted by the
+    ``password_reset_email`` job just before it sends, so the raw token never
+    sits anywhere — not in this row, not in the job queue. Single use is a
+    claim ``UPDATE … WHERE used_at IS NULL`` (:mod:`arc.services.auth.reset`).
+    """
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[int] = bigint_pk()
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = created_at()
+    expires_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: When the email carrying the link went out; null for a copied link.
+    sent_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: The admin who made it; null for a self-service "forgot password".
+    #: Indexed so deleting an account does not scan the table.
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    delivery: Mapped[ResetDelivery] = mapped_column(enum_column(ResetDelivery), nullable=False)
 
 
 class Session(Base):
