@@ -8,19 +8,28 @@ import { EpisodeMoreMenu } from '@/components/ReleaseSheet'
 import { TripControl, TripPanel } from '@/components/Trip'
 import {
   Artwork,
+  AspectProbe,
   Button,
   buttonClass,
+  CARD_CLASS,
+  Chip,
   cx,
   EmptyState,
   FIELD_ERROR_CLASS,
   FOCUS_RING,
-  HeroFrame,
+  IconButton,
   inputClass,
   LABEL_CLASS,
+  MAX_BANNER_ASPECT,
   PlayGlyph,
   PosterWash,
+  ProgressBar,
   Shelf,
+  SideCard,
   Skeleton,
+  Stagger,
+  useKnownAspect,
+  type ChipTone,
 } from '@/components/ui'
 import {
   adminErrorMessage,
@@ -61,6 +70,7 @@ import {
   type ListEntry,
 } from '@/lib/anime'
 import { isStatus, useMe } from '@/lib/auth'
+import { useEntrance } from '@/lib/entrance'
 import type { MalSync } from '@/lib/mal'
 import {
   useMarkWatched,
@@ -71,7 +81,7 @@ import {
   type WatchState,
 } from '@/lib/playback'
 import { CHANGEABLE_STATES } from '@/lib/releases'
-import { SEASON_PACKS_PATH } from '@/lib/review'
+import { formatSize, SEASON_PACKS_PATH } from '@/lib/review'
 import {
   KEPT_ELSEWHERE,
   PHASE_LABEL,
@@ -83,18 +93,22 @@ import {
 } from '@/lib/trips'
 import { canPlayTypeHere } from '@/offline/downloads'
 import { canDownloadInApp } from '@/offline/opfs'
-import { useDownload } from '@/offline/useDownloads'
+import { useDownload, useDownloads } from '@/offline/useDownloads'
 import { usePendingWatched } from '@/offline/useOutbox'
 
 /**
- * The show page (spec §5, §4.6 FR-W2, roadmap M3, restyled for M15).
+ * The show page (spec §5, §4.6 FR-W2, roadmap M3; restyled for M15, and for
+ * M22 T8 to the approved mock, `notes/design/m22-mock/Show.dc.html`).
  *
- * The design's grammar: a framed 21:9 hero with the title in it (`HeroFrame`
- * decides between the banner and the poster wash), one white primary action
- * under it, and then the episodes as roomy grouped rows rather than a table.
- * Nothing about what the page *does* moved — the same
- * queries, the same list mutations, the same per-episode controls — only where
- * the controls sit and what they look like.
+ * The M22 grammar: a backdrop header — the show's wide art (or its poster,
+ * washed, when the wide art cannot honestly fill it) behind a dark gradient,
+ * the crisp poster beside a Sora title, the facts as chips and the actions as
+ * pills with the one teal Play — then the episodes as rows on one surface
+ * card (number, still with a progress line, title and sub-line, a state chip,
+ * the row's controls), with side cards beside them on a wide screen and under
+ * them on a phone. Nothing about what the page *does* moved — the same
+ * queries, the same list mutations, the same per-episode controls and their
+ * accessible names — only where the controls sit and what they look like.
  */
 
 const SCORES = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
@@ -146,14 +160,19 @@ const FRANCHISE_LEDE =
  */
 const PILL_WRAP = cx(
   'relative inline-flex flex-col items-start',
-  "after:pointer-events-none after:absolute after:top-6 after:right-[18px] after:-translate-y-1/2 after:text-[13px] after:leading-none after:text-[var(--arc-text-muted)] after:content-['⌄']",
-  '[&_option]:bg-[var(--arc-bg)] [&_option]:text-[var(--arc-text)]',
+  // The chevron: two borders of a small square, turned (M22 mock's ⌄).
+  "after:pointer-events-none after:absolute after:top-6 after:right-[20px] after:h-[7px] after:w-[7px] after:-translate-y-[70%] after:rotate-45 after:border-r-2 after:border-b-2 after:border-current after:text-soft after:content-['']",
+  '[&_option]:bg-surface [&_option]:text-text',
 )
 
-/** The pill itself, for the one select this page owns outright. */
+/**
+ * The pill itself, for the one select this page owns outright: the glass
+ * pill's fill and hairline without its blur (a select is drawn by the
+ * browser, and the header's pills already carry the one blur they need).
+ */
 const PILL_SELECT = cx(
-  'h-12 cursor-pointer appearance-none rounded-full border-[0.5px] border-[var(--arc-border-strong)]',
-  'bg-[var(--arc-surface-raised)] pr-[44px] pl-[22px] text-[16px] text-[var(--arc-text)]',
+  'h-12 cursor-pointer appearance-none rounded-full border-[0.5px] border-hairline-strong',
+  'bg-glass-raised pr-[46px] pl-[22px] text-[16px] font-semibold text-text',
   'disabled:cursor-not-allowed disabled:opacity-60',
   FOCUS_RING,
 )
@@ -162,9 +181,9 @@ const PILL_SELECT = cx(
 const PILL_WRAP_FORCED = cx(
   PILL_WRAP,
   '[&_select]:h-12! [&_select]:w-auto! [&_select]:cursor-pointer [&_select]:appearance-none',
-  '[&_select]:rounded-full! [&_select]:border-[0.5px]! [&_select]:border-[var(--arc-border-strong)]!',
-  '[&_select]:bg-[var(--arc-surface-raised)]! [&_select]:py-0! [&_select]:pr-[44px]! [&_select]:pl-[22px]!',
-  '[&_select]:text-[16px]! [&_select]:text-[var(--arc-text)]!',
+  '[&_select]:rounded-full! [&_select]:border-[0.5px]! [&_select]:border-hairline-strong!',
+  '[&_select]:bg-glass-raised! [&_select]:py-0! [&_select]:pr-[46px]! [&_select]:pl-[22px]!',
+  '[&_select]:text-[16px]! [&_select]:font-semibold! [&_select]:text-text!',
   '[&_select]:outline-offset-2! [&_select]:outline-[var(--arc-focus)]!',
 )
 
@@ -182,8 +201,12 @@ function altTitles(anime: AnimeDetail): string {
   return [...new Set(alternatives)].join(' · ')
 }
 
-/** The row's 16:9 frame, whichever of the three pictures it ends up holding. */
-const ROW_ART = 'w-[96px] shrink-0 sm:w-[152px]'
+/**
+ * The row's 16:9 frame, whichever of the three pictures it ends up holding.
+ * It fills its holder (`data-episode-art`), which sets the width and lays the
+ * progress line flush along its bottom edge.
+ */
+const ROW_ART = 'w-full'
 
 /**
  * The picture beside one episode row, in the order it is worth showing:
@@ -330,7 +353,7 @@ function RefusalToast({
   className?: string
 }) {
   return (
-    <div role="alert" className={cx('text-[13px] text-[var(--arc-error)]', className)}>
+    <div role="alert" className={cx('text-[13px] text-error', className)}>
       <p>{refusal.message}</p>
       {refusal.code === 'demand_cap' ? (
         <OpenDemandLinks open={anime.demand?.open ?? []} className="mt-1" />
@@ -366,18 +389,14 @@ function restingLabel(state: string): string {
   return state === 'not_wanted' ? 'Not fetched' : episodeStateLabel(state)
 }
 
-type StateTone = 'muted' | 'bright' | 'ember' | 'error'
-
-const TONE_CLASS: Record<StateTone, string> = {
-  muted: 'text-[var(--arc-text-muted)]',
-  bright: 'text-[var(--arc-text)]',
-  ember: 'text-[var(--arc-ember)]',
-  error: 'text-[var(--arc-error)]',
-}
-
 interface EpisodeState {
   label: string
-  tone: StateTone
+  /**
+   * The state chip's tone (M22): teal for an offer, amber for work in flight
+   * and for tonight, quiet for a resting state, the error hue for a failure.
+   * The words always say it too — no state is told by colour alone.
+   */
+  tone: ChipTone
   /** 0–100 while a transfer or a transcode is running; null otherwise (FR-A7). */
   percent: number | null
   /** What the percentage is measuring, for a screen reader with no badge to read. */
@@ -397,12 +416,12 @@ interface EpisodeState {
  * everything, as it always did.
  */
 function episodeState(episode: EpisodeOut, tz?: string): EpisodeState {
-  const quiet = { tone: 'muted' as StateTone, percent: null, progressLabel: '' }
+  const quiet = { tone: 'soon' as ChipTone, percent: null, progressLabel: '' }
 
   if (episode.state === 'failed' || episode.state === 'unavailable') {
     return {
       label: episodeStateLabel(episode.state),
-      tone: 'error',
+      tone: 'failed',
       percent: null,
       progressLabel: '',
     }
@@ -413,23 +432,23 @@ function episodeState(episode: EpisodeOut, tz?: string): EpisodeState {
   if (percent !== null) {
     return {
       label: `${episodeStateLabel(episode.state)} ${String(percent)}%`,
-      tone: 'muted',
+      tone: 'arriving',
       percent,
       progressLabel: episode.state === 'preparing' ? 'Preparing' : 'Acquisition progress',
     }
   }
   if (!episode.aired) {
     return airsToday(episode.air_at, tz)
-      ? { label: 'Airs tonight', tone: 'ember', percent: null, progressLabel: '' }
+      ? { label: 'Airs tonight', tone: 'airing', percent: null, progressLabel: '' }
       : { label: 'Not yet aired', ...quiet }
   }
   if (episode.state === 'ready') {
-    // Bright only while it is an offer. On a watched row the file being here
+    // Teal only while it is an offer. On a watched row the file being here
     // is a fact, not an invitation, and the control beside it already says the
     // viewer has seen it.
     return {
       label: 'Ready to play',
-      tone: episode.watched ? 'muted' : 'bright',
+      tone: episode.watched ? 'watched' : 'ready',
       percent: null,
       progressLabel: '',
     }
@@ -465,10 +484,10 @@ function tripEpisodeState(
   if (episode.state === 'ready') return null
   if (trip !== undefined) {
     if (onDevice)
-      return { label: 'On this device', tone: 'bright', percent: null, progressLabel: '' }
+      return { label: 'On this device', tone: 'on-device', percent: null, progressLabel: '' }
     // A trip another device keeps (owner, 2026-10-30): nothing of it comes here.
     if (elsewhere)
-      return { label: `Trip · ${KEPT_ELSEWHERE}`, tone: 'muted', percent: null, progressLabel: '' }
+      return { label: `Trip · ${KEPT_ELSEWHERE}`, tone: 'soon', percent: null, progressLabel: '' }
     const moving = trip.phase === 'downloading' || trip.phase === 'preparing'
     const percent =
       moving && trip.progress !== null
@@ -477,13 +496,19 @@ function tripEpisodeState(
     return {
       label: `Trip · ${PHASE_LABEL[trip.phase]}${percent === null ? '' : ` ${String(percent)}%`}`,
       tone:
-        trip.phase === 'available' ? 'bright' : trip.phase === 'unavailable' ? 'error' : 'muted',
+        trip.phase === 'available'
+          ? 'ready'
+          : trip.phase === 'unavailable'
+            ? 'failed'
+            : moving
+              ? 'arriving'
+              : 'soon',
       percent,
       progressLabel: 'Trip progress',
     }
   }
   if (episode.trip_only === true) {
-    return { label: NOT_FOR_STREAMING, tone: 'muted', percent: null, progressLabel: '' }
+    return { label: NOT_FOR_STREAMING, tone: 'soon', percent: null, progressLabel: '' }
   }
   return null
 }
@@ -758,7 +783,7 @@ function ProblemHint({ label, reason }: { label: string; reason: string }) {
       role="img"
       title={reason}
       aria-label={`${label}: ${reason}`}
-      className="ml-1.5 cursor-help text-[13px] text-[var(--arc-text-muted)]"
+      className="cursor-help text-[13px] leading-none"
     >
       ⓘ
     </span>
@@ -781,12 +806,12 @@ function RetryTranscode({ animeId, episodeId }: { animeId: number; episodeId: nu
         onClick={() => {
           retry.mutate({ animeId, episodeId })
         }}
-        className={buttonClass('chip', 'px-4 text-[13px]')}
+        className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
       >
         Retry
       </button>
       {retry.isError ? (
-        <span role="alert" className="text-[13px] text-[var(--arc-error)]">
+        <span role="alert" className="text-[13px] text-error">
           {RETRY_FAILED}
         </span>
       ) : null}
@@ -994,34 +1019,47 @@ const FETCHING_ON_REQUEST = 'Fetching on request'
 const REQUESTED = 'Requested'
 
 /**
- * "Fetching on request" (or "Requested" on a ready row) and its ✕ (owner
- * decision 2, 2026-11-03). A demand stays open until the episode is finished
- * or goes stale, ready or not, and counts toward the cap all that time, so
- * every demanded row offers the ✕: it withdraws the demand (`DELETE
+ * "Fetching on request" (or "Requested" on a ready row): the demand's state
+ * chip (owner decision 2, 2026-11-03; M22 puts it in an amber-outlined chip).
+ * A demand stays open until the episode is finished or goes stale, ready or
+ * not, and counts toward the cap all that time, so every demanded row carries
+ * it, and the row's ✕ ({@link WithdrawDemand}) beside the other controls.
+ */
+function DemandedChip({ episode }: { episode: EpisodeOut }) {
+  return <Chip tone="demand">{episode.state === 'ready' ? REQUESTED : FETCHING_ON_REQUEST}</Chip>
+}
+
+/** The ✕ glyph, drawn so it inherits `currentColor`. */
+function CloseGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5 fill-none stroke-current">
+      <path d="M6 6l12 12M18 6 6 18" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/**
+ * The demanded row's ✕: withdraws the demand (`DELETE
  * /api/episodes/{id}/demand`) and the page refetches, so the row and the
  * cap's count follow the server.
  */
-function DemandedNote({ animeId, episode }: { animeId: number; episode: EpisodeOut }) {
+function WithdrawDemand({ animeId, episode }: { animeId: number; episode: EpisodeOut }) {
   const withdraw = useWithdrawDemand()
   return (
-    <span className="relative z-10 flex flex-col items-start gap-1 sm:items-end">
-      <span className="inline-flex items-center gap-2 text-[13px] text-[var(--arc-text-muted)]">
-        {episode.state === 'ready' ? REQUESTED : FETCHING_ON_REQUEST}
-        <button
-          type="button"
-          disabled={withdraw.isPending}
-          aria-label={`Withdraw the request for episode ${String(episode.number)}`}
-          title="Withdraw the request"
-          onClick={() => {
-            withdraw.mutate({ episodeId: episode.id, animeId })
-          }}
-          className={cx('leading-none hover:text-[var(--arc-text)]', FOCUS_RING)}
-        >
-          ✕
-        </button>
-      </span>
+    <span className="flex flex-col items-end gap-1">
+      <IconButton
+        variant="ghost"
+        icon={<CloseGlyph />}
+        disabled={withdraw.isPending}
+        label={`Withdraw the request for episode ${String(episode.number)}`}
+        title="Withdraw the request"
+        className="border-[0.5px] border-hairline-strong"
+        onClick={() => {
+          withdraw.mutate({ episodeId: episode.id, animeId })
+        }}
+      />
       {withdraw.isError ? (
-        <span role="alert" className="text-[13px] text-[var(--arc-error)]">
+        <span role="alert" className="text-[13px] text-error">
           {WITHDRAW_FAILED}
         </span>
       ) : null}
@@ -1030,19 +1068,51 @@ function DemandedNote({ animeId, episode }: { animeId: number; episode: EpisodeO
 }
 
 /**
- * One episode (spec §6).
+ * The row's Play: teal on the episode the header offers, the toolbar pill
+ * everywhere else — not the glass one, whose blur would be one per row.
+ */
+function rowPlayVariant(primary: boolean): 'primary' | 'chip' {
+  return primary ? 'primary' : 'chip'
+}
+
+/**
+ * The look of the row's Play pill on a row that plays: not a control of its
+ * own (the whole row is the link, through the title's overlay), so it is
+ * hidden from assistive tech and lets a press fall through to that overlay.
+ */
+function PlayPillLook({ primary }: { primary: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-play-pill=""
+      className={buttonClass(rowPlayVariant(primary), 'pointer-events-none text-[14px]', {
+        size: 'md',
+      })}
+    >
+      <PlayGlyph />
+      Play
+    </span>
+  )
+}
+
+/**
+ * One episode (spec §6), as a row of the episode card (M22 T8).
  *
  * Every aired episode is a target (M21, FR-A14): a ready one plays, and one
  * that is not ready yet (`fetchable`) opens the player with the demand flag
- * and has a Play chip — the player asks the server for it and waits. An
+ * and has a Play pill — the player asks the server for it and waits. An
  * un-aired row is inert. When the page's `demand.refusal` applies to the row
  * (the cap, acquisition paused, storage held), a press says the server's
  * sentence in the row and does not navigate.
  *
  * The whole row is the target when the episode is playable — an overlay on the
- * title link rather than a row-wide `<Link>`, because the row also holds a
- * button and an anchor may not contain one. A row with nothing to play is not
- * a control at all: no hover fill, no focus stop, nothing to click.
+ * title link rather than a row-wide `<Link>`, because the row also holds
+ * buttons and an anchor may not contain one. A row with nothing to play is not
+ * a control at all: no hover light, no focus stop, nothing to click.
+ *
+ * The row is its own stacking context (`z-0`), so the hover light can sit
+ * under its words, and it rises above the rows after it while one of its
+ * menus is open, so the menu is never drawn under them.
  */
 function EpisodeRow({
   anime,
@@ -1051,6 +1121,8 @@ function EpisodeRow({
   canDownload,
   timezone,
   trip,
+  primary = false,
+  grow = true,
 }: {
   anime: AnimeDetail
   episode: EpisodeOut
@@ -1064,6 +1136,10 @@ function EpisodeRow({
    * offers nothing to keep.
    */
   trip?: { id: number; episode: TripEpisode; elsewhere?: boolean; neutral?: boolean }
+  /** The episode the header's Play offers: its row's Play is the teal one too. */
+  primary?: boolean
+  /** Whether the row's progress line grows in (`useEntrance`). */
+  grow?: boolean
 }) {
   const record = useDownload(episode.id)
   const onDevice = canDownload && record?.state === 'downloaded'
@@ -1081,40 +1157,87 @@ function EpisodeRow({
     event.preventDefault()
     setRefused(refusal)
   }
-  const title = episode.title ?? `Episode ${String(episode.number)}`
+  const number = String(episode.number)
+  const title = episode.title ?? `Episode ${number}`
   const state =
     tripEpisodeState(episode, trip?.episode, onDevice, trip?.elsewhere === true) ??
     episodeState(episode, timezone)
   const problem = episodeProblem(episode)
+  const live = playable || fetchable
+  // The number has its own column, so the title says it only to a screen
+  // reader — the link's name stays "1. The Journey's End".
+  // (The space sits outside the hidden span: a name is computed from each
+  // child's own trimmed text, so inside it the space would be lost.)
+  const titleText = (
+    <>
+      <span className="sr-only">{`${number}.`}</span> {title}
+    </>
+  )
 
   return (
     <div
+      data-episode-row={episode.number}
       className={cx(
-        // On a phone the right-hand group drops to a line of its own under the
-        // title, state at the left and the actions at the right; from `sm` up
-        // it is one row, everything level.
-        'relative flex w-full flex-wrap items-center gap-x-4 gap-y-3 rounded-row p-3.5 transition-colors duration-200 sm:flex-nowrap sm:gap-x-5',
-        playable || fetchable ? 'hover:bg-[var(--arc-surface-hover)]' : '',
+        // Phone: number, still and words on the first line, the controls on a
+        // line of their own under them; from `sm` up, one line.
+        'relative z-0 flex min-h-[76px] flex-wrap items-center gap-x-3 gap-y-2.5 px-3.5 py-3 has-[[data-offline-menu]]:z-30 sm:flex-nowrap sm:gap-x-4 sm:px-5',
+        live &&
+          "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-white before:opacity-0 before:transition-opacity before:duration-200 before:content-[''] hover:before:opacity-[0.04]",
       )}
     >
-      <EpisodeArt anime={anime} episode={episode} />
+      <span
+        aria-hidden="true"
+        className={cx(
+          'w-6 shrink-0 font-display text-[16px] font-semibold tabular-nums sm:w-8 sm:text-[18px]',
+          episode.aired ? 'text-text' : 'text-muted',
+        )}
+      >
+        {number.padStart(2, '0')}
+      </span>
+
+      <div
+        data-episode-art=""
+        className="relative w-[88px] shrink-0 overflow-hidden rounded-still sm:w-[112px]"
+      >
+        <EpisodeArt anime={anime} episode={episode} />
+        {state.percent !== null ? (
+          <ProgressBar
+            value={state.percent / 100}
+            label={state.progressLabel}
+            valueText={`${String(state.percent)}%`}
+            variant="arriving"
+            tone="amber"
+            grow={grow}
+            className="absolute inset-x-0 bottom-0"
+          />
+        ) : episode.watched ? (
+          // Seen: the still's line is full. Decorative — the Watched pill says it.
+          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 bg-accent" />
+        ) : null}
+      </div>
 
       <div className="min-w-0 flex-1">
-        <p className="text-[16px] font-medium text-[var(--arc-text)]">
-          {playable || fetchable ? (
+        <p
+          data-episode-title=""
+          className={cx(
+            'truncate text-[15px] font-semibold sm:text-[16px]',
+            episode.aired ? 'text-text' : 'text-soft',
+          )}
+        >
+          {live ? (
             <Link
               to={`/watch/${String(episode.id)}`}
               state={watchState}
               onClick={guard}
-              className={cx('after:absolute after:inset-0 after:rounded-row', FOCUS_RING)}
+              className={cx('after:absolute after:inset-0', FOCUS_RING)}
             >
-              {`${String(episode.number)}. ${title}`}
+              {titleText}
             </Link>
           ) : (
-            `${String(episode.number)}. ${title}`
+            titleText
           )}
         </p>
-        <p className="mt-1.5 text-[13px] text-[var(--arc-text-muted)]">
+        <p className="mt-0.5 text-[13px] text-muted">
           {episodeMeta(episode, timezone)}
           {episode.air_at_estimated ? (
             <span title={ESTIMATED_HINT} className="ml-1.5 italic">
@@ -1122,8 +1245,22 @@ function EpisodeRow({
             </span>
           ) : null}
         </p>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span
+            className="inline-flex max-w-full"
+            title={state.label === NOT_FOR_STREAMING ? NOT_FOR_STREAMING_HINT : state.label}
+          >
+            <Chip tone={state.tone} className="max-w-full">
+              <span className="truncate">{state.label}</span>
+              {problem === null ? null : (
+                <ProblemHint label={problem.label} reason={problem.reason} />
+              )}
+            </Chip>
+          </span>
+          {episode.demanded === true ? <DemandedChip episode={episode} /> : null}
+        </div>
         {canDownload ? (
-          <OfflineReason episodeId={episode.id} className="mt-1 block text-[13px]" />
+          <OfflineReason episodeId={episode.id} className="mt-1.5 block text-[13px]" />
         ) : null}
         {refused === null ? null : (
           <RefusalToast refusal={refused} anime={anime} className="relative z-10 mt-1.5" />
@@ -1136,69 +1273,38 @@ function EpisodeRow({
             canPin={canDownload}
           />
         ) : null}
+        {episode.awaiting_pick === true && isAdmin ? (
+          <Link
+            to={SEASON_PACKS_PATH}
+            className={cx(
+              'relative z-10 mt-1.5 inline-flex min-h-11 items-center text-[13px] text-soft underline underline-offset-4 hover:text-text sm:min-h-0',
+              FOCUS_RING,
+            )}
+          >
+            Pick the file in Review
+          </Link>
+        ) : null}
       </div>
 
-      <div className="flex w-full items-center gap-4 sm:w-auto sm:shrink-0 sm:gap-5">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 text-left text-[14px] sm:w-[132px] sm:flex-none sm:items-end sm:text-right">
-          <span
-            className={TONE_CLASS[state.tone]}
-            title={state.label === NOT_FOR_STREAMING ? NOT_FOR_STREAMING_HINT : state.label}
-          >
-            <span>{state.label}</span>
-            {problem === null ? null : (
-              <ProblemHint label={problem.label} reason={problem.reason} />
-            )}
-          </span>
-          {state.percent === null ? null : (
-            <span
-              role="progressbar"
-              aria-label={state.progressLabel}
-              aria-valuenow={state.percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuetext={`${String(state.percent)}%`}
-              className="block h-[2px] w-11 overflow-hidden rounded-full bg-[rgba(255,255,255,0.16)]"
-            >
-              <span
-                className="block h-full bg-[var(--arc-text-muted)]"
-                style={{ width: `${String(state.percent)}%` }}
-              />
-            </span>
-          )}
-          {episode.demanded === true ? <DemandedNote animeId={anime.id} episode={episode} /> : null}
-          {episode.awaiting_pick === true && isAdmin ? (
-            <Link
-              to={SEASON_PACKS_PATH}
-              className={cx(
-                'relative z-10 text-[13px] text-[var(--arc-text-muted)] underline underline-offset-4 hover:text-[var(--arc-text)]',
-                FOCUS_RING,
-              )}
-            >
-              Pick the file in Review
-            </Link>
-          ) : null}
-          {episode.state === 'failed' && isAdmin ? (
-            <span className="relative z-10 flex flex-col items-end gap-1.5">
-              <RetryTranscode animeId={anime.id} episodeId={episode.id} />
-            </span>
-          ) : null}
-        </div>
-
-        {/*
-          The row's actions, level with each other: keep offline (FR-S9), then
-          watched. Raised over the row's link overlay, and above the rows after
-          it while the offline menu is open, so the menu is not drawn under them.
-        */}
-        <div className="relative z-10 flex shrink-0 items-center gap-2.5 has-[[data-offline-menu]]:z-30">
+      {/*
+        The row's actions, level with each other: Play, keep offline (FR-S9),
+        watched, the overflow and the demand's ✕. Raised over the row's link
+        overlay. The Play look on a ready row stays under the overlay, so a
+        press on it is a press on the row.
+      */}
+      <div className="flex w-full items-center justify-end gap-2 sm:w-auto sm:shrink-0">
+        {playable ? <PlayPillLook primary={primary} /> : null}
+        <div className="relative z-10 flex items-center gap-2">
           {fetchable ? (
             <Link
               to={`/watch/${String(episode.id)}`}
               state={watchState}
               onClick={guard}
-              aria-label={`Fetch and play episode ${String(episode.number)}`}
+              aria-label={`Fetch and play episode ${number}`}
               title={PLAY_ON_DEMAND_HINT}
-              className={buttonClass('chip', 'text-[var(--arc-text)]')}
+              className={buttonClass(rowPlayVariant(primary), 'text-[14px]', { size: 'md' })}
             >
+              <PlayGlyph />
               Play
             </Link>
           ) : null}
@@ -1218,10 +1324,16 @@ function EpisodeRow({
             />
           ) : null}
           <WatchedControl animeId={anime.id} episode={episode} />
+          {episode.state === 'failed' && isAdmin ? (
+            <RetryTranscode animeId={anime.id} episodeId={episode.id} />
+          ) : null}
           {/* "Change release…" (FR-A13): only for an episode the viewer wants
               and nothing has landed for yet. */}
           {canDownload && episode.wanted_by_me === true && CHANGEABLE_STATES.has(episode.state) ? (
             <EpisodeMoreMenu animeId={anime.id} episodeId={episode.id} number={episode.number} />
+          ) : null}
+          {episode.demanded === true ? (
+            <WithdrawDemand animeId={anime.id} episode={episode} />
           ) : null}
         </div>
       </div>
@@ -1251,6 +1363,19 @@ const OVERRIDE_REMOVE_FAILED = 'Could not clear that.'
  * not on every render, so a background refetch cannot eat half-typed edits;
  * reopening therefore always shows what the server holds.
  */
+/** Three sliders: the rules chip's glyph. */
+function RulesGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current">
+      <path
+        d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4.5v5M8 14.5v5"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 function OverrideControl({ anime }: { anime: AnimeDetail }) {
   const override = anime.override ?? null
   const [open, setOpen] = useState(false)
@@ -1299,28 +1424,31 @@ function OverrideControl({ anime }: { anime: AnimeDetail }) {
     <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
       <div className="flex flex-wrap items-center gap-2.5">
         {open || summary === null ? null : (
-          <span className="text-[13px] text-[var(--arc-text-muted)]">Overrides: {summary}</span>
+          <span className="text-[13px] text-soft">Overrides: {summary}</span>
         )}
+        {/* The admin's rules chip beside the heading (M22): the one control on
+            this page a viewer never sees. */}
         <button
           type="button"
           aria-expanded={open}
-          className={buttonClass('chip', 'px-4 text-[13px]')}
+          className={buttonClass('chip', 'text-[13px]', { size: 'sm', pressed: open })}
           onClick={toggle}
         >
+          <RulesGlyph />
           {OVERRIDE_LABEL}
         </button>
       </div>
 
       {open ? (
         <form
-          className="rounded-card flex w-full flex-col gap-3 border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-4 sm:w-[420px]"
+          className={cx(CARD_CLASS, 'flex w-full flex-col gap-3 p-4 sm:w-[420px] sm:p-5')}
           onSubmit={(event) => {
             event.preventDefault()
             submit()
           }}
         >
           <div>
-            <h3 className="text-[15px] font-semibold text-[var(--arc-text)]">{OVERRIDE_HEADING}</h3>
+            <h3 className="font-display text-[16px] font-semibold text-text">{OVERRIDE_HEADING}</h3>
             <p className="mt-1 text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">
               {OVERRIDE_HINT}
             </p>
@@ -1380,7 +1508,7 @@ function OverrideControl({ anime }: { anime: AnimeDetail }) {
             <button
               type="submit"
               disabled={save.isPending}
-              className={buttonClass('primary', 'px-5 text-[14px]')}
+              className={buttonClass('primary', 'text-[14px]', { size: 'md' })}
             >
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
@@ -1388,7 +1516,7 @@ function OverrideControl({ anime }: { anime: AnimeDetail }) {
               <button
                 type="button"
                 disabled={remove.isPending}
-                className={buttonClass('chip', 'px-4 text-[13px]')}
+                className={buttonClass('chip', 'text-[13px]', { size: 'sm' })}
                 onClick={() => {
                   remove.mutate(anime.id, {
                     onSuccess: () => {
@@ -1423,30 +1551,38 @@ function Episodes({
   isAdmin,
   canDownload,
   timezone,
+  enter,
+  className,
 }: {
   anime: AnimeDetail
   isAdmin: boolean
   canDownload: boolean
   timezone?: string
+  /** Rows rise in (`Stagger`) and progress lines grow: false on a cached first paint. */
+  enter: boolean
+  className?: string
 }) {
   // No "no episode pictures" caption any more (owner, 2026-09-17): a row with
   // no still now falls back to the show's backdrop or its poster, so there is
   // nothing left for the line to explain. `tmdb_mapped` still decides whether
   // the page polls for stills that are on their way (`awaitingStills`).
   const here = useThisDevice()
+  const offered = playableEpisode(anime.episodes)
   return (
-    <section className="mt-14">
+    <section className={cx('flex flex-col gap-4', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
-          Episodes
-        </h2>
+        <h2 className="font-display text-[22px] leading-tight font-semibold text-text">Episodes</h2>
         {/* The one control on this page a viewer never sees (FR-A3, M16). */}
         {isAdmin ? <OverrideControl anime={anime} /> : null}
       </div>
       {anime.episodes.length === 0 ? (
-        <EmptyState className="mt-5" message={NO_EPISODES} />
+        <EmptyState message={NO_EPISODES} />
       ) : (
-        <div className="mt-5 flex flex-col gap-0.5">
+        <Stagger
+          appear={enter}
+          className={cx(CARD_CLASS, 'flex flex-col')}
+          itemClassName="border-b-[0.5px] border-hairline last:border-b-0"
+        >
           {anime.episodes.map((episode) => {
             const tripEpisode = anime.trip?.episodes.find((row) => row.episode_id === episode.id)
             const place =
@@ -1459,6 +1595,8 @@ function Episodes({
                 isAdmin={isAdmin}
                 canDownload={canDownload}
                 timezone={timezone}
+                primary={offered?.id === episode.id}
+                grow={enter}
                 trip={
                   anime.trip === null || anime.trip === undefined || tripEpisode === undefined
                     ? undefined
@@ -1472,9 +1610,114 @@ function Episodes({
               />
             )
           })}
-        </div>
+        </Stagger>
       )}
     </section>
+  )
+}
+
+/** The side cards' words (M22 T8; the mock's Show page). */
+const ON_DEVICE_TITLE = 'On this device'
+const ON_DEVICE_NOTE = 'Kept inside Arc, to watch with no connection.'
+const ON_DEMAND_TITLE = 'Asked for on demand'
+
+/**
+ * "On this device": the copies of this show's episodes this browser holds
+ * (FR-S9), counted from the download manager's own records. Nothing at all
+ * where the browser cannot keep files or holds none of this show.
+ */
+function OnDeviceCard({ anime }: { anime: AnimeDetail }) {
+  const records = useDownloads()
+  if (!canDownloadInApp()) return null
+  const held = Object.values(records).filter(
+    (record) => record.animeId === anime.id && record.state === 'downloaded',
+  )
+  if (held.length === 0) return null
+  const bytes = held.reduce((sum, record) => sum + record.bytes, 0)
+  return (
+    <SideCard title={ON_DEVICE_TITLE}>
+      <p className="text-[15px] text-soft tabular-nums">
+        {`${String(held.length)} ${held.length === 1 ? 'episode' : 'episodes'} of this show, ${formatSize(bytes)}.`}
+      </p>
+      <p className="text-[13px] text-muted">{ON_DEVICE_NOTE}</p>
+    </SideCard>
+  )
+}
+
+/**
+ * "Asked for on demand": the viewer's open demands across every show
+ * (`anime.demand.open`, FR-A14), each a link into the player, and how many of
+ * the cap they use. The ✕ that withdraws one stays on its row and in the
+ * cap's refusal; this card only says where they are.
+ */
+function OnDemandCard({ anime }: { anime: AnimeDetail }) {
+  const demand = anime.demand
+  if (demand === undefined || demand.open.length === 0) return null
+  const used = String(demand.open.length)
+  return (
+    <SideCard title={ON_DEMAND_TITLE}>
+      <p className="text-[15px] text-soft tabular-nums">
+        {demand.max > 0
+          ? `${used} of ${String(demand.max)} in use across your shows.`
+          : `${used} open across your shows.`}
+      </p>
+      <ul className="flex flex-col">
+        {demand.open.map((row) => (
+          <li key={row.episode_id}>
+            <Link
+              to={`/watch/${String(row.episode_id)}`}
+              className={cx(
+                'flex min-h-11 items-center justify-between gap-3 rounded-[10px] text-[15px] text-text hover:text-accent-bright',
+                FOCUS_RING,
+              )}
+            >
+              <span className="min-w-0 truncate">{`${row.title} · Episode ${String(row.number)}`}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </SideCard>
+  )
+}
+
+/**
+ * "Next season": the show's sequel, when Arc has a page for it — one card
+ * that goes there. A sequel the catalogue has not pulled in is left to the
+ * franchise shelf, which says so.
+ */
+function NextSeasonCard({ anime }: { anime: AnimeDetail }) {
+  const sequel = anime.relations.find(
+    (relation) => AFTER.has(relation.relation_type) && relationPage(relation) !== null,
+  )
+  const to = sequel === undefined ? null : relationPage(sequel)
+  if (sequel === undefined || to === null) return null
+  return (
+    <SideCard
+      to={to}
+      eyebrow="Next season"
+      title={sequel.title.preferred}
+      sub={relationKind(sequel)}
+      image={sequel.cover_large_url ?? sequel.cover_url ?? null}
+    />
+  )
+}
+
+/**
+ * The cards beside the episodes (the mock's right column): on a wide screen a
+ * column of its own, on a phone under the episodes. Each card decides whether
+ * it has anything to say; the column renders nothing when none does — the
+ * `empty:hidden` keeps an empty column from taking its share of the row.
+ */
+function SideCards({ anime, signedIn }: { anime: AnimeDetail; signedIn: boolean }) {
+  return (
+    <aside
+      aria-label="About this show"
+      className="flex min-w-0 flex-[1_1_300px] flex-col gap-5 empty:hidden lg:max-w-[360px]"
+    >
+      {signedIn ? <OnDeviceCard anime={anime} /> : null}
+      <OnDemandCard anime={anime} />
+      <NextSeasonCard anime={anime} />
+    </aside>
   )
 }
 
@@ -1485,6 +1728,12 @@ function Episodes({
  */
 function relationKey(relation: AnimeRelation): string {
   return `${relation.relation_type}:${relation.anilist_id ?? '-'}:${relation.mal_id ?? '-'}`
+}
+
+/** Arc's page for a related title, or null when nothing has pulled it in yet. */
+function relationPage(relation: AnimeRelation): string | null {
+  const id = relation.anime_id ?? relation.id
+  return id === null || id === undefined ? null : `/anime/${String(id)}`
 }
 
 /** Drops the parts the catalogue has no answer for, rather than showing gaps. */
@@ -1548,10 +1797,9 @@ function franchiseCards(anime: AnimeDetail): FranchiseCard[] {
   )
 
   function card(relation: AnimeRelation, order: string): FranchiseCard {
-    const id = relation.anime_id ?? relation.id
     return {
       key: relationKey(relation),
-      to: id === null || id === undefined ? null : `/anime/${String(id)}`,
+      to: relationPage(relation),
       title: relation.title.preferred,
       kind: relationKind(relation),
       art: relation.cover_large_url ?? relation.cover_url ?? null,
@@ -1586,11 +1834,11 @@ function FranchiseTile({ card }: { card: FranchiseCard }) {
   return (
     <article className="relative w-[160px]">
       <Artwork url={card.art} shape="key" className="w-full">
-        <span className="absolute top-2.5 left-2.5 inline-flex h-[22px] items-center rounded-full border-[0.5px] border-[var(--arc-border-strong)] bg-[rgba(6,9,14,0.66)] px-[9px] text-[11px] tabular-nums text-white backdrop-blur-chip">
+        <span className="absolute top-2.5 left-2.5 inline-flex h-[22px] items-center rounded-full border-[0.5px] border-hairline-strong bg-[rgba(10,15,13,0.78)] px-[9px] text-[11px] font-semibold tabular-nums text-text">
           {card.order}
         </span>
       </Artwork>
-      <p className="mt-3 text-[15px] leading-tight font-medium text-pretty text-[var(--arc-text)]">
+      <p className="mt-3 text-[15px] leading-tight font-semibold text-pretty text-text">
         {card.to === null ? (
           <span title={card.current ? undefined : UNLINKED_RELATION_HINT}>{card.title}</span>
         ) : (
@@ -1602,7 +1850,7 @@ function FranchiseTile({ card }: { card: FranchiseCard }) {
           </Link>
         )}
       </p>
-      <p className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
+      <p className="mt-1 text-[13px] text-muted">
         {card.current ? `${card.kind === '' ? '' : `${card.kind} · `}This show` : card.kind}
       </p>
     </article>
@@ -1616,7 +1864,7 @@ function Franchise({ anime }: { anime: AnimeDetail }) {
     <Shelf
       title="The franchise, in order"
       lede={FRANCHISE_LEDE}
-      className="mt-16"
+      className="mt-14"
       scrollerClassName="gap-5"
     >
       {franchiseCards(anime).map((card) => (
@@ -1643,20 +1891,18 @@ function MadeBy({ anime }: { anime: AnimeDetail }) {
   if (rows.length === 0) return null
 
   return (
-    <section className="mt-16 max-w-[720px]">
-      <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
-        Made by
-      </h2>
-      <div className="mt-5 flex flex-col">
+    <section className="mt-14 max-w-[720px]">
+      <h2 className="font-display text-[22px] leading-tight font-semibold text-text">Made by</h2>
+      <div className={cx(CARD_CLASS, 'mt-4 flex flex-col px-5')}>
         {rows.map((credit) => (
           <div
             key={`${credit.role}:${credit.name}`}
-            className="flex items-baseline gap-5 border-t-[0.5px] border-[var(--arc-border)] py-3.5"
+            className="flex items-baseline gap-5 border-b-[0.5px] border-hairline py-3.5 last:border-b-0"
           >
-            <span className="w-[190px] shrink-0 text-[15px] text-[var(--arc-text-muted)]">
+            <span className="w-[120px] shrink-0 text-[15px] text-muted sm:w-[190px]">
               {credit.role}
             </span>
-            <span className="min-w-0 flex-1 text-[16px] text-[var(--arc-text)]">{credit.name}</span>
+            <span className="min-w-0 flex-1 text-[16px] text-text">{credit.name}</span>
           </div>
         ))}
       </div>
@@ -1698,6 +1944,24 @@ const PIN_FAILED = 'Could not change “Keep files”. Try again.'
  * keeps the files if anyone has pinned the show; the disk floor (FR-T6) may
  * still evict them as a last resort. A toggle with `aria-pressed`.
  */
+/** A push pin: "Keep files" (the mock's glyph). */
+function PinGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="h-[18px] w-[18px] fill-none stroke-current"
+    >
+      <path
+        d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function PinControl({ anime }: { anime: AnimeDetail }) {
   const setPinned = useSetPinned(anime.id)
   const pinned = anime.pinned === true
@@ -1717,12 +1981,12 @@ function PinControl({ anime }: { anime: AnimeDetail }) {
         }}
       >
         <span className="inline-flex items-center gap-[8px]" aria-hidden="true">
-          {pinned && !setPinned.isPending ? <CheckGlyph /> : null}
+          {setPinned.isPending ? null : pinned ? <CheckGlyph /> : <PinGlyph />}
           {setPinned.isPending ? PIN_WORKING : PIN_LABEL}
         </span>
       </Button>
       {setPinned.isError ? (
-        <p role="alert" className="mt-1.5 text-[13px] text-[var(--arc-error)]">
+        <p role="alert" className="mt-1.5 text-[13px] text-error">
           {PIN_FAILED}
         </p>
       ) : null}
@@ -1826,7 +2090,77 @@ function HeroPlay({
   )
 }
 
-/** The hero, its title block, and the row of actions under it. */
+/**
+ * The header's backdrop (M22 T8): the show's wide art behind the whole
+ * header, under a gradient that darkens toward the words, and fading into the
+ * ground at the bottom.
+ *
+ * Which art is the M15 frame's rule, kept (owner, 2026-09-12/13; see
+ * `HeroFrame`): a TMDB backdrop (16:9 by construction) or a banner no wider
+ * than {@link MAX_BANNER_ASPECT} fills it on the first render; a banner of
+ * unknown shape is measured off-frame first (`AspectProbe`); anything else —
+ * an AniList strip, no wide art at all — gets the poster blurred past
+ * recognition and darkened as a colour wash, never the poster stretched.
+ * Decorative throughout: the crisp poster beside the title is the picture.
+ */
+function HeroBackdrop({ anime }: { anime: AnimeDetail }) {
+  const wide = heroArt(anime)
+  const art = wide.url
+  const known = useKnownAspect(art)
+  const aspect = wide.aspect ?? known
+  const fills = art !== null && aspect !== null && aspect <= MAX_BANNER_ASPECT
+  const wash = fills ? null : (keyVisual(anime) ?? art)
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        data-hero-layer=""
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      >
+        {fills ? (
+          <img
+            src={art}
+            alt=""
+            loading="eager"
+            decoding="async"
+            data-hero-art=""
+            className="h-full w-full object-cover object-[center_30%]"
+          />
+        ) : wash === null ? null : (
+          <img
+            src={wash}
+            alt=""
+            aria-hidden="true"
+            loading="eager"
+            decoding="async"
+            data-hero-backdrop=""
+            className="h-full w-full scale-125 object-cover opacity-50 blur-[40px]"
+          />
+        )}
+        {/* Dark toward the words: across the header from the left on a wide
+            screen, over all of it on a phone, where the words run full width. */}
+        <div className="absolute inset-0 bg-[rgba(10,15,13,0.62)] sm:bg-[linear-gradient(90deg,var(--arc-ground)_0%,rgba(10,15,13,0.86)_42%,rgba(10,15,13,0.2)_85%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-[55%] bg-[linear-gradient(180deg,rgba(10,15,13,0)_0%,var(--arc-ground)_100%)]" />
+      </div>
+      {/* The probe reports into the store `useKnownAspect` reads, so the
+          answer outlives this mount. */}
+      {art !== null && aspect === null ? <AspectProbe url={art} /> : null}
+    </>
+  )
+}
+
+/** "TV · Releasing": the header's eyebrow, from what the catalogue knows. */
+function eyebrow(anime: AnimeDetail): string {
+  return joinParts([anime.format, anime.status === null ? null : humanize(anime.status)])
+}
+
+/**
+ * The backdrop header (M22 T8; the mock's Show page): the poster beside the
+ * Sora title, the facts as chips and lines, and the pill actions — Play next
+ * (the teal one), list status and score, Rewatch, Prepare for a trip, Keep
+ * files — then the notes that explain them.
+ */
 function Hero({
   anime,
   timezone,
@@ -1843,99 +2177,117 @@ function Hero({
   const alternatives = altTitles(anime)
   const entry = anime.list_entry
   const playable = playableEpisode(anime.episodes)
-  // The shape travels with the url: art from `backdrop_url` is 16:9, so the
-  // frame fills on the first render rather than washing the poster until a
-  // probe answers (owner, 2026-09-13).
-  const wide = heroArt(anime)
+  const kicker = eyebrow(anime)
 
   return (
-    <section>
-      <HeroFrame banner={wide.url} bannerAspect={wide.aspect} poster={keyVisual(anime)}>
-        <h1 className="text-[clamp(30px,6vw,44px)] leading-[1.06] font-semibold tracking-[-0.03em] text-pretty text-white">
-          {anime.title.preferred}
-        </h1>
-        {alternatives === '' ? null : (
-          <p className="mt-2 font-jp text-[17px] tracking-[0.02em] text-[rgba(235,239,245,0.78)]">
-            {alternatives}
-          </p>
-        )}
-      </HeroFrame>
+    <section className="relative isolate overflow-hidden rounded-[28px] border-[0.5px] border-hairline bg-[#0C2A2B]">
+      <HeroBackdrop anime={anime} />
 
-      <div className="mt-[22px] flex flex-wrap items-start gap-3">
-        {playable === null ? (
-          <Button disabled>{NOTHING_READY}</Button>
-        ) : (
-          <HeroPlay anime={anime} episode={playable} canDownload={canTrip} />
-        )}
-        <ListStatusControl
-          animeId={anime.id}
-          status={anime.list_status}
-          className={PILL_WRAP_FORCED}
-        />
-        {entry === null ? null : <ScoreControl animeId={anime.id} score={entry.score} />}
-        {canTrip ? <PinControl anime={anime} /> : null}
-        <RewatchControl anime={anime} />
-        {canTrip && !hasTrip && tripBlocked === null ? <TripControl anime={anime} /> : null}
-      </div>
-      {tripBlocked === null ? null : (
-        <p className="mt-2 text-[13px] text-[var(--arc-text-muted)]">{tripBlocked}</p>
-      )}
-
-      {anime.rewatch === null || anime.rewatch === undefined ? null : (
-        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--arc-text-muted)]">
-          <span className="rounded-full border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3 py-1 text-[var(--arc-text)]">
-            {rewatchBadge(anime.rewatch.position, anime.rewatch.total)}
-          </span>
-          <span>{REWATCH_NOTE}</span>
-        </p>
-      )}
-
-      <DormantNote anime={anime} />
-      <WaitingNote anime={anime} />
-
-      {anime.synopsis === null || anime.synopsis === '' ? null : (
-        <p className="mt-[22px] max-w-[74ch] text-[16px] leading-[1.6] whitespace-pre-line text-[rgba(235,239,245,0.85)]">
-          {anime.synopsis}
-        </p>
-      )}
-
-      <p className="mt-3 text-[14px] text-[var(--arc-text-muted)]">{metaLine(anime)}</p>
-
-      {anime.source === null || FALLBACK_NOTICES[anime.source] === undefined ? null : (
-        <p className="mt-1.5 text-[14px] text-[var(--arc-text-muted)]">
-          {FALLBACK_NOTICES[anime.source]}
-        </p>
-      )}
-
-      {anime.next_airing === null ? null : (
-        <p className="mt-1.5 text-[14px] text-[var(--arc-text-muted)]">
-          {`Next episode: ${String(anime.next_airing.episode)} airs ${formatAirDate(anime.next_airing.at, timezone)}`}
-        </p>
-      )}
-
-      {entry === null ? null : (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <p className="text-[14px] text-[var(--arc-text-muted)]">
-            {`Watched ${String(watchedThrough(anime, entry.progress))} / ${anime.episode_count === null ? '?' : String(anime.episode_count)}`}
-          </p>
-          <MalSyncIndicator sync={entry.mal_sync} />
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-5 px-5 pt-6 pb-7 sm:px-8 sm:pt-12 sm:pb-10 lg:px-10 lg:pt-16">
+        {/* The one crisp copy of the poster, at its own 2:3: never stretched. */}
+        <div data-hero-poster="" className="w-[112px] shrink-0 sm:w-[180px] lg:w-[220px]">
+          <Artwork
+            url={keyVisual(anime)}
+            shape="key"
+            radius="hero"
+            eager
+            className="w-full shadow-[0_18px_40px_rgba(0,0,0,0.45)]"
+          />
         </div>
-      )}
 
-      {anime.genres.length === 0 ? null : (
-        <ul className="mt-3.5 flex flex-wrap gap-2">
-          {anime.genres.map((genre) => (
-            <li
-              key={genre}
-              className="rounded-full border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3 py-1 text-[13px] text-[var(--arc-text-muted)]"
-            >
-              {genre}
-            </li>
-          ))}
-        </ul>
-      )}
+        <div className="flex min-w-0 flex-[999_1_420px] flex-col gap-3.5">
+          {kicker === '' ? null : (
+            <p className="text-[13px] font-semibold tracking-[0.12em] text-accent uppercase">
+              {kicker}
+            </p>
+          )}
+          <div>
+            <h1 className="font-display text-[clamp(30px,4.4vw,54px)] leading-[1.05] font-bold tracking-[-0.02em] text-pretty text-text">
+              {anime.title.preferred}
+            </h1>
+            {alternatives === '' ? null : (
+              <p className="mt-2 font-jp text-[16px] tracking-[0.02em] text-soft">{alternatives}</p>
+            )}
+          </div>
 
-      <ExternalLinks anime={anime} />
+          {anime.genres.length === 0 && anime.rewatch == null ? null : (
+            <ul className="flex flex-wrap gap-2">
+              {anime.rewatch === null || anime.rewatch === undefined ? null : (
+                <li>
+                  <Chip tone="rewatch" size="md">
+                    {rewatchBadge(anime.rewatch.position, anime.rewatch.total)}
+                  </Chip>
+                </li>
+              )}
+              {anime.genres.map((genre) => (
+                <li key={genre}>
+                  <Chip tone="neutral" size="md">
+                    {genre}
+                  </Chip>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <p className="text-[14px] text-soft">{metaLine(anime)}</p>
+
+          {anime.synopsis === null || anime.synopsis === '' ? null : (
+            <p className="max-w-[640px] text-[15px] leading-[1.6] whitespace-pre-line text-soft">
+              {anime.synopsis}
+            </p>
+          )}
+
+          <div className="mt-1 flex flex-wrap items-start gap-2.5">
+            {playable === null ? (
+              <Button variant="primary" disabled>
+                {NOTHING_READY}
+              </Button>
+            ) : (
+              <HeroPlay anime={anime} episode={playable} canDownload={canTrip} />
+            )}
+            <ListStatusControl
+              animeId={anime.id}
+              status={anime.list_status}
+              className={PILL_WRAP_FORCED}
+            />
+            {entry === null ? null : <ScoreControl animeId={anime.id} score={entry.score} />}
+            <RewatchControl anime={anime} />
+            {canTrip && !hasTrip && tripBlocked === null ? <TripControl anime={anime} /> : null}
+            {canTrip ? <PinControl anime={anime} /> : null}
+          </div>
+          {tripBlocked === null ? null : <p className="text-[13px] text-muted">{tripBlocked}</p>}
+
+          {anime.rewatch === null || anime.rewatch === undefined ? null : (
+            <p className="text-[13px] text-muted">{REWATCH_NOTE}</p>
+          )}
+
+          <DormantNote anime={anime} />
+          <WaitingNote anime={anime} />
+
+          <div className="flex flex-col gap-1">
+            {anime.source === null || FALLBACK_NOTICES[anime.source] === undefined ? null : (
+              <p className="text-[14px] text-muted">{FALLBACK_NOTICES[anime.source]}</p>
+            )}
+
+            {anime.next_airing === null ? null : (
+              <p className="text-[14px] text-muted">
+                {`Next episode: ${String(anime.next_airing.episode)} airs ${formatAirDate(anime.next_airing.at, timezone)}`}
+              </p>
+            )}
+
+            {entry === null ? null : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <p className="text-[14px] text-muted">
+                  {`Watched ${String(watchedThrough(anime, entry.progress))} / ${anime.episode_count === null ? '?' : String(anime.episode_count)}`}
+                </p>
+                <MalSyncIndicator sync={entry.mal_sync} />
+              </div>
+            )}
+
+            <ExternalLinks anime={anime} />
+          </div>
+        </div>
+      </div>
     </section>
   )
 }
@@ -1949,6 +2301,9 @@ export function Show() {
   const animeId = Number(id)
   const { data: me } = useMe()
   const { data: anime, isPending, isError, isFetching, error, refetch } = useAnime(animeId)
+  // Rows rise in when the show arrives after the first paint, and not when it
+  // was already cached (spec §5 "Motion"); another show is a new view.
+  const enter = useEntrance(anime !== undefined, animeId)
 
   if (!Number.isInteger(animeId) || animeId <= 0) {
     return <NotFoundState />
@@ -1958,7 +2313,7 @@ export function Show() {
     return (
       <>
         <Skeleton shape="hero" />
-        <Skeleton shape="row" count={5} label={null} className="mt-14" />
+        <Skeleton shape="row" count={5} label={null} className="mt-10" />
       </>
     )
   }
@@ -1984,13 +2339,18 @@ export function Show() {
       {me != null && anime.trip !== null && anime.trip !== undefined ? (
         <TripPanel trip={anime.trip} />
       ) : null}
-      <Episodes
-        anime={anime}
-        isAdmin={me?.role === 'admin'}
-        // Off until `me` has loaded rather than flashing on and then away.
-        canDownload={me != null}
-        timezone={timezone}
-      />
+      <div className="mt-10 flex flex-wrap items-start gap-8">
+        <Episodes
+          anime={anime}
+          isAdmin={me?.role === 'admin'}
+          // Off until `me` has loaded rather than flashing on and then away.
+          canDownload={me != null}
+          timezone={timezone}
+          enter={enter}
+          className="min-w-0 flex-[999_1_560px]"
+        />
+        <SideCards anime={anime} signedIn={me != null} />
+      </div>
       <Franchise anime={anime} />
       <MadeBy anime={anime} />
     </div>
@@ -2000,12 +2360,10 @@ export function Show() {
 function NotFoundState() {
   return (
     <section className="max-w-[74ch]">
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
+      <h1 className="font-display text-[40px] leading-[1.08] font-bold tracking-[-0.02em] text-text">
         Show not found
       </h1>
-      <p className="mt-4 text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-        Arc has no anime with that id.
-      </p>
+      <p className="mt-4 text-[16px] leading-[1.55] text-soft">Arc has no anime with that id.</p>
       <Link className={buttonClass('secondary', 'mt-7')} to="/search">
         Back to search
       </Link>
