@@ -1684,13 +1684,13 @@ describe('keeping an episode inside Arc (FR-S9)', () => {
     expect(screen.queryByRole('button', { name: 'Keep episode 1 offline' })).not.toBeInTheDocument()
   })
 
-  it('is offered for a ready episode only', async () => {
+  it('is offered on every aired episode, and on no un-aired one (FR-A17, M22)', async () => {
     pretendOpfs()
     const { manager } = managerHarness()
     manager.setOwner(TEST_USER.id)
     setDownloads(manager)
     // Even a payload that carries a URL for a row that is not ready: the
-    // state is what decides, and the route would 404 it anyway.
+    // state is what decides — a press there is a keep, not a copy request.
     const preparing: AnimeDetail = {
       ...FRIEREN_DETAIL,
       episodes: FRIEREN_DETAIL.episodes.map((episode) =>
@@ -1702,7 +1702,47 @@ describe('keeping an episode inside Arc (FR-S9)', () => {
     renderShow()
 
     await screen.findByRole('button', { name: 'Keep episode 1 offline' })
-    expect(screen.getAllByRole('button', { name: /^Keep episode/ })).toHaveLength(1)
+    const aired = FRIEREN_DETAIL.episodes.filter((episode) => episode.aired)
+    expect(screen.getAllByRole('button', { name: /^Keep episode/ })).toHaveLength(aired.length)
+    for (const episode of FRIEREN_DETAIL.episodes) {
+      const name = `Keep episode ${String(episode.number)} offline`
+      if (episode.aired) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      else expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+    // A not-ready row's button says what a press does there.
+    expect(screen.getByRole('button', { name: 'Keep episode 2 offline' })).toHaveAttribute(
+      'title',
+      expect.stringContaining('Arc fetches it on the server first'),
+    )
+  })
+
+  it('keeps a not-ready row on a press: one POST …/keep, then the row says Arc is fetching it', async () => {
+    pretendOpfs()
+    const { manager } = managerHarness({ postKeep: undefined, getKeep: undefined })
+    manager.setOwner(TEST_USER.id)
+    setDownloads(manager)
+    const keep = '/api/episodes/9002/keep'
+    const fetchMock = mockApi({
+      'GET /api/auth/me': ME,
+      [DETAIL_PATH]: { body: FRIEREN_DETAIL },
+      [`POST ${keep}`]: {
+        status: 202,
+        body: { state: 'fetching', episode_state: 'preparing', progress: null, seeders: null },
+      },
+    })
+
+    renderShow()
+
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Keep episode 2 offline' }))
+    expect(
+      await screen.findByRole('button', {
+        name: 'Arc is fetching episode 2 on the server — stop waiting',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Arc is fetching it on the server: preparing it.')).toBeInTheDocument()
+    expect(requestsMade(fetchMock).filter((made) => made === `POST ${keep}`)).toHaveLength(1)
   })
 
   it('sits beside the Watched control, in the same group', async () => {

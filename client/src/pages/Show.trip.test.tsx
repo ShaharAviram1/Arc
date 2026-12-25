@@ -636,7 +636,7 @@ describe('the active trip', () => {
 })
 
 describe('somebody else’s trip-only episode', () => {
-  it('reads “Not prepared for streaming”, with nothing to play or keep', async () => {
+  it('reads “Not prepared for streaming”, with nothing to play, and Download keeps it (FR-A17)', async () => {
     installManager()
     const tripOnly: AnimeDetail = {
       ...FRIEREN_DETAIL,
@@ -650,7 +650,12 @@ describe('somebody else’s trip-only episode', () => {
 
     expect(await screen.findByText('Not prepared for streaming')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^4\. / })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /episode 4/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /episode 4/i })).not.toBeInTheDocument()
+    // Since M22 any aired episode can be kept for this device: the viewer's
+    // keep is not a trip, so the server prepares it as for anyone (FR-A17).
+    expect(
+      screen.getAllByRole('button', { name: /episode 4/i }).map((b) => b.dataset.state),
+    ).toEqual(['none'])
   })
 })
 
