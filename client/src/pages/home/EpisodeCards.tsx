@@ -1,13 +1,12 @@
-import { Link } from 'react-router-dom'
 import {
   Artwork,
   AspectProbe,
   Chip,
-  cx,
-  FOCUS_RING,
+  LandscapeCard,
+  PosterCard,
   PosterWash,
-  ProgressBar,
   useKnownAspect,
+  type PosterBadgeTone,
 } from '@/components/ui'
 import { heroArt, keyVisual } from '@/lib/anime'
 import {
@@ -88,60 +87,34 @@ function EpisodeArt({ item }: { item: EpisodeItem }) {
 const REWATCH_LABEL = 'Rewatch'
 
 /**
- * Continue watching (mock "Continue watching"): a 16:9 card with the round
- * play mark and the progress drawn flush under the still, then the title and
- * one line. The whole card opens the player — with a demand when the files
- * are gone (FR-A14) — and is named "Resume <show> episode <n>".
- *
- * The bar is decorative here (`aria-hidden`): inside a link it would be read
- * into the link's name, so the line says the progress in words.
+ * Continue watching (mock "Continue watching"): `LandscapeCard` with Home's
+ * own art (above) — the round play mark and the progress flush under the
+ * still, then the title and one line. The whole card opens the player — with
+ * a demand when the files are gone (FR-A14) — and is named "Resume <show>
+ * episode <n>"; the bar stays decorative, so the line says the progress in
+ * words.
  */
 export function ContinueCard({ item, grow }: { item: EpisodeItem; grow: boolean }) {
-  const progress = fractionWatched(item)
-
   return (
-    <Link
+    <LandscapeCard
       to={`/watch/${String(item.episode.id)}`}
       state={playState(item)}
       aria-label={playName(item)}
-      className={cx('lift block w-[260px] max-w-[78vw] rounded-card sm:w-[316px]', FOCUS_RING)}
-    >
-      <span className="flex flex-col overflow-hidden rounded-card border-[0.5px] border-hairline bg-surface">
-        <span className="relative block">
-          <EpisodeArt item={item} />
-          <span
-            aria-hidden
-            data-play-mark
-            className="absolute bottom-3.5 left-3 flex h-10 w-10 items-center justify-center rounded-full bg-[rgba(10,15,13,0.7)] text-text"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M6 3.5v17l14-8.5z" />
-            </svg>
-          </span>
-          {progress === null || progress <= 0 ? null : (
-            <span aria-hidden className="absolute inset-x-0 bottom-0">
-              <ProgressBar value={progress} grow={grow} />
-            </span>
-          )}
-        </span>
-        <span className="flex flex-col gap-1 px-3.5 pt-3 pb-3.5">
-          <span className="truncate font-semibold text-text">{item.anime.title.preferred}</span>
-          <span className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
-            {item.inRewatch ? <Chip tone="rewatch">{REWATCH_LABEL}</Chip> : null}
-            <span className="truncate">{tileLine(item)}</span>
-          </span>
-        </span>
-      </span>
-    </Link>
+      title={item.anime.title.preferred}
+      image={null}
+      art={<EpisodeArt item={item} />}
+      progress={fractionWatched(item)}
+      growProgress={grow}
+      width="w-[260px] max-w-[78vw] sm:w-[316px]"
+      sub={
+        <>
+          {item.inRewatch ? <Chip tone="rewatch">{REWATCH_LABEL}</Chip> : null}
+          <span className="truncate">{tileLine(item)}</span>
+        </>
+      }
+    />
   )
 }
-
-/** The poster badge's look, by what it says. */
-const BADGE = {
-  rewatch: 'bg-amber text-[#2a1d00]',
-  fresh: 'bg-accent text-on-accent',
-  plain: 'bg-[rgba(10,15,13,0.78)] text-text',
-} as const
 
 /**
  * Ready to watch (mock "Ready to watch"): the show's 2:3 poster with a badge
@@ -149,42 +122,25 @@ const BADGE = {
  * episode that aired this week, "E7" otherwise — the title over the foot of
  * the poster and the episode under it. Opens the player like Continue
  * watching does, demand included, and is named "Play <show> episode <n>".
- *
- * Not `PosterCard`: that one is a show link with no router state and a name
- * made of its text, and this card is a play button with a name of its own.
- * The badge is a solid fill, not glass, so nothing on the poster blurs.
  */
 export function ReadyCard({ item, fresh }: { item: EpisodeItem; fresh: boolean }) {
   const number = `E${String(item.episode.number)}`
-  const [badge, tone] = item.inRewatch
-    ? [REWATCH_LABEL, BADGE.rewatch]
+  const [badge, tone]: [string, PosterBadgeTone] = item.inRewatch
+    ? [REWATCH_LABEL, 'amber']
     : fresh
-      ? [`${number} new`, BADGE.fresh]
-      : [number, BADGE.plain]
+      ? [`${number} new`, 'accent']
+      : [number, 'dark']
 
   return (
-    <Link
+    <PosterCard
       to={`/watch/${String(item.episode.id)}`}
       state={playState(item)}
       aria-label={playName(item)}
-      className={cx('flex w-[156px] flex-col gap-2.5 rounded-card sm:w-[176px]', FOCUS_RING)}
-    >
-      <span className="lift block rounded-card">
-        <Artwork url={keyVisual(item.anime)} shape="key" radius="card" scrim className="w-full">
-          <span
-            className={cx(
-              'absolute top-2.5 left-2.5 inline-flex h-[26px] items-center rounded-full px-2.5 text-[12px] font-semibold',
-              tone,
-            )}
-          >
-            {badge}
-          </span>
-          <span className="absolute inset-x-3 bottom-3 line-clamp-3 font-display text-[17px] leading-[1.15] font-bold text-[#f4f8f6]">
-            {item.anime.title.preferred}
-          </span>
-        </Artwork>
-      </span>
-      <span className="truncate px-0.5 text-[13px] text-muted">{tileLine(item)}</span>
-    </Link>
+      title={item.anime.title.preferred}
+      image={keyVisual(item.anime)}
+      badge={badge}
+      badgeTone={tone}
+      sub={tileLine(item)}
+    />
   )
 }

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MotionGlobalConfig } from 'motion/react'
 import { useState, type ReactNode } from 'react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Avatar } from '@/components/ui/Avatar'
 import {
@@ -651,6 +651,75 @@ describe('LandscapeCard', () => {
     const link = screen.getByRole('link', { name: 'Pluto' })
     expect(link.querySelector('[data-progress-fill]')).toBeNull()
     expect(link.querySelector('[data-play-mark]')).toBeNull()
+  })
+
+  it('takes its own art, an action name and router state', () => {
+    function Seen() {
+      const location = useLocation()
+      return <p>{JSON.stringify(location.state)}</p>
+    }
+    withMotion(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <LandscapeCard
+                to="/watch/3"
+                state={{ demand: true }}
+                aria-label="Resume Pluto episode 3"
+                title="Pluto"
+                image="https://cdn.example/unused.jpg"
+                art={<span data-own-art />}
+                progress={0.5}
+              />
+            }
+          />
+          <Route path="/watch/3" element={<Seen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const link = screen.getByRole('link', { name: 'Resume Pluto episode 3' })
+    expect(link.querySelector('[data-own-art]')).not.toBeNull()
+    expect(link.querySelector('img')).toBeNull()
+    expect(link.querySelector('[data-play-mark]')).not.toBeNull()
+    expect(link.querySelector('[data-progress-fill]')).not.toBeNull()
+    fireEvent.click(link)
+    expect(screen.getByText('{"demand":true}')).toBeInTheDocument()
+  })
+})
+
+describe('PosterCard as an action', () => {
+  it('can be named for what it does and carry router state', () => {
+    function Seen() {
+      const location = useLocation()
+      return <p>{JSON.stringify(location.state)}</p>
+    }
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <PosterCard
+                to="/watch/9"
+                state={{ demand: false }}
+                aria-label="Play Frieren episode 9"
+                title="Frieren"
+                image={null}
+                badge="E9"
+              />
+            }
+          />
+          <Route path="/watch/9" element={<Seen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const link = screen.getByRole('link', { name: 'Play Frieren episode 9' })
+    fireEvent.click(link)
+    expect(screen.getByText('{"demand":false}')).toBeInTheDocument()
   })
 })
 
