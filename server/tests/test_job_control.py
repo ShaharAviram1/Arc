@@ -994,3 +994,23 @@ async def test_a_finished_job_keeps_its_last_lines_and_no_secrets(
     assert "talking to a service" in row.log_tail
     assert "SECRET" not in row.log_tail
     assert "chatty line 000" not in row.log_tail, "only the tail is kept"
+
+
+async def test_the_worker_publishes_its_scheduler_next_runs(control_settings: Settings) -> None:
+    """``worker._write_schedule`` → ``worker.schedule.json`` → the types panel."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+    async def nothing() -> None:
+        return None
+
+    scheduler = AsyncIOScheduler(timezone="UTC")
+    scheduler.add_job(nothing, "interval", minutes=15, id=COMPUTE_WANTS)
+    scheduler.start()
+    try:
+        worker_module._write_schedule(control_settings, scheduler)
+    finally:
+        scheduler.shutdown(wait=False)
+
+    schedule = read_schedule(control_settings)
+    assert set(schedule) == {COMPUTE_WANTS}
+    assert datetime.now(UTC) < schedule[COMPUTE_WANTS] <= datetime.now(UTC) + timedelta(minutes=16)
