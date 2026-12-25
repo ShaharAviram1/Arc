@@ -63,6 +63,7 @@ from arc.services.media.jobs import (
     episode_lock,
     language_rules,
     lock_key,
+    on_prepare_stopped,
     running_prepare_job,
     validate_output,
 )
@@ -247,7 +248,7 @@ def remux_options(settings: Settings, verdict: Copyability) -> RemuxOptions:
     )
 
 
-@register(REMUX)
+@register(REMUX, on_stop=on_prepare_stopped)
 async def remux_episode(ctx: JobContext) -> None:
     """Prepare one episode by remuxing it (FR-P1), or hand it to the encode (FR-P7).
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Index, Integer, String, Text, func, text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -57,6 +57,16 @@ TRANSCODE_EPISODE_INDEX = PREPARE_EPISODE_INDEX
 TRANSCODE_EPISODE_EXPRESSION = PREPARE_EPISODE_EXPRESSION
 TRANSCODE_EPISODE_PREDICATE = PREPARE_EPISODE_PREDICATE
 
+#: The index behind the admin Jobs tab's "last run" per type (M22, FR-D6):
+#: the newest finished row of one type is one index probe. Partial on the two
+#: statuses that count as a run, so it stays a fraction of the table.
+LAST_RUN_INDEX = "ix_jobs_type_last_run"
+LAST_RUN_PREDICATE = "status IN ('done', 'failed')"
+
+#: Who asked for a stop; indexed so deleting a user (``SET NULL``) does not
+#: scan the queue.
+STOP_REQUESTED_BY_INDEX = "ix_jobs_stop_requested_by"
+
 
 class Job(Base):
     """One unit of background work."""
@@ -69,6 +79,14 @@ class Job(Base):
             text(PREPARE_EPISODE_EXPRESSION),
             postgresql_where=text(PREPARE_EPISODE_PREDICATE),
         ),
+        Index(
+            LAST_RUN_INDEX,
+            "type",
+            text("finished_at DESC NULLS LAST"),
+            text("id DESC"),
+            postgresql_where=text(LAST_RUN_PREDICATE),
+        ),
+        Index(STOP_REQUESTED_BY_INDEX, "stop_requested_by"),
     )
 
     id: Mapped[int] = bigint_pk()
@@ -106,3 +124,32 @@ class Job(Base):
     created_at: Mapped[datetime] = created_at()
     started_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: When an admin asked for this running job to be stopped (M22, FR-D6).
+    #: The worker polls for it (``loop._watch_stops``); a claim clears it, so a
+    #: stop never carries over into a later run of the same row.
+    stop_requested_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: Who asked. ``SET NULL`` so deleting an account never deletes history.
+    stop_requested_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    #: The run's last log lines (at most 50, at most 4 KB), written when it
+    #: finishes (``arc.services.jobs.logtail``). Shown in the admin job detail.
+    log_tail: Mapped[str | None] = mapped_column(Text)
+
+
+class JobTypePause(Base):
+    """A paused job type (M22, FR-D6): no new job of it is claimed.
+
+    One row per paused type; unpausing deletes it. Read inside the claim
+    statement itself (``runner.claim_statement``), so a pause is never stale
+    and costs no extra round trip. A job of the type that is already running
+    is not touched.
+    """
+
+    __tablename__ = "job_type_pauses"
+
+    type: Mapped[str] = mapped_column(String(64), primary_key=True)
+    paused_at: Mapped[datetime] = mapped_column(
+        TZDateTime, nullable=False, server_default=func.now()
+    )
+    paused_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

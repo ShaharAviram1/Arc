@@ -39,22 +39,19 @@ from arc.config import Settings, get_settings
 from arc.core import config_check
 from arc.core.logging import setup_logging
 from arc.db import SessionFactory, create_engine, create_session_factory
-from arc.models import DEFAULT_PRIORITY, Anime, Job, OfflineImport
+from arc.models import Anime, Job, OfflineImport
 from arc.services.acquisition import jobs as acquisition_jobs  # noqa: F401  (registers handlers)
 from arc.services.acquisition.names import (
     COMPUTE_WANTS,
-    COMPUTE_WANTS_PRIORITY,
     POLL_QBIT,
-    POLL_QBIT_PRIORITY,
     QBIT_POLICY,
-    QBIT_POLICY_PRIORITY,
 )
 from arc.services.acquisition.nyaa import close_shared_client
 from arc.services.auth import purge_expired
 from arc.services.catalog import jobs as catalog_jobs  # noqa: F401  (registers handlers)
 from arc.services.catalog.names import CATALOG_PRIORITY
 from arc.services.catalog.offline import jobs as offline_jobs  # noqa: F401  (registers handlers)
-from arc.services.catalog.offline.names import IMPORT_OFFLINE, OFFLINE_PRIORITY
+from arc.services.catalog.offline.names import IMPORT_OFFLINE
 from arc.services.catalog.seasons import current_season
 from arc.services.jobs import enqueue, requeue_orphans, requeue_stale, run_worker_loop
 
@@ -80,22 +77,23 @@ from arc.services.jobs.heartbeat import (
 from arc.services.jobs.heartbeat import (
     touch_heartbeat as touch_heartbeat,
 )
+from arc.services.jobs.heartbeat import write_schedule
+from arc.services.jobs.policy import recurring_priority
 from arc.services.library import jobs as library_jobs  # noqa: F401  (registers handlers)
-from arc.services.library.names import LIBRARY_SCAN, LIBRARY_SCAN_PRIORITY
+from arc.services.library.names import LIBRARY_SCAN
 from arc.services.mal import jobs as mal_jobs  # noqa: F401  (registers handlers)
 from arc.services.mal.names import IMPORT_ALL as MAL_IMPORT_ALL
-from arc.services.mal.names import IMPORT_PRIORITY as MAL_IMPORT_PRIORITY
 from arc.services.media import live as live_remux  # (registers handlers)
 from arc.services.media import offline as offline_copies  # noqa: F401  (registers handlers)
 from arc.services.media import remux as remux_jobs  # noqa: F401  (registers handlers)
 from arc.services.media.jobs import sweep_transcodes
 from arc.services.recs.factory import close_shared_model
 from arc.services.retention import jobs as retention_jobs  # noqa: F401  (registers handlers)
-from arc.services.retention.names import RETENTION_PRIORITY, RETENTION_SWEEP
+from arc.services.retention.names import RETENTION_SWEEP
 from arc.services.tmdb import jobs as tmdb_jobs  # noqa: F401  (registers handlers)
-from arc.services.tmdb.names import TMDB_ENRICH_ALL, TMDB_PRIORITY
+from arc.services.tmdb.names import TMDB_ENRICH_ALL
 from arc.services.trips import jobs as trip_jobs  # noqa: F401  (registers handlers)
-from arc.services.trips.names import TRIP_SWEEP, TRIP_SWEEP_PRIORITY
+from arc.services.trips.names import TRIP_SWEEP
 
 log = logging.getLogger("arc.worker")
 
@@ -204,9 +202,24 @@ def worker_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"[:64]
 
 
-def _heartbeat(settings: Settings) -> None:
+def _heartbeat(settings: Settings, scheduler: AsyncIOScheduler | None = None) -> None:
     touch_heartbeat(settings)
+    if scheduler is not None:
+        _write_schedule(settings, scheduler)
     log.info("worker heartbeat", extra={"at": datetime.now(UTC).isoformat()})
+
+
+def _write_schedule(settings: Settings, scheduler: AsyncIOScheduler) -> None:
+    """Publish each scheduler entry's next run for the admin Jobs tab (FR-D6).
+
+    The schedule lives only in this process's memory; the API reads this file
+    the way it reads the heartbeat (:func:`~arc.services.jobs.heartbeat.
+    read_schedule`). Entry ids are the job types for every queued sweep.
+    """
+    write_schedule(
+        settings,
+        {job.id: getattr(job, "next_run_time", None) for job in scheduler.get_jobs()},
+    )
 
 
 async def _reclaim_orphans(factory: SessionFactory, identity: str) -> None:
@@ -427,7 +440,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=HEARTBEAT_SECONDS,
         id="heartbeat",
-        args=[settings],
+        args=[settings, scheduler],
         next_run_time=datetime.now(UTC),
     )
     scheduler.add_job(
@@ -452,14 +465,14 @@ async def run(settings: Settings) -> None:
         hour=CATALOGUE_SWEEP_HOUR,
         minute=0,
         id=catalog_jobs.REFRESH_ALL,
-        args=[factory, catalog_jobs.REFRESH_ALL, DEFAULT_PRIORITY],
+        args=[factory, catalog_jobs.REFRESH_ALL, recurring_priority(catalog_jobs.REFRESH_ALL)],
     )
     scheduler.add_job(
         _enqueue_sweep,
         "interval",
         seconds=PRE_AIR_SWEEP_SECONDS,
         id=catalog_jobs.PRE_AIR,
-        args=[factory, catalog_jobs.PRE_AIR, DEFAULT_PRIORITY],
+        args=[factory, catalog_jobs.PRE_AIR, recurring_priority(catalog_jobs.PRE_AIR)],
     )
     # Catalogue fallback upkeep (FR-C6, FR-C7): attach AniList ids to rows that
     # arrived through MAL, and pre-cache the season so the schedule survives an
@@ -469,7 +482,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=RECONCILE_SECONDS,
         id=catalog_jobs.RECONCILE,
-        args=[factory, catalog_jobs.RECONCILE, CATALOG_PRIORITY],
+        args=[factory, catalog_jobs.RECONCILE, recurring_priority(catalog_jobs.RECONCILE)],
     )
     scheduler.add_job(
         _enqueue_sweep,
@@ -477,7 +490,7 @@ async def run(settings: Settings) -> None:
         hour=SEASON_SWEEP_HOUR,
         minute=SEASON_SWEEP_MINUTE,
         id=catalog_jobs.SEASON_SWEEP,
-        args=[factory, catalog_jobs.SEASON_SWEEP, CATALOG_PRIORITY],
+        args=[factory, catalog_jobs.SEASON_SWEEP, recurring_priority(catalog_jobs.SEASON_SWEEP)],
     )
     # Offline catalogue (M15.5, FR-C6): the weekly import of manami's database
     # and Fribb's id map. Once a week on the schedule, and immediately when the
@@ -493,7 +506,7 @@ async def run(settings: Settings) -> None:
         hour=OFFLINE_IMPORT_HOUR,
         minute=OFFLINE_IMPORT_MINUTE,
         id=IMPORT_OFFLINE,
-        args=[factory, IMPORT_OFFLINE, OFFLINE_PRIORITY],
+        args=[factory, IMPORT_OFFLINE, recurring_priority(IMPORT_OFFLINE)],
         **offline_kwargs,
     )
     # TMDB enrichment (M15.5, FR-C6): fill the key art, stills and credits
@@ -505,7 +518,7 @@ async def run(settings: Settings) -> None:
         hour=TMDB_ENRICH_HOUR,
         minute=TMDB_ENRICH_MINUTE,
         id=TMDB_ENRICH_ALL,
-        args=[factory, TMDB_ENRICH_ALL, TMDB_PRIORITY],
+        args=[factory, TMDB_ENRICH_ALL, recurring_priority(TMDB_ENRICH_ALL)],
         next_run_time=datetime.now(UTC) + timedelta(seconds=TMDB_ENRICH_DELAY_SECONDS),
     )
     # Acquisition (FR-A1, FR-A5): recompute the wants, and watch the client.
@@ -518,7 +531,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=COMPUTE_WANTS_SECONDS,
         id=COMPUTE_WANTS,
-        args=[factory, COMPUTE_WANTS, COMPUTE_WANTS_PRIORITY],
+        args=[factory, COMPUTE_WANTS, recurring_priority(COMPUTE_WANTS)],
         next_run_time=datetime.now(UTC),
     )
     scheduler.add_job(
@@ -526,7 +539,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=POLL_QBIT_SECONDS,
         id=POLL_QBIT,
-        args=[factory, POLL_QBIT, POLL_QBIT_PRIORITY],
+        args=[factory, POLL_QBIT, recurring_priority(POLL_QBIT)],
         next_run_time=datetime.now(UTC),
     )
     # Seeding policy (spec §9): tell the client not to seed and to cap its
@@ -537,7 +550,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=QBIT_POLICY_SECONDS,
         id=QBIT_POLICY,
-        args=[factory, QBIT_POLICY, QBIT_POLICY_PRIORITY],
+        args=[factory, QBIT_POLICY, recurring_priority(QBIT_POLICY)],
         next_run_time=datetime.now(UTC),
     )
     # Library ingest (FR-L1): walk the download and manual-drop directories.
@@ -550,7 +563,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=settings.library_scan_interval_seconds,
         id=LIBRARY_SCAN,
-        args=[factory, LIBRARY_SCAN, LIBRARY_SCAN_PRIORITY],
+        args=[factory, LIBRARY_SCAN, recurring_priority(LIBRARY_SCAN)],
         next_run_time=datetime.now(UTC),
     )
     # MyAnimeList re-import (FR-M3): pull every linked account's list on the
@@ -562,7 +575,7 @@ async def run(settings: Settings) -> None:
         "interval",
         hours=settings.mal_import_interval_hours,
         id=MAL_IMPORT_ALL,
-        args=[factory, MAL_IMPORT_ALL, MAL_IMPORT_PRIORITY],
+        args=[factory, MAL_IMPORT_ALL, recurring_priority(MAL_IMPORT_ALL)],
         next_run_time=datetime.now(UTC) + timedelta(seconds=MAL_SWEEP_DELAY_SECONDS),
     )
     # Retention (FR-T1, FR-T2): delete what nobody is going to watch again.
@@ -572,7 +585,7 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=RETENTION_SWEEP_SECONDS,
         id=RETENTION_SWEEP,
-        args=[factory, RETENTION_SWEEP, RETENTION_PRIORITY],
+        args=[factory, RETENTION_SWEEP, recurring_priority(RETENTION_SWEEP)],
         next_run_time=datetime.now(UTC) + timedelta(seconds=RETENTION_SWEEP_DELAY_SECONDS),
     )
     # Trips (FR-A12, FR-T7): expire rows past their copy clock, end trips with
@@ -582,10 +595,13 @@ async def run(settings: Settings) -> None:
         "interval",
         seconds=TRIP_SWEEP_SECONDS,
         id=TRIP_SWEEP,
-        args=[factory, TRIP_SWEEP, TRIP_SWEEP_PRIORITY],
+        args=[factory, TRIP_SWEEP, recurring_priority(TRIP_SWEEP)],
         next_run_time=datetime.now(UTC) + timedelta(seconds=TRIP_SWEEP_DELAY_SECONDS),
     )
     scheduler.start()
+    # The schedule file at once, rather than one heartbeat from now: the
+    # first beat above ran before the sweeps were added.
+    _write_schedule(settings, scheduler)
 
     # …and once now if it has never run. A fresh deployment would otherwise
     # have an empty schedule until 03:30 tomorrow, which is exactly the state

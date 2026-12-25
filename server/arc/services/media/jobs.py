@@ -82,7 +82,7 @@ import os
 import shutil
 import zlib
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -109,7 +109,7 @@ from arc.models import (
 from arc.models.media import RENDITION_TRANSCODE
 from arc.services.acquisition.states import transition
 from arc.services.jobs.queue import ACTIVE_STATUSES
-from arc.services.jobs.registry import JobContext, register
+from arc.services.jobs.registry import JobContext, merge_payload, register
 from arc.services.media.names import (
     EPISODE_KEY as KEY_EPISODE,
 )
@@ -484,13 +484,26 @@ async def _stop(task: asyncio.Task[None]) -> None:
     coroutines on one session — exactly what the reporter's docstring says must
     not happen. Idempotent, so the success path and the ``finally`` can both
     call it.
+
+    The *caller's* own cancellation (an admin's stop, the worker's drain) is
+    never swallowed here: it is remembered, the wait for ``task`` is finished
+    anyway, and the ``CancelledError`` is raised again. Waiting with
+    ``asyncio.wait`` rather than ``await task`` is what tells the two apart —
+    ``await task`` raises ``CancelledError`` for the task's cancellation and
+    the caller's alike. Anything else the task raised is already lost work and
+    is not allowed to replace the caller's own exception.
     """
     task.cancel()
-    # Both, deliberately: ``CancelledError`` is a ``BaseException`` and is the
-    # ordinary outcome here, and anything else the task managed to raise is
-    # already lost work that must not replace the caller's own exception.
-    with suppress(asyncio.CancelledError, Exception):
-        await task
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            interrupted = True
+    if not task.cancelled():
+        task.exception()  # retrieved, so it is not reported as never retrieved
+    if interrupted:
+        raise asyncio.CancelledError
 
 
 def _discard(path: Path) -> None:
@@ -586,7 +599,70 @@ def _publish(staging: Path, output_dir: Path, result: TranscodeResult) -> Transc
     return replace(result, output_dir=output_dir, playlist=output_dir / result.playlist.name)
 
 
-@register(TRANSCODE)
+#: What an episode (and its prepare job's payload) says after an admin stopped
+#: the remux or transcode preparing it (M22, FR-D6).
+STOPPED_REASON: Final[str] = "Stopped by an admin"
+
+
+async def on_prepare_stopped(ctx: JobContext) -> None:
+    """Clean up after an admin stopped a ``transcode`` or ``remux`` (FR-D6).
+
+    Runs in a fresh session once the handler has been interrupted: ffmpeg is
+    already dead (``run_ffmpeg`` kills its process group on cancellation), the
+    staging directory already removed by the handler's ``finally``, the guard
+    session's advisory lock already released, and the handler's uncommitted
+    writes rolled back. What is left is the episode, which the handler had
+    committed as ``preparing``:
+
+    * a rendition row with a playlist that still validates (a stop during a
+      no-op, or before a ``force`` deleted it) — the episode plays, so it goes
+      back to ``ready``;
+    * anything else — ``failed`` with :data:`STOPPED_REASON`, which is
+      ``TRANSCODABLE``/``REMUXABLE``, so Retry prepares it again.
+
+    Only an episode still ``preparing`` with no *other* prepare job working on
+    it is touched: a stop that landed before this job moved the episode, or a
+    transcode the remux handed over to, is left alone. The job's payload gets
+    the reason as its ``error_tail`` so the show page names it — merged in SQL
+    and only while the row is still this run's (:func:`~arc.services.jobs.
+    registry.merge_payload`); a row that is not leaves the episode alone too.
+    Also run for a prepare job an admin released with ``cancel``. Idempotent.
+    """
+    episode_id = int(ctx.payload[KEY_EPISODE])
+    if not await merge_payload(ctx, {KEY_ERROR: STOPPED_REASON}):
+        return
+    episode = await ctx.session.get(Episode, episode_id, with_for_update=True)
+    if episode is None or episode.state is not EpisodeState.PREPARING:
+        return
+    for other_type, idle in ((TRANSCODE, frozenset({STAGE_DONE})), (REMUX, REMUX_IDLE_STAGES)):
+        other = await running_prepare_job(
+            ctx.session, other_type, episode_id, exclude_job_id=ctx.job.id, idle_stages=idle
+        )
+        if other is not None:
+            ctx.log.info(
+                "another prepare job is working on this episode; leaving it to that one",
+                extra={"episode_id": episode_id, "job_id": ctx.job.id, "other_job_id": other.id},
+            )
+            return
+    rendition = await _rendition_for(ctx.session, episode_id)
+    output_dir = output_dir_for(ctx.settings, episode_id)
+    # The row's own playlist must be there too: a stop between a remux's
+    # rename and its row write leaves a valid directory under an older row.
+    if (
+        rendition is not None
+        and Path(rendition.playlist_path).is_file()
+        and await validate_output(output_dir, ffprobe=ctx.settings.ffprobe_bin)
+    ):
+        transition(episode, EpisodeState.READY, reason=f"{STOPPED_REASON}; the rendition is intact")
+    else:
+        transition(episode, EpisodeState.FAILED, reason=STOPPED_REASON)
+    ctx.log.info(
+        "prepare job stopped by an admin",
+        extra={"episode_id": episode_id, "job_id": ctx.job.id, "state": episode.state.value},
+    )
+
+
+@register(TRANSCODE, on_stop=on_prepare_stopped)
 async def transcode_episode(ctx: JobContext) -> None:
     """Prepare one episode for playback (FR-P1 … FR-P5).
 
@@ -935,6 +1011,8 @@ __all__ = [
     "KEY_STAGE",
     "MAX_ERROR_TAIL",
     "NO_SOURCE",
+    "STOPPED_REASON",
+    "on_prepare_stopped",
     "PROGRESS_INTERVAL_SECONDS",
     "PROGRESS_STEP",
     "REMUX",

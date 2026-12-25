@@ -73,7 +73,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from arc.config import Settings
 from arc.core.text import keep_head_and_tail
 from arc.models import Episode, EpisodeState, OfflineCopy, OfflineCopyState, Rendition
-from arc.services.jobs.registry import JobContext, register
+from arc.services.jobs.registry import JobContext, merge_payload, register
 from arc.services.media.copies import (
     COPY_WRITER_TYPES,
     encoding_episode_ids,
@@ -92,6 +92,7 @@ from arc.services.media.jobs import (
     KEY_STAGE,
     MAX_ERROR_TAIL,
     STAGE_DONE,
+    STOPPED_REASON,
     _keep_lock_warm,
     _plan_for,
     _Reporter,
@@ -501,7 +502,37 @@ async def on_copy_ready(ctx: JobContext, episode: Episode, copy: OfflineCopy, *,
 # --- The handler --------------------------------------------------------------
 
 
-@register(OFFLINE_ENCODE)
+async def on_copy_stopped(ctx: JobContext) -> None:
+    """Clean up after an admin stopped an ``offline_encode`` (M22, FR-D6).
+
+    ffmpeg is already dead with its process group and the staging directory
+    gone (the handler's ``finally``). A copy the handler left ``queued`` or
+    ``preparing`` becomes ``failed`` with :data:`~arc.services.media.jobs.
+    STOPPED_REASON` and the change is published, so a device waiting on it
+    offers Try again and a trip's copy follows its ordinary failed-copy path.
+    A copy already ``ready`` or ``failed`` is left as it is. Only while the
+    row is still this run's (:func:`~arc.services.jobs.registry.merge_payload`
+    is the gate); also run for a copy job released with ``cancel``. Idempotent.
+    """
+    episode_id = int(ctx.payload[EPISODE_KEY])
+    if not await merge_payload(ctx, {KEY_ERROR: STOPPED_REASON}):
+        return
+    copy = await ctx.session.get(OfflineCopy, episode_id, with_for_update=True)
+    episode = await ctx.session.get(Episode, episode_id)
+    if copy is None or episode is None:
+        return
+    if copy.state not in (OfflineCopyState.QUEUED, OfflineCopyState.PREPARING):
+        return
+    copy.state = OfflineCopyState.FAILED
+    copy.error = STOPPED_REASON
+    publish_copy(ctx.session, episode, copy)
+    ctx.log.info(
+        "offline copy stopped by an admin",
+        extra={"episode_id": episode_id, "job_id": ctx.job.id},
+    )
+
+
+@register(OFFLINE_ENCODE, on_stop=on_copy_stopped)
 async def offline_encode(ctx: JobContext) -> None:
     """Make one episode's small offline copy (FR-P6)."""
     episode_id = int(ctx.payload[EPISODE_KEY])
@@ -852,6 +883,7 @@ __all__ = [
     "moov_before_mdat",
     "offline_encode",
     "on_copy_ready",
+    "on_copy_stopped",
     "probe_problem",
     "sweep_offline_leftovers",
     "validate_copy",

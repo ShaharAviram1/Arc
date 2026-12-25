@@ -1279,9 +1279,12 @@ async def test_an_explicit_dedupe_key_is_left_alone(jobs_client: AsyncClient) ->
 
 
 async def test_other_types_still_queue_twice(jobs_client: AsyncClient) -> None:
-    """The default is per type, not a blanket rule: two matches are two files."""
-    first = await jobs_client.post("/api/jobs", json={"type": "match_file"})
-    second = await jobs_client.post("/api/jobs", json={"type": "match_file"})
+    """The default is per type, not a blanket rule: two no-ops are two rows.
+
+    (``match_file`` until M22; it may no longer be queued by hand — FR-D6.)
+    """
+    first = await jobs_client.post("/api/jobs", json={"type": "noop"})
+    second = await jobs_client.post("/api/jobs", json={"type": "noop"})
     assert (first.status_code, second.status_code) == (201, 201)
     assert first.json()["id"] != second.json()["id"]
 

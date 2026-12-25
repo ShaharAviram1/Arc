@@ -50,6 +50,7 @@ from arc.models.job import (
     PREPARE_EPISODE_INDEX,
     TRANSCODE_EPISODE_INDEX,
     Job,
+    JobTypePause,
 )
 from arc.models.mal import MalLink, MalWriteLog
 from arc.models.media import (
@@ -120,6 +121,7 @@ __all__ = [
     "Invite",
     "Job",
     "JobStatus",
+    "JobTypePause",
     "ListEntry",
     "ListStatus",
     "MalLink",

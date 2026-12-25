@@ -966,8 +966,11 @@ def _m21_state(url: str) -> tuple[bool, ...]:
 
 
 def test_the_m21_revisions_are_the_head_and_a_straight_chain(test_database_url: str) -> None:
+    """M21's chain is straight, and M22's job control (T4) sits directly on it."""
     script = ScriptDirectory.from_config(alembic_config(test_database_url))
-    assert script.get_current_head() == M21_ABSENT_SINCE
+    assert script.get_current_head() == M22_JOB_CONTROL
+    job_control = script.get_revision(M22_JOB_CONTROL)
+    assert job_control is not None and job_control.down_revision == M21_ABSENT_SINCE
     for revision, parent in zip(M21_CHAIN, (*M21_CHAIN[1:], BEFORE_M21), strict=True):
         found = script.get_revision(revision)
         assert found is not None and found.down_revision == parent
@@ -980,6 +983,8 @@ def test_the_m21_revisions_go_down_one_at_a_time_and_back_up(
     config = alembic_config(test_database_url)
     assert _m21_state(test_database_url) == (True,) * len(M21_CHAIN)
     try:
+        # From M21's own head: the revisions after it are tested on their own.
+        command.downgrade(config, M21_ABSENT_SINCE)
         for step in range(1, len(M21_CHAIN) + 1):
             command.downgrade(config, "-1")
             expected = (True,) * (len(M21_CHAIN) - step) + (False,) * step
@@ -1182,3 +1187,51 @@ def test_dropping_users_is_demo_goes_up_and_down_and_keeps_the_rows(
         _execute(
             test_database_url, "DELETE FROM users WHERE email = :email", {"email": _IS_DEMO_USER}
         )
+
+
+# --- M22 T4: job control (spec FR-D6) -----------------------------------------
+
+M22_JOB_CONTROL = "0996697f79a9"
+
+
+def _job_control_state(url: str) -> tuple[Any, ...]:
+    return (
+        _column(url, "jobs", "stop_requested_at"),
+        _column(url, "jobs", "stop_requested_by"),
+        _column(url, "jobs", "log_tail"),
+        _column_types(url, "job_type_pauses"),
+        _index_definition(url, "jobs", "ix_jobs_type_last_run"),
+        _index_definition(url, "jobs", "ix_jobs_stop_requested_by"),
+    )
+
+
+def test_the_job_control_revision_goes_up_and_down(
+    pg_engine: AsyncEngine, test_database_url: str
+) -> None:
+    """Three nullable ``jobs`` columns and ``job_type_pauses``; reversible, and
+    the models agree with the result."""
+    config = alembic_config(test_database_url)
+    up = (
+        ("timestamp with time zone", "YES"),
+        ("bigint", "YES"),
+        ("text", "YES"),
+        {
+            "type": ("character varying", "NO"),
+            "paused_at": ("timestamp with time zone", "NO"),
+            "paused_by": ("bigint", "YES"),
+        },
+        "CREATE INDEX ix_jobs_type_last_run ON public.jobs USING btree "
+        "(type, finished_at DESC NULLS LAST, id DESC) "
+        "WHERE ((status)::text = ANY ((ARRAY['done'::character varying, "
+        "'failed'::character varying])::text[]))",
+        "CREATE INDEX ix_jobs_stop_requested_by ON public.jobs USING btree (stop_requested_by)",
+    )
+    assert _job_control_state(test_database_url) == up
+    try:
+        command.downgrade(config, M21_ABSENT_SINCE)
+        assert _job_control_state(test_database_url) == (None, None, None, {}, None, None)
+        command.upgrade(config, M22_JOB_CONTROL)
+        assert _job_control_state(test_database_url) == up
+        assert _diff(test_database_url) == []
+    finally:
+        command.upgrade(config, "head")

@@ -10,17 +10,23 @@ The caller commits.
 controls (FR-D3). Both are state transitions on a row rather than anything the
 worker has to be told about, which is why they live here and not in the runner:
 the worker's next poll picks up whatever the table now says.
+
+M22 (FR-D6) adds three more, the same way: :func:`stop_job` (a pending job is
+cancelled; a running one gets a stop request the worker polls for),
+:func:`release_job` (a stuck running job is put back or cancelled by hand) and
+:func:`run_now` (a pending job is made due at once, never past a pause).
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Any, Final, cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final, Literal, cast
 
-from sqlalchemy import ColumnElement, CursorResult, select, update
+from sqlalchemy import ColumnElement, CursorResult, exists, func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from arc.models import DEFAULT_MAX_ATTEMPTS, DEFAULT_PRIORITY, Job, JobStatus
+from arc.models import DEFAULT_MAX_ATTEMPTS, DEFAULT_PRIORITY, Job, JobStatus, JobTypePause, User
 
 #: Statuses that still count as "this work is already queued" for dedupe.
 ACTIVE_STATUSES = (JobStatus.PENDING, JobStatus.RUNNING)
@@ -53,6 +59,40 @@ RUNNING_NOT_CANCELLABLE = (
     "this job is running: a worker is executing it right now, and Arc cannot "
     "stop it safely mid-flight. Wait for it to finish or fail."
 )
+
+
+#: How long a stop may go unanswered before the job may be released (FR-D6).
+STOP_UNANSWERED_AFTER: Final[timedelta] = timedelta(seconds=60)
+
+#: Run now never puts a job behind this priority number (lower runs first).
+RUN_NOW_PRIORITY: Final[int] = 1
+
+NOT_RUNNING_TO_STOP = "a {status} job cannot be stopped; it is not running."
+NOT_RELEASABLE_STATUS = "a {status} job cannot be released; only a running one can."
+NOT_RELEASABLE_YET = (
+    "this job cannot be released yet: the worker is alive and no stop has gone "
+    "unanswered for 60 seconds. Stop it first, or wait."
+)
+NOT_RUNNABLE_NOW = "a {status} job cannot be run now; only a pending one can."
+TYPE_PAUSED = "{type} is paused; unpause it to run this job."
+RELEASED_NOTE = "Released by an admin ({email}) at {when}: {outcome}"
+#: Added to a refused stop of a running ``never`` job: the request is kept,
+#: and it is what starts the release clock.
+RELEASE_LATER = " You may release it if it has not finished in 60 s."
+
+#: Set in the payload of a row that ended ``cancelled`` without its run's stop
+#: cleanup having run — released with ``cancel``, or a stopped row a drain or
+#: a restart took off a worker. The worker runs the type's cleanup for such
+#: rows and clears the flag (``runner.clean_up_released``).
+CLEANUP_PENDING: Final[str] = "stop_cleanup_pending"
+
+
+def with_cleanup_pending() -> ColumnElement[Any]:
+    """``payload || {"stop_cleanup_pending": true}``, for an UPDATE's values."""
+    return Job.payload.op("||", return_type=JSONB)(literal({CLEANUP_PENDING: True}, JSONB))
+
+
+type ReleaseThen = Literal["requeue", "cancel"]
 
 
 class JobTransition(RuntimeError):
@@ -236,17 +276,201 @@ async def cancel_job(session: AsyncSession, job: Job) -> Job:
     return job
 
 
+#: What :func:`stop_job` did: cancelled a pending job, asked a running one,
+#: or — a running ``never`` job — kept the request without interrupting it.
+type StopOutcome = Literal["cancelled", "requested", "recorded"]
+
+
+async def stop_job(
+    session: AsyncSession, job: Job, *, by: User, refusal: str | None
+) -> StopOutcome:
+    """Stop ``job`` (flushed, not committed), and say which way.
+
+    A pending job is simply cancelled (:func:`cancel_job`'s guarded update) —
+    whatever its type, since nothing is executing. A running one is asked to
+    stop: ``stop_requested_at``/``stop_requested_by`` in a guarded UPDATE that
+    holds only while the row is still ``running``, so a stop that races the
+    job's own finish changes nothing and the 409 names the status the job
+    actually ended in. Asking twice keeps the first request (its clock is the
+    one release counts from).
+
+    ``refusal`` is the type's policy (:mod:`arc.services.jobs.policy`): the
+    sentence a ``never`` type is refused with, ``None`` for an interruptible
+    one. Passed in rather than looked up, because this module is imported by
+    the names modules the policy reads. A running job of a ``never`` type is
+    never interrupted, but the request **is** recorded (``"recorded"``; the
+    caller commits and answers 409 with the refusal): it is what lets the job
+    be released once it has gone unanswered for :data:`STOP_UNANSWERED_AFTER`.
+    """
+    now = datetime.now(UTC)
+    if await _guarded(
+        session, job, CANCELLABLE, {"status": JobStatus.CANCELLED, "finished_at": now}
+    ):
+        return "cancelled"
+    if job.status is not JobStatus.RUNNING:
+        raise JobTransition(NOT_RUNNING_TO_STOP.format(status=job.status.value))
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Job)
+            .where(
+                Job.id == job.id,
+                Job.status == JobStatus.RUNNING,
+                Job.stop_requested_at.is_(None),
+            )
+            .values(stop_requested_at=now, stop_requested_by=by.id)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    await session.refresh(job)
+    if not result.rowcount and job.status is not JobStatus.RUNNING:
+        raise JobTransition(NOT_RUNNING_TO_STOP.format(status=job.status.value))
+    return "requested" if refusal is None else "recorded"
+
+
+def releasable(job: Job, *, heartbeat_stale: bool, now: datetime | None = None) -> bool:
+    """Whether a running job may be released (FR-D6 item 4)."""
+    if job.status is not JobStatus.RUNNING:
+        return False
+    if heartbeat_stale:
+        return True
+    asked = job.stop_requested_at
+    return asked is not None and asked <= (now or datetime.now(UTC)) - STOP_UNANSWERED_AFTER
+
+
+async def release_job(
+    session: AsyncSession,
+    job: Job,
+    then: ReleaseThen,
+    *,
+    by: User,
+    heartbeat_stale: bool,
+) -> Job:
+    """Take a stuck running job off its worker (flushed, not committed).
+
+    Allowed only when the worker's heartbeat is stale or a stop has gone
+    unanswered for :data:`STOP_UNANSWERED_AFTER` — and the condition is in the
+    UPDATE's ``WHERE`` as well as checked first, so a job that finished (or
+    was released by someone else) in between is not touched. ``then`` is
+    ``requeue`` (back to ``pending``, due now, attempts as they are) or
+    ``cancel``. The runner's ``_finish`` only writes a row that is still its
+    own run's, so a worker that was in fact alive cannot overwrite this; it
+    may still repeat work, which handlers are written to survive.
+
+    A ``cancel`` marks the row :data:`CLEANUP_PENDING`: the run's stop cleanup
+    never ran, so its domain rows may be left mid-way (an episode
+    ``preparing``), and the worker runs that cleanup for it.
+    """
+    now = datetime.now(UTC)
+    if job.status is not JobStatus.RUNNING:
+        raise JobTransition(NOT_RELEASABLE_STATUS.format(status=job.status.value))
+    if not releasable(job, heartbeat_stale=heartbeat_stale, now=now):
+        raise JobTransition(NOT_RELEASABLE_YET)
+    note = RELEASED_NOTE.format(
+        email=by.email,
+        when=now.strftime("%Y-%m-%d %H:%M UTC"),
+        outcome="put back on the queue" if then == "requeue" else "cancelled",
+    )
+    values: dict[str, Any] = {
+        "locked_by": None,
+        "locked_at": None,
+        "last_error": note,
+    }
+    if then == "requeue":
+        values |= {
+            "status": JobStatus.PENDING,
+            "run_after": now,
+            "stop_requested_at": None,
+            "stop_requested_by": None,
+        }
+    else:
+        values |= {
+            "status": JobStatus.CANCELLED,
+            "finished_at": now,
+            "payload": with_cleanup_pending(),
+        }
+    condition: list[ColumnElement[bool]] = [Job.id == job.id, Job.status == JobStatus.RUNNING]
+    if not heartbeat_stale:
+        condition.append(Job.stop_requested_at <= now - STOP_UNANSWERED_AFTER)
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Job)
+            .where(*condition)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    await session.refresh(job)
+    if not result.rowcount:
+        raise JobTransition(NOT_RELEASABLE_STATUS.format(status=job.status.value))
+    return job
+
+
+async def is_type_paused(session: AsyncSession, job_type: str) -> bool:
+    """Whether new jobs of ``job_type`` are held back (``job_type_pauses``)."""
+    found = await session.scalar(select(JobTypePause.type).where(JobTypePause.type == job_type))
+    return found is not None
+
+
+async def run_now(session: AsyncSession, job: Job) -> Job:
+    """Make a pending job due now, at priority ≤ 1 (flushed, not committed).
+
+    It changes *when* a row runs, never what it does (FR-D6 item 5): the
+    handler re-checks everything it always did. Never past a pause — refused
+    when the type is paused, and the pause is in the UPDATE's ``WHERE`` too,
+    so a pause that lands between the check and the write still wins.
+    """
+    if job.status is not JobStatus.PENDING:
+        raise JobTransition(NOT_RUNNABLE_NOW.format(status=job.status.value))
+    if await is_type_paused(session, job.type):
+        raise JobTransition(TYPE_PAUSED.format(type=job.type))
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Job)
+            .where(
+                Job.id == job.id,
+                Job.status == JobStatus.PENDING,
+                ~exists().where(JobTypePause.type == Job.type),
+            )
+            .values(
+                run_after=datetime.now(UTC),
+                priority=func.least(Job.priority, RUN_NOW_PRIORITY),
+            )
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    await session.refresh(job)
+    if not result.rowcount:
+        if job.status is JobStatus.PENDING:
+            raise JobTransition(TYPE_PAUSED.format(type=job.type))
+        raise JobTransition(NOT_RUNNABLE_NOW.format(status=job.status.value))
+    return job
+
+
 __all__ = [
     "ACTIVE_STATUSES",
     "CANCELLABLE",
+    "CLEANUP_PENDING",
     "DEDUPE_FIELD",
     "NOT_CANCELLABLE",
     "NOT_RETRYABLE",
     "RETRYABLE",
     "RUNNING_NOT_CANCELLABLE",
+    "RUN_NOW_PRIORITY",
+    "STOP_UNANSWERED_AFTER",
     "JobTransition",
+    "ReleaseThen",
+    "StopOutcome",
     "cancel_job",
     "enqueue",
     "find_active",
+    "is_type_paused",
+    "releasable",
+    "release_job",
     "retry_job",
+    "run_now",
+    "stop_job",
+    "with_cleanup_pending",
 ]
