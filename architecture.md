@@ -3146,10 +3146,13 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   the media has **ended** and Next episode is on offer it reads "Next in
   N s" with a 40 px ring (`CountdownRing`: `stroke-dashoffset` from the
   seconds left, overridden by the `arc-countdown` keyframes the length of the
-  countdown unless reduced motion) and at zero does what Next does (open a
-  ready one; demand a fetchable one and open the waiting player). The
-  primary keeps its name "Next episode". No countdown for Next season, with
-  no next episode, after a refusal, after a report or mark that answered
+  countdown unless reduced motion) and at zero opens the next episode —
+  **only when it is ready** (`next.ready`, which `loadPlayInfo` also sets
+  for a downloaded neighbour). The countdown never demands: a next episode
+  that is only fetchable gets the ordinary Next button and no countdown,
+  and only the press demands it (the acquisition non-negotiable; fix round,
+  2026-12-25). The primary keeps its name "Next episode". No countdown for
+  Next season, with no next episode, after a report or mark that answered
   `rewatch_ended` (the pass's last episode), or once playback starts again
   after the end. Keep watching and Escape cancel it with the card. This
   replaces "`ended` advances nothing on its own" below.
@@ -8741,3 +8744,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (M22 T13) — **Browse pages restyled** (Schedule, My List, Browse, Recommendations; client only, no behaviour, route or label change). Sora titles; the new primitives (`PosterCard` in `AnimeCard`, `ProgressBar` for My List's season progress, state `Chip`s for the imported badge, airing state, Today and the runs left today, `Button` for the season, page and timezone controls); skeletons drawn in each page's final layout. Entrances: a list shown from a cached answer is there at once on the page's first paint, a list that arrives later (or a new view: a moved day window, a new run) rises in, and a refetch never replays it — `useEntrance` (`client/src/lib/entrance.ts`) feeds `Stagger`'s `appear` and `ProgressBar`'s `grow`; Schedule's rows use the CSS `stagger` utility, fixed per column at mount, so each stays the list's own `<li>`. Schedule's followed-row rule and today's heading moved from ember to teal.
 - 2026-12-25 (M22 T9) — **Player chrome as built** (§5.4a "The player's chrome, as built"). Client only. The bottom block is `barRef` and slides by transform so every measurement stays put; the toasts, end card and fatal strip moved from fixed 108 px to the block's measured top; the episode arrows flank the centre transport inside the `Episodes` nav; the rendition and audio chips replace the "subs en, audio ja" suffix under the title; the speed menu is per playback (not stored); the countdown stops if playback resumes after the end.
+- 2026-12-25 (M22 T9 fix round) — **The Next countdown runs only to a ready episode and never demands** (§5.4a, spec FR-S5): reaching zero is not a user-originated press, so a fetchable next episode gets Next with no countdown.
