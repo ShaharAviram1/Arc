@@ -168,7 +168,10 @@ nothing depends on it — every page that reacts to an event also polls.
     same table; a test imports `arc.worker` and asserts every registered type
     has a policy and no policy names an unknown type. `stop: never` covers
     `mal_push` and `mal_push_all` (an interrupt between the MAL write and its
-    log row would break the MAL non-negotiable), `search_release` (adds a
+    log row would break the MAL non-negotiable), `mal_import` (T4 finding: a
+    token refresh it makes is committed only with the handler, and MAL
+    rotates the refresh token, so an interrupt after a refresh would force a
+    re-link), `search_release` (adds a
     torrent before it commits and holds the pack lock), the six `qbit_*`
     changes (outside Arc, seconds long), and `delete_episode_files`,
     `retention_sweep`, `trip_release` and `offline_settle` (they delete files
@@ -209,9 +212,18 @@ nothing depends on it — every page that reacts to an event also polls.
     lock.
   - **Pause per type.** `job_type_pauses` (§4); `PUT`/`DELETE
     /api/jobs/types/{type}/pause`. `runner.claim_statement` adds
-    `Job.type.not_in(select(JobTypePause.type))` inside its one statement,
-    so a pause is always fresh and costs no round trip; a running job keeps
-    running.
+    `NOT EXISTS (SELECT … FROM job_type_pauses WHERE type = jobs.type)`
+    inside its one statement (`NOT EXISTS` rather than `NOT IN`, so the
+    statement's `NOT IN` keeps meaning only the per-process cap), so a pause
+    is always fresh and costs no round trip; a running job keeps running.
+    Not pausable: `qbit_cancel`, `qbit_reselect`, `qbit_forget_pack` and
+    `qbit_apply_policy` (holding them back would keep fetching or seeding
+    what nobody wants). The stop is only deliverable while the handler itself
+    is awaited (`runner.StopRegistry` brackets it), never during the
+    handler's commit or `_finish`; `_finish` writes only while the row is
+    still `running` with this run's `started_at`, so a released row is never
+    overwritten by the run it was taken from; a claim clears any earlier
+    stop request.
   - **Recurring tasks.** `GET /api/jobs/types` answers, per type, the
     policy, `paused`, pending and running counts, the last run (status and
     finish of the newest done or failed row) and `next_run_at`. The
@@ -224,8 +236,11 @@ nothing depends on it — every page that reacts to an event also polls.
     recurring or is paused. `compute_wants` run by hand computes exactly the
     scheduled rule.
   - **Log tail.** `run_job` sets a `contextvars` job id; a logging handler
-    in the worker keeps a 50-line deque per job id, and `_finish` writes it
-    to `jobs.log_tail` (≤ 4 KB).
+    (`arc/services/jobs/logtail.py`, on the root logger) keeps a 50-line
+    deque per job id, and `_finish` writes it to `jobs.log_tail` (≤ 4 KB,
+    newest lines kept). Each line is redacted on the way in: extras named
+    like a credential, `api_key`/`token`/`code` query values, bearer tokens,
+    invite and MAL-callback URLs.
   - **Enqueue allow-list.** `POST /api/jobs` accepts only types whose policy
     says `manual_enqueue` (the recurring sweeps plus `noop` and `fail_once`);
     anything else is 422 "not a job that can be queued by hand".
@@ -5794,11 +5809,11 @@ Mutating requests must carry an allowed `Origin`.
 | `POST /api/users/{id}/password-reset` | admin | **M22** (FR-E3): body `{deliver: link\|email, expires_in_hours: 1..72 (default 24)}`. `link` → **201** `{url, expires_at}`, shown once; `email` → **202** (the `password_reset_email` job for that reset row), or 409 `email_not_configured`; 409 for a deactivated user; 404 unknown. `UserOut` (admin listing) carries the user's last reset's `sent_at`. Origin required |
 | `GET /api/admin/email`, `POST /api/admin/email/test` | admin | **M22** (FR-E1): GET → `{configured, host, port, tls, from}`, never the password; POST queues a job that sends the test message to the calling admin's own address → 202 (409 `email_not_configured`) |
 | `PATCH /api/users/me` | any | change own timezone (IANA, validated) |
-| `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}` | admin | job queue; the listing takes `status=`, `type=`, `limit=` (≤ 200), `offset=`, newest id first; **M22** (FR-D6): `stuck=1` (§2 "Job control"), `POST` accepts only `manual_enqueue` types (else 422 "not a job that can be queued by hand"), and `JobOut` carries `stop_requested_at`, `stop_requested_by` and `log_tail` |
+| `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{id}` | admin | job queue; the listing takes `status=`, `type=`, `limit=` (≤ 200), `offset=`, newest id first; **M22** (FR-D6): `stuck=1` (§2 "Job control"), `POST` accepts only `manual_enqueue` types (else 422 "not a job that can be queued by hand"), `JobOut` carries `stop_requested_at`, `stop_requested_by` and `log_tail`, and `GET /api/jobs/summary` adds `paused_types` |
 | `GET /api/jobs/summary` | admin | `{by_status: {pending, running, done, failed, cancelled}, by_type_pending: {type: count}, worker: {heartbeat_at, alive}}` — `alive` is the heartbeat file younger than 90 s, the same decision the container healthcheck makes; **M22**: also `paused_types` |
 | `POST /api/jobs/{id}/retry`, `POST /api/jobs/{id}/cancel` | admin | 200 `JobOut`. Retry: `failed`/`cancelled` → `pending`, `attempts` 0, `run_after` now, lock and finish timestamps cleared, `last_error` kept. Cancel: `pending` → `cancelled`. 409 for any other status (a `running` job cannot be stopped safely), 404 unknown. **M22**: a running job is stopped with `…/stop` below, not cancel |
 | `POST /api/jobs/{id}/stop`, `POST /api/jobs/{id}/release`, `POST /api/jobs/{id}/run-now` | admin | **M22** (FR-D6, §2 "Job control"). Stop: pending → cancelled (200 `JobOut`); running `interrupt` type → stop requested (**202**); a `never` type → 409 with the reason sentence. Release body `{then: requeue\|cancel}`: only for a running job with a stale heartbeat or a stop older than 60 s, else 409. Run now: pending only, `run_after = now`, `priority = min(priority, 1)`; 409 when the type is paused. 404 unknown. Origin required |
-| `GET /api/jobs/types`, `PUT`/`DELETE /api/jobs/types/{type}/pause`, `POST /api/jobs/recurring/{type}/run` | admin | **M22** (FR-D6): per type the policy (`label`, `group`, `stop`, `pausable`, `pause_warning`, `recurring`, `manual_enqueue`), `paused`, pending and running counts, `last_run {status, finished_at}`, `next_run_at` (from `worker.schedule.json`, null when missing). Pause/unpause → 204, idempotent; refused for a type whose policy is not `pausable`, 404 unknown type. Recurring run → 202 `JobOut` (deduplicated on the type), 409 when not recurring or paused. Origin required on the writes |
+| `GET /api/jobs/types`, `PUT`/`DELETE /api/jobs/types/{type}/pause`, `POST /api/jobs/recurring/{type}/run` | admin | **M22** (FR-D6): per type the policy (`label`, `group`, `stop`, `stop_reason`, `stop_cleanup`, `pausable`, `pause_warning`, `pause_refusal`, `recurring {priority, schedule}`, `manual_enqueue`), `paused`, `paused_at`, pending and running counts, `last_run {status, finished_at}`, `next_run_at` (from `worker.schedule.json`, null when missing). Pause/unpause → 204, idempotent; refused for a type whose policy is not `pausable`, 404 unknown type. Recurring run → 202 `JobOut` (deduplicated on the type), 409 when not recurring or paused. Origin required on the writes |
 | `GET /api/settings`, `PUT /api/settings` | admin | the rules editor (FR-D2, FR-T5): `{values, defaults, overrides[{anime_id, title, preferred_groups, resolution}]}` for every `DEFAULT_SETTINGS` key. PUT takes a partial object of those keys and writes only what it names; 422 `{detail: [{loc: ["body", key], msg, type}]}` for an unknown key or a refused value (resolutions ∈ 2160p/1080p/720p/480p and fallback ≠ preferred — enforced only when the patch names one of the two, so a hand-edited collision does not block unrelated edits — N 0..10, K 0..50, G and D 0..365, ≤ 20 groups of ≤ 64 chars de-duplicated case-insensitively, languages 2–8 lowercase letters/dashes). Writing `acquisition_paused` goes through the same `set_paused` the pause button uses, and clearing it enqueues `compute_wants` in the same transaction, so unpausing from the editor and from the button do the same thing. Overrides are **editable** since M16 (the two routes below); listing them here is what makes the global rules page honest about the shows that do not follow it. `min_free_gb` is FR-T6's storage floor: whole GB, 0..1000, 0 turning the guard off; validated and clamped at the same ceiling the reader uses, so what the panel accepts and what acquisition acts on cannot differ. `slot_cap_k` is FR-A10's K: 0..50, 0 meaning no cap, clamped at the same ceiling for the same reason. M21: `demand_max_open` 0..20, 0 meaning no cap (FR-A14), and `batch_sweep_dry_run` (bool, FR-T1's leftover sweep) |
 | `PUT /api/settings/overrides/{anime_id}`, `DELETE /api/settings/overrides/{anime_id}` | admin | the per-show override editor (FR-A3, FR-D2, M16). PUT body `{preferred_groups: string[] | null, resolution: string | null}` (declared, `extra="forbid"`), answering the `OverrideOut` written — `{anime_id, title, preferred_groups, resolution}` — or **`null` when it named neither field**, which is a *deletion*: an empty stored row would read as a show not following the global rules while following them exactly. Same validators as the global keys (`settings.validate_override`, pure: ≤ 20 groups of ≤ 64 chars de-duplicated case-insensitively, resolution ∈ 2160p/1080p/720p/480p), same 422 shape `{detail: [{loc: ["body", field], msg, type}]}`, 404 `anime not found` for an id no `anime` row answers to. DELETE is 204 whether or not there was a row and does *not* require the show to exist — an override outliving its show is exactly the one an admin needs to remove. One INFO line per change with the previous value, like every other `settings` write. **Nothing is enqueued**: the ranker reads the row when it searches, so the next search uses the new rule and nothing already downloading is disturbed — the same promise the rules editor makes about the global keys (only *clearing the pause* queues a `compute_wants`) |
 | `GET /api/anime/search?q=&page=` | any | **local hits first, then the live search** (§5.0): cached rows matching every word of `q` in a title or synonym, ordered exact/prefix title → followed → popularity, capped at 20 and merged on `page=1` only; the live results follow, de-duplicated by internal id, and are cached. `page`/`has_next` describe the live half. Local hits with the catalogue down is a 200; 502 only when the local half is empty *and* upstream failed. Each `AnimeSummary` carries `cover_large_url` (nullable) beside `cover_url`, so a card prefers the sharp key art and falls back, plus `popularity` and `average_score` (both nullable; real summary columns, straight off the search — `average_score` is 0–100 whichever source answered, MAL's 0–10 scaled on the way in), plus `genres[]`, `banner_url`, `backdrop_url` (TMDB's 16:9 backdrop, which the heroes and 16:9 cards prefer — §5.8) and `studio` — **read off the cached row, not the search payload**: AniList's search fragment does not carry them, so they are empty/null on a show no detail fetch has reached and fill in the moment one does. They are deliberately *not* in the summary write path; a search payload's empty genres would otherwise blank them (cache rule 2) |
