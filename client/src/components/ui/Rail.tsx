@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Stagger } from '@/components/ui/Stagger'
 import { cx, FOCUS_RING, GLASS_CIRCLE, SECTION_TITLE } from '@/components/ui/styles'
+import { prefersReducedMotion } from '@/lib/motion'
 
 export interface RailProps {
   /** The section heading, e.g. "Continue watching". */
@@ -169,7 +170,9 @@ export function Rail({
   const step = (direction: -1 | 1) => {
     const el = scroller.current
     if (el === null) return
-    el.scrollBy?.({ left: direction * el.clientWidth * ARROW_STEP, behavior: 'smooth' })
+    // A jump rather than a glide for a viewer who asked for reduced motion.
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth'
+    el.scrollBy?.({ left: direction * el.clientWidth * ARROW_STEP, behavior })
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {

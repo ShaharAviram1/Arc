@@ -12,6 +12,7 @@ import { Row } from '@/components/ui/Row'
 import { Segmented } from '@/components/ui/Segmented'
 import { Shelf } from '@/components/ui/Shelf'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { setReducedMotion } from '@/test/matchMedia'
 
 /** The progress strip, found by the element that actually draws the fill. */
 function progressWidth(container: HTMLElement): string | undefined {
@@ -600,6 +601,22 @@ describe('Shelf', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Scroll left' }))
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -540, behavior: 'smooth' })
+  })
+
+  it('jumps instead of gliding under reduced motion', async () => {
+    setReducedMotion(true)
+    try {
+      plantGeometry({ scrollWidth: 2000, clientWidth: 600, scrollLeft: 700 })
+      const container = renderShelf()
+      const scroller = scrollerIn(container)
+      const scrollBy = vi.fn()
+      scroller.scrollBy = scrollBy
+
+      await userEvent.click(screen.getByRole('button', { name: 'Scroll right' }))
+      expect(scrollBy).toHaveBeenLastCalledWith({ left: 540, behavior: 'auto' })
+    } finally {
+      setReducedMotion(false)
+    }
   })
 
   it('drags the strip with a mouse and swallows the click that ends the drag', () => {
