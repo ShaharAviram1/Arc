@@ -857,6 +857,28 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   `backdrop-filter` only on the floating bars and the player's pills, blur
   ≤ 20 px, never two blurred layers stacked over a playing video (the iPad's
   main performance risk).
+- **Show page** (as built in T8; client only, no request, route or
+  accessible-name change). The header is one rounded card: the backdrop
+  (banner, else TMDB backdrop, else a 40 px blur wash of the poster, an
+  `aria-hidden` layer `data-hero-layer` behind everything, replacing the M15
+  21:9 frame) with the crisp poster card always beside the Sora title, an
+  eyebrow (format · status), genre and rewatch `Chip`s, the meta line, the
+  synopsis and the pills (Play next teal, list status, score, Rewatch,
+  Prepare for a trip, Keep files). Episodes are one `CARD_CLASS` list in a
+  `Stagger` (entrance only when the show arrives after the first paint,
+  `useEntrance`): a decorative two-digit number column, the still with an
+  amber `ProgressBar` while in flight (a teal line once watched), the title
+  (its link name still `N. Title`: the number is an `sr-only` prefix), a
+  sub-line, a state `Chip` (tone from the state: ready teal, watched quiet,
+  in flight `arriving`, airs tonight `airing`, not aired / resting / searching
+  `soon`, failed or unavailable `failed`) plus a `demand` chip on a demanded
+  row, then the actions (a decorative Play pill on a ready row — teal on the
+  offered episode — the row's title link carrying the click; the fetch-and-play
+  link, the offline control, Watched, ⋯ and the ✕ withdraw). Side cards
+  (`SideCard`): on this device (downloads of this show), asked for on demand,
+  and the next season. The Change release sheet is portalled to `body` (every
+  row is a stacking context) and is a bottom sheet on a phone; menus are
+  opaque, unblurred. The trip panel uses `Chip`s and `ProgressBar`s.
 - **Primitives** (`components/ui/*`, every M15 export keeps its name and
   props; as built in T1b): `Button` (variants `primary` teal, `secondary`
   glass, `ghost`, plus the M15 `chip` and `danger`; `size` sm/md/lg;
@@ -8917,4 +8939,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T12b) — **Admin restyle, the Users tab's reset and email controls, and three job-row fields** (§2 "Job control", "The Admin Jobs tab as built", "The Admin page and Users tab as built"; §5b jobs rows). Server, no migration: `JobOut` gains `releasable` and `release_opens_at` (both from `queue.releasable` / `queue.release_opens_at`, the one copy of the rule) and `stop_requested_by_email`; `JobTypeOut.release_warning` is non-null for every type (the duplicate-run sentence; a `never` type's outside-Arc sentence first). The Jobs tab reads them and drops its own rule, its `/api/users` lookup and its 60 s constant; the paused-types chip moved from the Jobs tab to the Admin header (every tab, 60 s poll off the Jobs tab). Writer's calls, revertible: Email it is hidden (with a sentence), not disabled, while email is off — the spec's "only while configured"; Reset password is offered on the admin's own row too (the server allows it); Release is disabled until the type's policy has loaded, since its warning now comes only from the server.
 - 2026-12-25 (M22 T9) — **Player chrome as built** (§5.4a "The player's chrome, as built"). Client only. The bottom block is `barRef` and slides by transform so every measurement stays put; the toasts, end card and fatal strip moved from fixed 108 px to the block's measured top; the episode arrows flank the centre transport inside the `Episodes` nav; the rendition and audio chips replace the "subs en, audio ja" suffix under the title; the speed menu is per playback (not stored); the countdown stops if playback resumes after the end.
 - 2026-12-25 (M22 T9 fix round) — **The Next countdown runs only to a ready episode and never demands** (§5.4a, spec FR-S5): reaching zero is not a user-originated press, so a fetchable next episode gets Next with no countdown.
+- 2026-12-25 (M22 T8) — **Show page restyled** (§3 "Show page"). Client only, no behaviour, request, route or accessible-name change: backdrop header card with the poster always beside the title, episode cards with state `Chip`s and `ProgressBar`s in a `Stagger`, `SideCard`s (on this device, on demand, next season), the release sheet portalled to `body`. Four test queries follow the new structure (the number column, the header layer replacing the 21:9 frame, the row's art holder).
 - 2026-12-25 (M22 T7s; orchestrator's call on the owner's delegation for the redesign, revertible) — **`GET /api/home` answers `arriving`, `demand` and `keep`** (§5b `GET /api/home`; spec FR-W1, FR-A14, FR-A17). Additive and optional on `HomePage`, after the existing fields. New `services/catalog/arriving.py` (`arriving_for`, pure `order_arriving`, `ARRIVING_LIMIT` = 12); flags and counts reuse `open_demands`/`open_keeps`, progress reuses `episode_extras` (the arriving ids ride on the page's one lookup) and `PrepareState`. Read-only. No schema change, no new dependency.

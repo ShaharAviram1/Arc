@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AnimeDetail, EpisodeOut } from '@/lib/anime'
+import { animeQueryKey, type AnimeDetail, type EpisodeOut } from '@/lib/anime'
+import { MotionProvider } from '@/components/ui/motion'
 import { createQueryClient } from '@/lib/queryClient'
 import type { MalSync } from '@/lib/mal'
 import { Show } from '@/pages/Show'
@@ -11,6 +12,7 @@ import { setDownloads } from '@/offline/downloads'
 import { Outbox, setOutbox } from '@/offline/outbox'
 import { memoryStore } from '@/offline/store'
 import { downloadedRecord, managerHarness, recordEntry } from '@/test/downloadFixtures'
+import { flushMotion } from '@/test/motionFrames'
 import {
   BATCH_RELEASE,
   CHOSEN_RELEASE,
@@ -70,7 +72,7 @@ const OVERRIDE_REFUSED = 'must be one of 2160p, 1080p, 720p, 480p'
 /** The fixture as an admin sees it with a rule of its own. */
 const DETAIL_WITH_OVERRIDE: AnimeDetail = { ...FRIEREN_DETAIL, override: OVERRIDE }
 
-function renderShow(id: number | string = FRIEREN.id) {
+function renderShow(id: number | string = FRIEREN.id, client = createQueryClient()) {
   const router = createMemoryRouter(
     [
       { path: '/anime/:id', element: <Show /> },
@@ -80,8 +82,10 @@ function renderShow(id: number | string = FRIEREN.id) {
     { initialEntries: [`/anime/${id}`] },
   )
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
+    <QueryClientProvider client={client}>
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
     </QueryClientProvider>,
   )
   return router
@@ -90,6 +94,13 @@ function renderShow(id: number | string = FRIEREN.id) {
 /** The hero, by the one `<h1>` on the page: the frame is its own section. */
 function hero(): HTMLElement {
   return screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement
+}
+
+/** Every episode row's title line, as read (number included), in document order. */
+function episodeTitles(): string[] {
+  return [...document.querySelectorAll('[data-episode-title]')].map((node) =>
+    (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+  )
 }
 
 /** The fixture with one episode replaced, keyed by its position in the list. */
@@ -158,9 +169,12 @@ describe('Show', () => {
     expect(screen.getByText('Fantasy')).toBeInTheDocument()
 
     // One row per episode, numbered, with the untitled one falling back to its
-    // number rather than leaving the line blank.
-    expect(screen.getByText('1. The Journey’s End')).toBeInTheDocument()
-    expect(screen.getByText('2. Episode 2')).toBeInTheDocument()
+    // number rather than leaving the line blank. (M22: the number has a column
+    // of its own, so the title line carries it only for a screen reader — the
+    // line's text, not one text node, is what reads "1. …".)
+    const titles = episodeTitles()
+    expect(titles).toContain('1. The Journey’s End')
+    expect(titles).toContain('2. Episode 2')
     // Each row says one thing about its state, in the state column — and that
     // one thing is what Arc did about the *file* (FR-W5): the watched episode's
     // column says its file is here, and the control at the end of the row is
@@ -194,10 +208,11 @@ describe('Show', () => {
     // Nothing has to be blurred to stand in for a banner.
     expect(frame.querySelector('[data-hero-backdrop]')).toBeNull()
 
-    // The frame is the same fixed 21:9 box the show page always draws.
-    const box = (frame.querySelector('img') as HTMLImageElement).parentElement as HTMLElement
-    expect(box).toHaveClass('aspect-[21/9]')
-    expect(box.style.aspectRatio).toBe('')
+    // M22: the banner is the header's backdrop layer, behind the whole
+    // header (the M15 21:9 box is gone), and decorative.
+    const layer = (frame.querySelector('img') as HTMLImageElement).closest('[data-hero-layer]')
+    expect(layer).not.toBeNull()
+    expect(layer).toHaveAttribute('aria-hidden', 'true')
   })
 
   it("prefers TMDB's backdrop to the AniList strip in the hero", async () => {
@@ -247,9 +262,10 @@ describe('Show', () => {
     // production).
     expect(frame.querySelector('[data-aspect-probe]')).toBeNull()
     expect(frame.querySelector('[data-hero-backdrop]')).toBeNull()
-    expect(frame.querySelector('[data-hero-poster]')).toBeNull()
 
-    const images = frame.querySelectorAll('img')
+    // M22: the backdrop is the layer's only picture; the crisp poster now
+    // always sits beside the title (`data-hero-poster`), whatever the art.
+    const images = frame.querySelectorAll('[data-hero-layer] img')
     expect(images).toHaveLength(1)
     expect(images[0]).toHaveAttribute('src', backdrop)
   })
@@ -275,8 +291,8 @@ describe('Show', () => {
     expect(frame.querySelector(`img[src="${banner}"]`)).toBeNull()
     const backdrop = frame.querySelector('[data-hero-backdrop]')
     expect(backdrop).toHaveAttribute('src', FRIEREN_DETAIL.cover_large_url)
-    expect(backdrop?.parentElement).toHaveClass('aspect-[21/9]')
-    expect((backdrop?.parentElement as HTMLElement).style.aspectRatio).toBe('')
+    // M22: the wash fills the header's backdrop layer (no 21:9 box any more).
+    expect(backdrop?.parentElement).toHaveAttribute('data-hero-layer')
   })
 
   it('never stretches a poster across the hero when the show has no banner', async () => {
@@ -310,9 +326,8 @@ describe('Show', () => {
     expect(key.firstElementChild).toHaveClass('aspect-[2/3]')
     expect(key).not.toContainElement(screen.getByRole('heading', { level: 1 }))
 
-    // The frame itself stays 21:9: the wash fills it, it does not shape it.
-    expect(backdrop?.parentElement).toHaveClass('aspect-[21/9]')
-    expect((backdrop?.parentElement as HTMLElement).style.aspectRatio).toBe('')
+    // M22: the wash fills the header's backdrop layer; it does not shape it.
+    expect(backdrop?.parentElement).toHaveAttribute('data-hero-layer')
   })
 
   it('offers the first unwatched aired episode as the primary action, ready or not (M21)', async () => {
@@ -1005,14 +1020,16 @@ describe('Show', () => {
     const NO_KEY = { body: { status: 'ok', version: '0.1.0', env: 'dev', tmdb_enabled: false } }
     const BACKDROP = 'https://image.tmdb.example/backdrop.jpg'
 
-    /** The frame beside the first episode row, whatever it ended up holding. */
+    /**
+     * The frame beside the first episode row, whatever it ended up holding.
+     * (M22: found by its holder, `data-episode-art`, rather than by the old
+     * list's layout classes.)
+     */
     function firstRowArt(): HTMLElement {
-      const list = (
-        screen
-          .getByRole('heading', { level: 2, name: 'Episodes' })
-          .closest('section') as HTMLElement
-      ).querySelector('.flex.flex-col.gap-0\\.5') as HTMLElement
-      return list.firstElementChild?.firstElementChild as HTMLElement
+      const section = screen
+        .getByRole('heading', { level: 2, name: 'Episodes' })
+        .closest('section') as HTMLElement
+      return section.querySelector('[data-episode-art]') as HTMLElement
     }
 
     it('draws the episode’s own still when it has one', async () => {
@@ -1511,6 +1528,104 @@ describe('Show', () => {
 
     expect(screen.getByRole('heading', { name: 'Show not found' })).toBeInTheDocument()
     expect(requestsMade(fetchMock)).not.toContain('GET /api/anime/NaN')
+  })
+})
+
+describe('the M22 episode card (T8)', () => {
+  /** The state chip on the row whose number is `number`. */
+  function stateChip(number: number): HTMLElement {
+    const row = document.querySelector(`[data-episode-row="${String(number)}"]`) as HTMLElement
+    return row.querySelector('[data-tone]') as HTMLElement
+  }
+
+  it('lists the rows in episode order, in document order', async () => {
+    mockApi({ 'GET /api/auth/me': ME, [DETAIL_PATH]: { body: FRIEREN_DETAIL } })
+
+    renderShow()
+    await screen.findByRole('link', { name: /^1\. / })
+
+    // The number column is decorative; the title line says it for a reader.
+    expect(episodeTitles()).toEqual(
+      FRIEREN_DETAIL.episodes.map(
+        (episode) =>
+          `${String(episode.number)}. ${episode.title ?? `Episode ${String(episode.number)}`}`,
+      ),
+    )
+  })
+
+  it('says each state in a chip of its own tone, with words', async () => {
+    mockApi({ 'GET /api/auth/me': ME, [DETAIL_PATH]: { body: FRIEREN_DETAIL } })
+
+    renderShow()
+    await screen.findByRole('link', { name: /^1\. / })
+
+    // 1 ready and watched, 2 preparing, 3 not aired, 4 downloading,
+    // 5 unavailable, 6 searching, 7 failed.
+    expect(stateChip(1)).toHaveAttribute('data-tone', 'watched')
+    expect(stateChip(2)).toHaveAttribute('data-tone', 'arriving')
+    expect(stateChip(2)).toHaveTextContent('Preparing 30%')
+    expect(stateChip(3)).toHaveAttribute('data-tone', 'soon')
+    expect(stateChip(3)).toHaveTextContent('Not yet aired')
+    expect(stateChip(4)).toHaveAttribute('data-tone', 'arriving')
+    expect(stateChip(5)).toHaveAttribute('data-tone', 'failed')
+    expect(stateChip(6)).toHaveAttribute('data-tone', 'soon')
+    expect(stateChip(7)).toHaveAttribute('data-tone', 'failed')
+  })
+
+  it('reads a ready row teal while it is an offer, quiet once it is watched', async () => {
+    mockApi({
+      'GET /api/auth/me': ME,
+      [DETAIL_PATH]: { body: withEpisode(1, { state: 'ready', prepare_progress: null }) },
+    })
+
+    renderShow()
+    await screen.findByRole('link', { name: /^2\. / })
+
+    // Episode 1 is ready and watched; episode 2 is ready and not.
+    expect(stateChip(1)).toHaveAttribute('data-tone', 'watched')
+    expect(stateChip(1)).toHaveTextContent('Ready to play')
+    expect(stateChip(2)).toHaveAttribute('data-tone', 'ready')
+    expect(stateChip(2)).toHaveTextContent('Ready to play')
+  })
+
+  it('puts a demanded row in the demand chip, beside its state', async () => {
+    mockApi({
+      'GET /api/auth/me': ME,
+      [DETAIL_PATH]: { body: withEpisode(3, { demanded: true, fetchable: true }) },
+    })
+
+    renderShow()
+
+    const chip = await screen.findByText('Fetching on request')
+    expect(chip).toHaveAttribute('data-tone', 'demand')
+    expect(stateChip(4)).toHaveTextContent('Downloading 42%')
+  })
+
+  it('enters the rows when the show arrives after the first paint, and they land visible', async () => {
+    mockApi({ 'GET /api/auth/me': ME, [DETAIL_PATH]: { body: FRIEREN_DETAIL } })
+
+    renderShow()
+    const row = await screen.findByRole('link', { name: /^1\. / })
+    const item = row.closest('[data-stagger-item]') as HTMLElement
+    expect(item).not.toBeNull()
+
+    await flushMotion()
+    expect(item.style.opacity).toBe('1')
+  })
+
+  it('shows a cached show at once on its first paint, without the entrance', async () => {
+    const client = createQueryClient()
+    client.setQueryData(animeQueryKey(FRIEREN.id), FRIEREN_DETAIL)
+    mockApi({ 'GET /api/auth/me': ME, [DETAIL_PATH]: { body: FRIEREN_DETAIL } })
+
+    renderShow(FRIEREN.id, client)
+
+    const row = screen.getByRole('link', { name: /^1\. / })
+    const item = row.closest('[data-stagger-item]') as HTMLElement
+    // Synchronously, before any Motion frame: not held at the entrance's start.
+    expect(['', '1']).toContain(item.style.opacity)
+    await flushMotion()
+    expect(['', '1']).toContain(item.style.opacity)
   })
 })
 
