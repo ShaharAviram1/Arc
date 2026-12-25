@@ -22,7 +22,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal, cast
 
-from sqlalchemy import ColumnElement, CursorResult, exists, func, select, update
+from sqlalchemy import ColumnElement, CursorResult, exists, func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.models import DEFAULT_MAX_ATTEMPTS, DEFAULT_PRIORITY, Job, JobStatus, JobTypePause, User
@@ -75,6 +76,21 @@ NOT_RELEASABLE_YET = (
 NOT_RUNNABLE_NOW = "a {status} job cannot be run now; only a pending one can."
 TYPE_PAUSED = "{type} is paused; unpause it to run this job."
 RELEASED_NOTE = "Released by an admin ({email}) at {when}: {outcome}"
+#: Added to a refused stop of a running ``never`` job: the request is kept,
+#: and it is what starts the release clock.
+RELEASE_LATER = " You may release it if it has not finished in 60 s."
+
+#: Set in the payload of a row that ended ``cancelled`` without its run's stop
+#: cleanup having run — released with ``cancel``, or a stopped row a drain or
+#: a restart took off a worker. The worker runs the type's cleanup for such
+#: rows and clears the flag (``runner.clean_up_released``).
+CLEANUP_PENDING: Final[str] = "stop_cleanup_pending"
+
+
+def with_cleanup_pending() -> ColumnElement[Any]:
+    """``payload || {"stop_cleanup_pending": true}``, for an UPDATE's values."""
+    return Job.payload.op("||", return_type=JSONB)(literal({CLEANUP_PENDING: True}, JSONB))
+
 
 type ReleaseThen = Literal["requeue", "cancel"]
 
@@ -260,8 +276,9 @@ async def cancel_job(session: AsyncSession, job: Job) -> Job:
     return job
 
 
-#: What :func:`stop_job` did: cancelled a pending job, or asked a running one.
-type StopOutcome = Literal["cancelled", "requested"]
+#: What :func:`stop_job` did: cancelled a pending job, asked a running one,
+#: or — a running ``never`` job — kept the request without interrupting it.
+type StopOutcome = Literal["cancelled", "requested", "recorded"]
 
 
 async def stop_job(
@@ -281,7 +298,9 @@ async def stop_job(
     sentence a ``never`` type is refused with, ``None`` for an interruptible
     one. Passed in rather than looked up, because this module is imported by
     the names modules the policy reads. A running job of a ``never`` type is
-    not touched.
+    never interrupted, but the request **is** recorded (``"recorded"``; the
+    caller commits and answers 409 with the refusal): it is what lets the job
+    be released once it has gone unanswered for :data:`STOP_UNANSWERED_AFTER`.
     """
     now = datetime.now(UTC)
     if await _guarded(
@@ -290,8 +309,6 @@ async def stop_job(
         return "cancelled"
     if job.status is not JobStatus.RUNNING:
         raise JobTransition(NOT_RUNNING_TO_STOP.format(status=job.status.value))
-    if refusal is not None:
-        raise JobTransition(refusal)
     result = cast(
         CursorResult[Any],
         await session.execute(
@@ -308,7 +325,7 @@ async def stop_job(
     await session.refresh(job)
     if not result.rowcount and job.status is not JobStatus.RUNNING:
         raise JobTransition(NOT_RUNNING_TO_STOP.format(status=job.status.value))
-    return "requested"
+    return "requested" if refusal is None else "recorded"
 
 
 def releasable(job: Job, *, heartbeat_stale: bool, now: datetime | None = None) -> bool:
@@ -339,6 +356,10 @@ async def release_job(
     ``cancel``. The runner's ``_finish`` only writes a row that is still its
     own run's, so a worker that was in fact alive cannot overwrite this; it
     may still repeat work, which handlers are written to survive.
+
+    A ``cancel`` marks the row :data:`CLEANUP_PENDING`: the run's stop cleanup
+    never ran, so its domain rows may be left mid-way (an episode
+    ``preparing``), and the worker runs that cleanup for it.
     """
     now = datetime.now(UTC)
     if job.status is not JobStatus.RUNNING:
@@ -363,7 +384,11 @@ async def release_job(
             "stop_requested_by": None,
         }
     else:
-        values |= {"status": JobStatus.CANCELLED, "finished_at": now}
+        values |= {
+            "status": JobStatus.CANCELLED,
+            "finished_at": now,
+            "payload": with_cleanup_pending(),
+        }
     condition: list[ColumnElement[bool]] = [Job.id == job.id, Job.status == JobStatus.RUNNING]
     if not heartbeat_stale:
         condition.append(Job.stop_requested_at <= now - STOP_UNANSWERED_AFTER)
@@ -396,6 +421,8 @@ async def run_now(session: AsyncSession, job: Job) -> Job:
     when the type is paused, and the pause is in the UPDATE's ``WHERE`` too,
     so a pause that lands between the check and the write still wins.
     """
+    if job.status is not JobStatus.PENDING:
+        raise JobTransition(NOT_RUNNABLE_NOW.format(status=job.status.value))
     if await is_type_paused(session, job.type):
         raise JobTransition(TYPE_PAUSED.format(type=job.type))
     result = cast(
@@ -425,6 +452,7 @@ async def run_now(session: AsyncSession, job: Job) -> Job:
 __all__ = [
     "ACTIVE_STATUSES",
     "CANCELLABLE",
+    "CLEANUP_PENDING",
     "DEDUPE_FIELD",
     "NOT_CANCELLABLE",
     "NOT_RETRYABLE",
@@ -444,4 +472,5 @@ __all__ = [
     "retry_job",
     "run_now",
     "stop_job",
+    "with_cleanup_pending",
 ]

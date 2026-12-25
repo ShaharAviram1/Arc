@@ -22,8 +22,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
+from sqlalchemy import ColumnElement, CursorResult, literal, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.config import Settings
@@ -65,6 +67,35 @@ class JobContext:
         return self.job.payload
 
 
+async def merge_payload(ctx: JobContext, values: dict[str, Any]) -> bool:
+    """Merge ``values`` into the job row's payload, in SQL (``payload || …``).
+
+    For a stop cleanup (:data:`StopHandler`). In SQL rather than from
+    ``ctx.job.payload``, which is the claim's copy: a handler may have written
+    progress to the row since, and rewriting the payload from the old copy
+    would throw that away. Only while the row is still the one ``ctx.job``
+    describes — the same ``status`` and ``started_at`` — so a cleanup never
+    writes into a later run of the same row. Returns whether the row matched;
+    a cleanup that gets ``False`` should leave the domain rows alone.
+    """
+    started = ctx.job.started_at
+    guard: list[ColumnElement[bool]] = [
+        Job.id == ctx.job.id,
+        Job.status == ctx.job.status,
+        Job.started_at.is_(None) if started is None else Job.started_at == started,
+    ]
+    result = cast(
+        CursorResult[Any],
+        await ctx.session.execute(
+            update(Job)
+            .where(*guard)
+            .values(payload=Job.payload.op("||", return_type=JSONB)(literal(values, JSONB)))
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    return bool(result.rowcount)
+
+
 type JobHandler = Callable[[JobContext], Awaitable[None]]
 
 #: What runs after an admin has stopped a running job of a type (M22, FR-D6).
@@ -73,7 +104,10 @@ type JobHandler = Callable[[JobContext], Awaitable[None]]
 #: runner when the hook returns. It puts the domain rows back into a state the
 #: next run (Retry) can start from: an episode ``preparing`` becomes
 #: ``failed``, a small copy becomes ``failed``, a live directory goes. It must
-#: be idempotent and quick; it is never itself interrupted by a stop.
+#: be idempotent and quick; it is never itself interrupted by a stop. It
+#: writes the job's payload only through :func:`merge_payload`. It also runs
+#: for a row an admin *released* with ``cancel`` (``ctx.job.status`` is then
+#: ``cancelled``), from the worker's cleanup pass.
 type StopHandler = Callable[[JobContext], Awaitable[None]]
 
 _HANDLERS: dict[str, JobHandler] = {}
@@ -138,6 +172,7 @@ __all__ = [
     "UnknownJobType",
     "get_handler",
     "get_stop_handler",
+    "merge_payload",
     "register",
     "registered_types",
 ]
