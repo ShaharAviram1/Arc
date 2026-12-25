@@ -21,6 +21,7 @@ bad password) rolls it back and leaves the invite usable.
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -37,6 +38,17 @@ from arc.services.auth.users import DEFAULT_TIMEZONE, create_user, normalize_ema
 DEFAULT_EXPIRY_HOURS = 168
 #: Ceiling on what an admin may ask for: 30 days.
 MAX_EXPIRY_HOURS = 720
+
+#: Prefix of the unusable ``token_hash`` an emailed invite is created with
+#: until its job mints the real token (M22, FR-E3). A ``sha256`` hex digest is
+#: 64 characters of ``[0-9a-f]``; anything with a ``-`` in it can never equal
+#: one, so no token, however chosen, hashes to a placeholder.
+PLACEHOLDER_PREFIX = "unsent-"
+
+
+def placeholder_hash() -> str:
+    """A unique ``token_hash`` no token can ever match (64 characters)."""
+    return PLACEHOLDER_PREFIX + secrets.token_hex((64 - len(PLACEHOLDER_PREFIX)) // 2)
 
 
 class InviteError(Exception):
@@ -94,6 +106,43 @@ async def create_invite(
     db.add(invite)
     await db.flush()
     return CreatedInvite(invite=invite, token=token)
+
+
+async def create_emailed_invite(
+    db: AsyncSession,
+    *,
+    created_by: int | None,
+    email: str,
+    expires_in_hours: int = DEFAULT_EXPIRY_HOURS,
+) -> Invite:
+    """Issue an invite the ``invite_email`` job will send (M22, spec FR-E3).
+
+    Created with an unusable placeholder hash, so the row is unacceptable
+    until the job mints the real token with :func:`mint_invite` — the raw
+    token is never stored, the job queue included. Flushed, not committed.
+    """
+    invite = Invite(
+        token_hash=placeholder_hash(),
+        email=normalize_email(email),
+        created_by=created_by,
+        expires_at=datetime.now(UTC) + timedelta(hours=expires_in_hours),
+    )
+    db.add(invite)
+    await db.flush()
+    return invite
+
+
+async def mint_invite(db: AsyncSession, invite: Invite) -> str:
+    """Give ``invite`` a fresh token and return it; any earlier one is dead.
+
+    Only the hash is written. The email job commits before it sends, and a
+    retry after a failed send mints again, so the undelivered link stops
+    working. Flushed, not committed.
+    """
+    token = generate_token()
+    invite.token_hash = hash_token(token)
+    await db.flush()
+    return token
 
 
 async def get_valid(db: AsyncSession, token: str) -> Invite | None:
@@ -186,14 +235,18 @@ async def accept(
 __all__ = [
     "DEFAULT_EXPIRY_HOURS",
     "MAX_EXPIRY_HOURS",
+    "PLACEHOLDER_PREFIX",
     "CreatedInvite",
     "InviteEmailMismatch",
     "InviteEmailRequired",
     "InviteError",
     "InviteNotFound",
     "accept",
+    "create_emailed_invite",
     "create_invite",
     "get_valid",
     "invite_status",
+    "mint_invite",
+    "placeholder_hash",
     "revoke",
 ]
