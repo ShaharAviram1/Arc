@@ -33,6 +33,8 @@ from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from typing import Final
 
+from arc.core.logging import SECRET_URL
+
 #: Lines kept per job, and the cap on what is stored.
 MAX_TAIL_LINES: Final[int] = 50
 MAX_TAIL_BYTES: Final[int] = 4096
@@ -66,10 +68,8 @@ _SECRET_PAIR = re.compile(
     r"""[^"']*["']\s*:\s*)(["'])(?:\\.|(?!\2).)*\2""",
     re.I,
 )
-_SECRET_URL = re.compile(
-    r"(/api/invites/|/invite/|/api/mal/callback\?|/reset-password/|/api/auth/password/reset/)"
-    r"[^\s\"']+"
-)
+#: Shared with the api's access-line filter (:data:`arc.core.logging.SECRET_URL`).
+_SECRET_URL = SECRET_URL
 _BEARER = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.I)
 
 #: How deep :func:`scrub` walks nested extras before giving up on a value.
