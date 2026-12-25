@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, type To } from 'react-router-dom'
 import { Layout } from '@/components/Layout'
 import { RequireAdmin } from '@/components/RequireAdmin'
 import { RequireAuth } from '@/components/RequireAuth'
@@ -17,6 +17,7 @@ import { Review } from '@/pages/Review'
 import { Schedule } from '@/pages/Schedule'
 import { Search } from '@/pages/Search'
 import { Show } from '@/pages/Show'
+import { prefersReducedMotion, supportsViewTransitions } from '@/lib/motion'
 
 export const routes = [
   // Auth pages render without the sidebar chrome and without a session. They
@@ -62,4 +63,55 @@ export const routes = [
   },
 ]
 
-export const router = createBrowserRouter(routes)
+type DataRouter = ReturnType<typeof createBrowserRouter>
+
+/** The player's own route: full-bleed, and out of the route cross-fade. */
+const PLAYER_PATH = /^\/watch(\/|$)/
+
+/** The path part of a navigation target, or `null` when it names none. */
+function pathOf(to: To): string | null {
+  if (typeof to === 'string') return to.split(/[?#]/, 1)[0] ?? ''
+  return to.pathname ?? null
+}
+
+/**
+ * Whether a navigation from `from` to `to` gets the route cross-fade (spec §5
+ * "Motion": pages cross-fade with a small rise, the player excepted).
+ *
+ * No: where the browser has no same-document view transitions (jsdom, Safari
+ * before 18), for a viewer who asks for reduced motion, into or out of the
+ * player, and when only the query changes (a search being refined, a
+ * schedule week) — that is the same page updating, not a new one.
+ */
+export function routeTransitionFor(from: string, to: To): boolean {
+  if (!supportsViewTransitions() || prefersReducedMotion()) return false
+  if (PLAYER_PATH.test(from)) return false
+  const path = pathOf(to)
+  if (path === null || path === '' || path === from) return false
+  return !PLAYER_PATH.test(path)
+}
+
+/**
+ * The View Transitions wrapper (M22): every in-app navigation — a link, a
+ * `navigate()` — goes through `router.navigate`, so asking for
+ * `viewTransition` there covers every page's links without each one opting
+ * in. A caller that says `viewTransition` itself is left alone, and so are
+ * history steps (`navigate(-1)`) and the browser's own back and forward,
+ * which do not pass through here. Where {@link routeTransitionFor} says no,
+ * this is a plain navigation.
+ */
+export function withRouteTransitions<R extends DataRouter>(router: R): R {
+  const navigate = router.navigate.bind(router)
+  const wrapped = (to: To | number | null, options?: Parameters<DataRouter['navigate']>[1]) => {
+    if (typeof to === 'number') return navigate(to)
+    if (to === null || options?.viewTransition !== undefined) return navigate(to, options)
+    return navigate(to, {
+      ...options,
+      viewTransition: routeTransitionFor(router.state.location.pathname, to),
+    })
+  }
+  router.navigate = wrapped
+  return router
+}
+
+export const router = withRouteTransitions(createBrowserRouter(routes))
