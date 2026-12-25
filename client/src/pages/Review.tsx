@@ -824,7 +824,7 @@ export function Review() {
   }
 
   return (
-    <section className="mx-auto max-w-4xl">
+    <section>
       <h1 className={TITLE_CLASS}>Match review</h1>
       <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{EXPLANATION}</p>
 

@@ -306,7 +306,7 @@ export function Recs() {
 
   if (isPending) {
     return (
-      <section className="mx-auto max-w-5xl">
+      <section>
         <h1 className={TITLE_CLASS}>Recommendations</h1>
         <RecsSkeleton />
       </section>
@@ -315,7 +315,7 @@ export function Recs() {
 
   if (isError) {
     return (
-      <section className="mx-auto max-w-5xl">
+      <section>
         <h1 className={TITLE_CLASS}>Recommendations</h1>
         <ErrorState
           className="mt-6"
@@ -337,7 +337,7 @@ export function Recs() {
   const models = me?.role === 'admin' ? chainLabel(data.chain ?? []) : ''
 
   return (
-    <section className="mx-auto max-w-5xl">
+    <section>
       <h1 className={TITLE_CLASS}>Recommendations</h1>
       <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{EXPLANATION}</p>
 

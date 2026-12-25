@@ -303,7 +303,7 @@ const DAY_BAR_LABEL = 'Days shown'
  * The seven-column grid was cramped from the day the current week started
  * carrying every airing show, long-runners included (owner, 2026-09-17):
  * 158px per column is not a schedule, it is a list of abbreviations. Three
- * columns of the same 1180px measure are ~350px each, which is a whole title,
+ * columns of the page width (1280px since M22) are ~400px each, a whole title,
  * a legible time and a 56px thumb.
  *
  * The window never runs off either end of what the server sent: the arrows
@@ -669,7 +669,7 @@ export function Schedule() {
     data.days.every((day) => day.entries.length === 0)
 
   return (
-    <section className="mx-auto max-w-[110rem]">
+    <section>
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="min-w-0">
           <h1 className={PAGE_TITLE}>Schedule</h1>
@@ -722,8 +722,8 @@ export function Schedule() {
         <EmptyState className="mt-10 max-w-3xl" message={EMPTY_SEASON} />
       ) : (
         <>
-          {/* Three columns of the design's 1180px measure — what `Layout` caps
-              every page at, less the two chevrons — are ~350px each. Under
+          {/* Three columns of the page width (1280px, `max-w-page`) — what `Layout` caps
+              every page at, less the two chevrons — are ~400px each. Under
               `md` they stack in window order, today first, which is the
               phone's own reading of "what is on tonight". */}
           <DayWindow

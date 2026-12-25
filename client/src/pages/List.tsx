@@ -209,7 +209,7 @@ export function List() {
         ))}
       </div>
 
-      <div className="mt-8 max-w-[1080px]">
+      <div className="mt-8">
         {isError ? (
           <ErrorState
             message={LIST_ERROR}

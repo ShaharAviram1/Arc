@@ -690,7 +690,7 @@ export function Downloads() {
       <h1 className={TITLE_CLASS}>Downloads</h1>
       <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{LEDE}</p>
 
-      <div className="mt-8 flex max-w-[1080px] flex-col gap-6">
+      <div className="mt-8 flex flex-col gap-6">
         {items.length === 0 ? null : <RemoveWatchedSwitch />}
         {groups.map(([tripId, group]) => (
           <TripGroup

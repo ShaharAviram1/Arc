@@ -497,7 +497,7 @@ export function Mal() {
   const { data: status, isPending, isError, isFetching, error, refetch } = useMalStatus()
 
   return (
-    <section className="mx-auto max-w-5xl">
+    <section>
       <h1 className={TITLE_CLASS}>MyAnimeList</h1>
 
       {notice === null ? null : <NoticeBanner notice={notice} />}

@@ -113,6 +113,13 @@
     'Sora Variable', 'Sora Fallback', -apple-system, BlinkMacSystemFont, 'SF Pro Display',
     'Helvetica Neue', system-ui, sans-serif;
   --font-sans: var(--font-ui);
+
+  /*
+   * The page's content width, one for every page (`max-w-page`): the
+   * mock's 1360px wrap less its 40px gutters, which the shell draws outside
+   * this width (`Layout`'s `SAFE_GUTTER`). The floating bar is as wide.
+   */
+  --container-page: 1280px;
   /* CJK glyphs need air that Latin does not; `font-jp` pairs with tracking-[0.02em]. */
   --font-jp: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans JP', system-ui;
   --font-mono: ui-monospace, 'SF Mono', monospace;

@@ -802,7 +802,8 @@ const SAFE_GUTTER = cx(
   'md:pr-[max(24px,env(safe-area-inset-right))] md:pl-[max(24px,env(safe-area-inset-left))]',
   'lg:pr-[max(40px,env(safe-area-inset-right))] lg:pl-[max(40px,env(safe-area-inset-left))]',
 )
-const SHELL_WIDTH = 'mx-auto w-full max-w-[1180px]'
+/** Every page's width: the one `--container-page` token (index.css). */
+const SHELL_WIDTH = 'mx-auto w-full max-w-page'
 
 /**
  * The floating bar's frame: sticky, clear of the notch, and transparent to
