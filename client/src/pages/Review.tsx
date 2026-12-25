@@ -4,7 +4,8 @@ import { ErrorState } from '@/components/ErrorState'
 import {
   Artwork,
   Button,
-  buttonClass,
+  CARD_CLASS,
+  Chip,
   Chip as FilterChip,
   cx,
   EmptyState,
@@ -14,7 +15,9 @@ import {
   inputClass,
   rowClass,
   Skeleton,
+  Stagger,
 } from '@/components/ui'
+import { useEntrance } from '@/lib/entrance'
 import { isSearchable, summaryLine, type AnimeSummary } from '@/lib/anime'
 import { formatRelativeTime } from '@/lib/recs'
 import {
@@ -82,18 +85,21 @@ const CONFIDENCE_LABELS: Record<string, string> = {
 }
 
 /** A quiet in-card button — "Choose", "Use this", "Ask for a suggestion". */
-const smallButtonClass = buttonClass('chip', 'shrink-0 px-3.5 text-[13px]')
+const SMALL_BUTTON = { variant: 'secondary', size: 'sm', className: 'shrink-0' } as const
 
-const cardClass =
-  'rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px] text-[var(--arc-text)]'
+/** A card on the ground (M22): the surface, a hairline, 20px corners. */
+const cardClass = cx(CARD_CLASS, 'p-5 text-text sm:p-6')
+
+/** The page title, in the redesign's display type (as on My List and Browse). */
+const TITLE_CLASS =
+  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+
+/** The small uppercase label over a part of a card, as `Eyebrow` draws it. */
+const LABEL_EYEBROW = 'block text-[12px] font-semibold tracking-[0.1em] text-muted uppercase'
 
 /** A parsed fact read off the release name: a tag, not a control. */
 function Tag({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded-thumb border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface-raised)] px-2 py-0.5 text-[12px] text-[var(--arc-text-muted)]">
-      {children}
-    </span>
-  )
+  return <Chip tone="neutral">{children}</Chip>
 }
 
 /**
@@ -107,8 +113,8 @@ function Tag({ children }: { children: ReactNode }) {
 function FileHeading({ item }: { item: ReviewItem }) {
   return (
     <div className="min-w-0 flex-1">
-      <p className="font-mono text-[14px] break-all text-[var(--arc-text)]">{item.name}</p>
-      <p className="mt-1.5 text-[13px] break-all text-[var(--arc-text-muted)]">
+      <p className="font-mono text-[14px] leading-[1.5] break-all text-text">{item.name}</p>
+      <p className="mt-1.5 text-[13px] break-all text-muted">
         {directoryLabel(item.directory)} · {formatSize(item.size)} ·{' '}
         {formatRelativeTime(item.created_at)}
       </p>
@@ -147,15 +153,13 @@ function ShowLine({
         <Link
           to={`/anime/${String(anime.id)}`}
           className={cx(
-            'text-[16px] leading-snug font-medium break-words text-[var(--arc-text)]',
+            'rounded-thumb font-display text-[16px] leading-snug font-semibold break-words text-text',
             FOCUS_RING,
           )}
         >
           {anime.title.preferred}
         </Link>
-        {secondary === '' ? null : (
-          <p className="mt-0.5 text-[13px] text-[var(--arc-text-muted)]">{secondary}</p>
-        )}
+        {secondary === '' ? null : <p className="mt-0.5 text-[13px] text-muted">{secondary}</p>}
         {children}
       </div>
     </>
@@ -181,35 +185,30 @@ function SuggestionBox({
   const note = `from ${model ?? 'a language model'}${SUGGESTION_NOTE_SUFFIX}`
 
   return (
-    <section className="mt-4 rounded-card border-[0.5px] border-dashed border-[color-mix(in_srgb,var(--arc-ember)_45%,transparent)] bg-[var(--arc-surface-raised)] p-4">
+    <section className="mt-5 rounded-[16px] border-[0.5px] border-dashed border-[rgba(245,196,81,0.45)] bg-raised p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline gap-x-2.5">
-        <h3 className="text-[12px] font-semibold tracking-[0.1em] uppercase text-[var(--arc-ember)]">
+        <h3 className="text-[12px] font-semibold tracking-[0.1em] text-amber uppercase">
           Suggestion
         </h3>
-        <span className="text-[13px] text-[var(--arc-text-muted)]">{note}</span>
+        <span className="text-[13px] text-muted">{note}</span>
       </div>
 
       {suggestion.error !== null && suggestion.error !== '' ? (
-        <p className="mt-2.5 text-[14px] text-[var(--arc-text-muted)]">
-          No suggestion: {suggestion.error}
-        </p>
+        <p className="mt-2.5 text-[14px] text-muted">No suggestion: {suggestion.error}</p>
       ) : suggestion.anime === null ? (
-        <p className="mt-2.5 text-[14px] text-[var(--arc-text-muted)]">
-          No suggestion: the model named no show.
-        </p>
+        <p className="mt-2.5 text-[14px] text-muted">No suggestion: the model named no show.</p>
       ) : (
         <>
           <div className="mt-3 flex items-start gap-3">
             <ShowLine anime={suggestion.anime} width="w-[52px]" />
-            <button
-              type="button"
-              className={smallButtonClass}
+            <Button
+              {...SMALL_BUTTON}
               onClick={() => {
                 if (suggestion.anime !== null) onUse(suggestion.anime, suggestion.episode_number)
               }}
             >
               Use this
-            </button>
+            </Button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {suggestion.episode_number === null ? null : (
@@ -221,9 +220,7 @@ function SuggestionBox({
             )}
           </div>
           {suggestion.reason === null || suggestion.reason === '' ? null : (
-            <p className="mt-3 text-[16px] leading-[1.6] text-[var(--arc-text)]">
-              {suggestion.reason}
-            </p>
+            <p className="mt-3 text-[15px] leading-[1.6] text-soft">{suggestion.reason}</p>
           )}
         </>
       )}
@@ -248,7 +245,7 @@ function CandidateRow({
     const reason = (candidate.reason ?? '').trim()
     if (reason === '') return null
     return (
-      <li className="px-[14px] py-1 text-[14px] text-[var(--arc-text-muted)]">
+      <li className="px-[14px] py-1 text-[14px] text-muted">
         {WHY_LABEL} {reason}
       </li>
     )
@@ -268,23 +265,25 @@ function CandidateRow({
     <li className={rowClass()}>
       <ShowLine anime={anime}>
         {score === '' && reasons === '' ? null : (
-          <p className="mt-0.5 text-[13px] text-[var(--arc-text-muted)]">
-            {score === '' ? null : <span className="text-[var(--arc-text)]">{score}</span>}
+          <p className="mt-0.5 text-[13px] text-muted">
+            {score === '' ? null : (
+              <span className="font-semibold text-accent-bright tabular-nums">{score}</span>
+            )}
             {score !== '' && reasons !== '' ? ' · ' : null}
             {reasons}
           </p>
         )}
       </ShowLine>
-      <button
-        type="button"
+      <Button
+        {...SMALL_BUTTON}
         aria-label={`Choose ${anime.title.preferred}`}
-        className={cx('self-start', smallButtonClass)}
+        className="shrink-0 self-start"
         onClick={() => {
           onChoose(anime, candidate.episode_number)
         }}
       >
         Choose
-      </button>
+      </Button>
     </li>
   )
 }
@@ -358,22 +357,19 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
         {chips.map((chip, index) => (
           <Tag key={`${chip}-${String(index)}`}>{chip}</Tag>
         ))}
-        <span className="text-[13px] text-[var(--arc-text-muted)]">
-          {formatConfidence(item.confidence)}
-        </span>
+        <span className="text-[13px] text-muted">{formatConfidence(item.confidence)}</span>
       </div>
 
       {suggestion === null ? (
         canSuggest ? (
           <div className="mt-3">
             {waiting || suggest.isSuccess ? (
-              <p role="status" className="text-[13px] text-[var(--arc-text-muted)]">
+              <p role="status" className="text-[13px] text-muted">
                 {SUGGESTION_REQUESTED}
               </p>
             ) : (
-              <button
-                type="button"
-                className={smallButtonClass}
+              <Button
+                {...SMALL_BUTTON}
                 disabled={suggest.isPending}
                 onClick={() => {
                   suggest.mutate(item.id, {
@@ -384,7 +380,7 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
                 }}
               >
                 Ask for a suggestion
-              </button>
+              </Button>
             )}
             {suggest.isError ? (
               <p role="alert" className={`mt-2 ${FIELD_ERROR_CLASS}`}>
@@ -400,7 +396,7 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
       <section className="mt-6">
         <Eyebrow>Candidates</Eyebrow>
         {item.candidates.length === 0 ? (
-          <p className="mt-2 text-[14px] text-[var(--arc-text-muted)]">
+          <p className="mt-2 text-[14px] text-muted">
             The matcher proposed nothing. Search for the title below.
           </p>
         ) : (
@@ -417,10 +413,7 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
       </section>
 
       <section className="mt-6">
-        <label
-          htmlFor={`review-search-${String(item.id)}`}
-          className="block text-[12px] font-semibold tracking-[0.1em] text-[var(--arc-text-muted)] uppercase"
-        >
+        <label htmlFor={`review-search-${String(item.id)}`} className={LABEL_EYEBROW}>
           Search another title
         </label>
         <input
@@ -444,36 +437,35 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
           <ul className="mt-2 flex flex-col gap-0.5">
             {searchResults.map((anime) => (
               <li key={anime.id} className={rowClass('gap-3')}>
-                <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--arc-text)]">
+                <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text">
                   {anime.title.preferred}
                 </span>
-                <span className="shrink-0 text-[13px] text-[var(--arc-text-muted)]">
+                <span className="hidden shrink-0 text-[13px] text-muted sm:inline">
                   {summaryLine(anime)}
                 </span>
-                <button
-                  type="button"
+                <Button
+                  {...SMALL_BUTTON}
                   aria-label={`Choose ${anime.title.preferred} from search results`}
-                  className={smallButtonClass}
                   onClick={() => {
                     choose(anime, null)
                   }}
                 >
                   Choose
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      <form className="mt-6 border-t-[0.5px] border-[var(--arc-border)] pt-5" onSubmit={submit}>
-        <p className="text-[14px] text-[var(--arc-text-muted)]">
+      <form className="mt-6 border-t-[0.5px] border-hairline pt-5" onSubmit={submit}>
+        <p className="text-[14px] text-muted">
           {chosen === null ? (
             NOTHING_CHOSEN
           ) : (
             <>
               Confirming as{' '}
-              <span className="font-medium text-[var(--arc-text)]">{chosen.title.preferred}</span>
+              <span className="font-display font-semibold text-text">{chosen.title.preferred}</span>
             </>
           )}
         </p>
@@ -482,7 +474,7 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
           <div>
             <label
               htmlFor={`review-episode-${String(item.id)}`}
-              className="block text-[13px] text-[var(--arc-text-muted)]"
+              className="block text-[13px] text-muted"
             >
               Episode number
             </label>
@@ -504,9 +496,8 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
             Confirm
           </Button>
 
-          <button
-            type="button"
-            className={buttonClass('secondary')}
+          <Button
+            variant="secondary"
             disabled={ignore.isPending}
             onClick={() => {
               ignore.mutate(item.id, {
@@ -517,7 +508,7 @@ function PendingCard({ item, canSuggest, waiting, onRequested, onDone }: Pending
             }}
           >
             Ignore (not anime)
-          </button>
+          </Button>
         </div>
 
         {confirm.isError ? (
@@ -546,9 +537,10 @@ function IgnoredCard({ item, onDone }: { item: ReviewItem; onDone: (message: str
           that never gives up its own width to it. */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <FileHeading item={item} />
-        <button
-          type="button"
-          className={buttonClass('secondary', 'shrink-0')}
+        <Button
+          variant="secondary"
+          size="md"
+          className="shrink-0"
           disabled={reopen.isPending}
           onClick={() => {
             reopen.mutate(item.id, {
@@ -559,7 +551,7 @@ function IgnoredCard({ item, onDone }: { item: ReviewItem; onDone: (message: str
           }}
         >
           Reopen
-        </button>
+        </Button>
       </div>
       {chips.length === 0 ? null : (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -593,14 +585,14 @@ function AutoRow({ item }: { item: ReviewItem }) {
   return (
     <li
       aria-label={item.name}
-      className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t-[0.5px] border-[var(--arc-border)] px-3.5 py-3 first:border-t-0"
+      className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t-[0.5px] border-hairline px-4 py-3.5 first:border-t-0"
     >
       {/* `break-all` belongs to the filename and stops there. The show beside
           it keeps its own width — the row wraps rather than squeezing it. */}
-      <span className="min-w-0 flex-1 basis-64 font-mono text-[13px] break-all text-[var(--arc-text-muted)]">
+      <span className="min-w-0 flex-1 basis-64 font-mono text-[13px] break-all text-muted">
         {item.name}
       </span>
-      <span className="shrink-0 text-[14px] break-words text-[var(--arc-text)]">
+      <span className="shrink-0 text-[14px] font-medium break-words text-text">
         {anime === null ? (
           // Nothing in the row names the show: the candidate list was cleared,
           // or the file predates it. Saying which episode it went to is still
@@ -611,12 +603,15 @@ function AutoRow({ item }: { item: ReviewItem }) {
             `Linked to episode #${String(item.episode_id)}`
           )
         ) : (
-          <Link to={`/anime/${String(anime.id)}`} className={cx('hover:underline', FOCUS_RING)}>
+          <Link
+            to={`/anime/${String(anime.id)}`}
+            className={cx('rounded-thumb hover:underline', FOCUS_RING)}
+          >
             {anime.title.preferred}
           </Link>
         )}
         {number === null ? null : (
-          <span className="text-[var(--arc-text-muted)]"> · episode {String(number)}</span>
+          <span className="font-normal text-muted"> · episode {String(number)}</span>
         )}
       </span>
     </li>
@@ -650,16 +645,16 @@ function PackCandidateRow({
       : `the name says episode ${String(candidate.parsed_number)}`
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 border-t-[0.5px] border-[var(--arc-border)] py-3 first:border-t-0">
+    <li className="flex flex-wrap items-center justify-between gap-3 border-t-[0.5px] border-hairline py-3 first:border-t-0">
       <div className="min-w-0 flex-1 basis-64">
-        <p className="font-mono text-[13px] break-all text-[var(--arc-text)]">{candidate.path}</p>
-        <p className="mt-1 text-[13px] text-[var(--arc-text-muted)]">
+        <p className="font-mono text-[13px] break-all text-text">{candidate.path}</p>
+        <p className="mt-1 text-[13px] text-muted">
           {formatSize(candidate.size)} · {reading}
         </p>
       </div>
-      <button type="button" className={smallButtonClass} disabled={disabled} onClick={onPick}>
+      <Button {...SMALL_BUTTON} disabled={disabled} onClick={onPick}>
         This is episode {String(wanted)}
-      </button>
+      </Button>
     </li>
   )
 }
@@ -676,7 +671,7 @@ function PackCard({ pack, onDone }: { pack: PackPick; onDone: (message: string) 
     <article aria-label={label} className={cardClass}>
       <div className="flex items-start gap-3.5">
         <ShowLine anime={pack.anime}>
-          <p className="mt-1.5 text-[14px] text-[var(--arc-text)]">
+          <p className="mt-1.5 text-[14px] text-soft">
             Wanted: episode {String(pack.episode.number)}
             {pack.episode.title === null || pack.episode.title === ''
               ? ''
@@ -684,13 +679,11 @@ function PackCard({ pack, onDone }: { pack: PackPick; onDone: (message: string) 
           </p>
         </ShowLine>
       </div>
-      <p className="mt-3 font-mono text-[13px] break-all text-[var(--arc-text-muted)]">
-        {pack.title}
+      <p className="mt-3 font-mono text-[13px] break-all text-muted">{pack.title}</p>
+      <p className="mt-2 text-[14px] text-muted">
+        <span className="font-medium text-text">{WHY_LABEL}</span> {pack.reason}
       </p>
-      <p className="mt-2 text-[14px] text-[var(--arc-text-muted)]">
-        <span className="text-[var(--arc-text)]">{WHY_LABEL}</span> {pack.reason}
-      </p>
-      <ul aria-label="Files in the pack" className="mt-3">
+      <ul aria-label="Files in the pack" className="mt-3 border-t-[0.5px] border-hairline">
         {pack.candidates.map((candidate) => (
           <PackCandidateRow
             key={candidate.file_index}
@@ -713,9 +706,9 @@ function PackCard({ pack, onDone }: { pack: PackPick; onDone: (message: string) 
         ))}
       </ul>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={buttonClass('secondary')}
+        <Button
+          variant="secondary"
+          size="md"
           disabled={busy}
           onClick={() => {
             dismiss.mutate(pack.id, {
@@ -726,7 +719,7 @@ function PackCard({ pack, onDone }: { pack: PackPick; onDone: (message: string) 
           }}
         >
           Dismiss
-        </button>
+        </Button>
       </div>
       {error === null ? null : (
         <p role="alert" className={`mt-3 ${FIELD_ERROR_CLASS}`}>
@@ -766,13 +759,11 @@ function SeasonPacks({ onDone }: { onDone: (message: string) => void }) {
     >
       <h2
         id="season-packs-heading"
-        className="text-[22px] font-semibold tracking-[-0.018em] text-[var(--arc-text)]"
+        className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text"
       >
         Season packs ({String(packs.length)})
       </h2>
-      <p className="mt-2 max-w-[66ch] text-[15px] leading-[1.6] text-[var(--arc-text-muted)]">
-        {PACKS_EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.6] text-soft">{PACKS_EXPLANATION}</p>
       <div className="mt-5 flex flex-col gap-4">
         {packs.map((pack) => (
           <PackCard key={pack.id} pack={pack} onDone={onDone} />
@@ -824,6 +815,11 @@ export function Review() {
     }))
   }
 
+  // Cards drawn from a cached answer on the first paint are there at once;
+  // cards that arrive later — a first fetch, another tab — rise in a short
+  // wave (spec §5 "Motion"). A refetch replays nothing.
+  const enter = useEntrance(data !== undefined, tab)
+
   function tabLabel(value: ReviewTab): string {
     const label = REVIEW_TAB_LABELS[value]
     return value === 'pending' && data !== undefined ? `${label} (${String(data.pending)})` : label
@@ -831,16 +827,12 @@ export function Review() {
 
   return (
     <section className="mx-auto max-w-4xl">
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
-        Match review
-      </h1>
-      <p className="mt-3 max-w-[66ch] text-[16px] leading-[1.6] text-[var(--arc-text-muted)]">
-        {EXPLANATION}
-      </p>
+      <h1 className={TITLE_CLASS}>Match review</h1>
+      <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{EXPLANATION}</p>
 
       <SeasonPacks onDone={setNotice} />
 
-      <div className="no-scrollbar mt-6 flex flex-wrap gap-2.5">
+      <div className="no-scrollbar mt-7 flex flex-wrap gap-2.5">
         {REVIEW_TABS.map((value) => (
           <FilterChip
             key={value}
@@ -856,7 +848,8 @@ export function Review() {
       </div>
 
       {notice === null ? null : (
-        <p role="status" className="mt-5 text-[14px] text-[var(--arc-ok)]">
+        <p role="status" className="mt-5 flex items-start gap-2.5 text-[14px] text-text">
+          <span aria-hidden className="mt-[6px] h-2 w-2 shrink-0 rounded-full bg-accent" />
           {notice}
         </p>
       )}
@@ -880,13 +873,13 @@ export function Review() {
           }
         />
       ) : tab === 'auto' ? (
-        <ul className="mt-8 overflow-hidden rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)]">
+        <ul className="mt-8 overflow-hidden rounded-card border-[0.5px] border-hairline bg-surface">
           {items.map((item) => (
             <AutoRow key={item.id} item={item} />
           ))}
         </ul>
       ) : (
-        <div className="mt-8 flex flex-col gap-4">
+        <Stagger appear={enter} className="mt-8 flex flex-col gap-4">
           {items.map((item) =>
             tab === 'ignored' ? (
               <IgnoredCard key={item.id} item={item} onDone={setNotice} />
@@ -901,7 +894,7 @@ export function Review() {
               />
             ),
           )}
-        </div>
+        </Stagger>
       )}
     </section>
   )

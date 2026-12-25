@@ -298,8 +298,9 @@ describe('Mal', () => {
       // because nothing went wrong: the FR-M4 rule declined to send it.
       const reason = screen.getByText(MAL_SKIP_REASON)
       expect(reason).toBeInTheDocument()
-      expect(reason.className).toContain('--arc-text-muted')
-      expect(reason.className).not.toContain('--arc-error')
+      // M22 token names: the muted text utility, never the error hue.
+      expect(reason).toHaveClass('text-muted')
+      expect(reason).not.toHaveClass('text-error')
       expect(screen.getByText('Skipped')).toHaveAttribute('title', MAL_SKIP_REASON)
       // Nothing was written, so there is nothing to put back.
       expect(screen.getByText('9 → 2')).toBeInTheDocument()
