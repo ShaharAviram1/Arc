@@ -152,7 +152,7 @@ function Panel({
           {closeButton ? (
             <Button
               variant="chip"
-              className="h-9 shrink-0 px-4 text-[13px]"
+              className="h-9 shrink-0 px-4 text-[13px] pointer-coarse:h-11"
               onClick={() => {
                 closeRef.current()
               }}

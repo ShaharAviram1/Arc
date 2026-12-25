@@ -113,7 +113,9 @@ export function PillTabBar({
                 active
                   ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/tabs:bg-transparent'
                   : 'font-medium text-soft',
-                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+                'focus-visible:outline-2 focus-visible:-outline-offset-2',
+                // Teal on the light pill is 1.5:1; the deep teal is 5.1:1 there.
+                active ? 'focus-visible:outline-deep' : 'focus-visible:outline-accent',
               )}
             >
               {tab.icon === undefined ? null : (
