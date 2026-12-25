@@ -1,6 +1,6 @@
 # Arc — continuous integration.
 #
-# Three jobs, deliberately independent so a red one names its own half of the
+# Jobs, deliberately independent so a red one names its own half of the
 # repo: `server` (pytest against a real Postgres), `client` (vitest), `lint`
 # (exactly what `make lint` runs, one command per step so the failing step is
 # the failing tool). Nothing here needs a secret: every external service the
