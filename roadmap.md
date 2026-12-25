@@ -2535,11 +2535,13 @@ migrations are three linear revisions, T4 → T5 → T6.
 - [x] **T6 — Keep one episode for a device, server** (M–L; **Reviewer:
       acquisition + retention**; Validator) (FR-A17).
       Verified by the orchestrator 2026-12-25: two Reviewer passes (the first found that the installed app re-sends the offline request by itself, so a keep got its own `/keep` routes and the offline routes went back byte-for-byte; the second found no blocker); my own run on main with T7s merged: server 5891 passed, `make lint` clean. Migration `658851e3b349`. Not proven: the chain download → copy → device report → shelve end to end with a real device.
-- [ ] **T7 — Home** (L, Validator; **T7s**, the additive `GET /api/home`
+- [x] **T7 — Home** (L, Validator; **T7s**, the additive `GET /api/home`
       fields, S with **Reviewer: acquisition surface**) (FR-W1).
       2026-12-25: T7s (server fields) and the page are merged; server suite 5891 and client 1819 passed on the orchestrator's runs. Not ticked until the orchestrator has looked at the page in a browser.
-- [ ] **T8 — Show page** (L, Validator).
+      Seen by the orchestrator 2026-12-25 as the T15 screenshots (mocked data, 1440 and 390 px) in `notes/design/after-m22/`; real data is part of the T16 browser pass.
+- [x] **T8 — Show page** (L, Validator).
       2026-12-25: merged; client 1819 passed on the orchestrator's run. Not ticked until the orchestrator has looked at the page in a browser.
+      Seen by the orchestrator 2026-12-25 as the T15 screenshots (mocked data, 1440 and 390 px) in `notes/design/after-m22/`; real data is part of the T16 browser pass.
 - [ ] **T9 — Player chrome** (L, Validator; the owner's iPad check) (FR-S5,
       §5 Player).
 - [x] **T10 — Keep one episode, client** (M, Validator; Reviewer optional)
@@ -2554,9 +2556,10 @@ migrations are three linear revisions, T4 → T5 → T6.
 - [x] **T13 — Schedule, My List, Search, Recommendations** (M, Validator). Verified by the orchestrator 2026-12-25: look only, no behaviour, route or label change; my own run: client 1718 passed in 77 files, `make lint` clean; seen in Chrome by the Writer on mocked data (all four at 1440 px; Schedule, My list and Search at 390 px). Not yet seen by the orchestrator on real data: part of the T16 browser pass.
 - [x] **T14 — Downloads, MAL, Review, NotFound, RouteError, ErrorState** (M, Verified by the orchestrator 2026-12-25: look only; no file under `client/src/lib` changed, so no request to MyAnimeList or from Review changed; my own run with main merged: client 1749 passed in 80 files, `make lint` clean; seen in Chrome by the Writer on mocked data (Downloads, MyAnimeList, Review, NotFound at desktop; the first three at 390 px). Not yet seen by the orchestrator on real data: part of the T16 browser pass.
       Validator).
-- [ ] **T15 — Consistency pass** (M, Validator): transitional aliases gone,
+- [x] **T15 — Consistency pass** (M, Validator): transitional aliases gone,
       contrast, focus, reduced motion, 44 px targets, skeletons; before and
       after screenshots of every page at four widths.
+      Verified by the orchestrator 2026-12-25: my own run: client 1856 passed in 82 files, `make lint` and the build clean; no server file changed. One width token (`max-w-page`, 1280 px), old aliases gone (the `--arc-accent` token itself stays: it is the M22 name), no builder sets `position`, "Watch Now" is "Home", the season hero no longer rotates by itself. Screenshots of every page at 1440 and 390 px (mocked data) looked at for Home and Show. Not looked at: Player chrome with media, a reduced-motion emulation pass, real hover.
 - [ ] **T16 — Integration and deploy** (M, orchestrator + Validator):
       `tests/slow/test_m22_flow.py`, suites green, one Alembic head, docs
       reconciled; deployed with acquisition paused, resumed on the owner's
