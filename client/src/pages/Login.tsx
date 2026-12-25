@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
-import { AuthShell, FormError } from '@/components/AuthShell'
-import { buttonClass, inputClass, LABEL_CLASS } from '@/components/ui'
-import { authErrorMessage, useLogin, useMe } from '@/lib/auth'
+import { useRef, useState, type FormEvent } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import { AuthShell, Field, FormError } from '@/components/AuthShell'
+import { buttonClass, cx, FOCUS_RING } from '@/components/ui'
+import { ASK_ADMIN_FOR_RESET, authErrorMessage, useAuthOptions, useLogin, useMe } from '@/lib/auth'
 
 /** A string field of an untyped router-state object, or '' when it is absent. */
 function stringField(source: object, key: string): string {
@@ -43,9 +43,11 @@ export function Login() {
   const location = useLocation()
   const state: unknown = location.state
   const { data: me } = useMe()
+  const { data: options } = useAuthOptions()
   const login = useLogin()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const passwordRef = useRef<HTMLInputElement>(null)
 
   const target = redirectTarget(state)
 
@@ -55,8 +57,19 @@ export function Login() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    login.mutate({ email, password })
+    login.mutate(
+      { email, password },
+      {
+        // Focus goes back to the password: the field to retype after a wrong
+        // guess, and the one the error is tied to.
+        onError: () => {
+          passwordRef.current?.focus()
+        },
+      },
+    )
   }
+
+  const errorId = login.isError ? 'login-error' : null
 
   return (
     <AuthShell
@@ -64,44 +77,55 @@ export function Login() {
       subtitle="Arc is invite-only — there is no sign-up. Ask an admin for an invite link."
     >
       <form onSubmit={handleSubmit} noValidate>
-        <div>
-          <label className={LABEL_CLASS} htmlFor="login-email">
-            Email
-          </label>
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="username"
-            autoFocus
-            required
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value)
-            }}
-            className={inputClass('mt-2 w-full')}
-          />
-        </div>
+        <Field
+          id="login-email"
+          label="Email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          autoFocus
+          required
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value)
+          }}
+          errorId={errorId}
+        />
 
-        <div className="mt-4">
-          <label className={LABEL_CLASS} htmlFor="login-password">
-            Password
-          </label>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value)
-            }}
-            className={inputClass('mt-2 w-full')}
-          />
-        </div>
+        <Field
+          id="login-password"
+          className="mt-4"
+          label="Password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          ref={passwordRef}
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value)
+          }}
+          errorId={errorId}
+        />
 
-        {login.isError ? <FormError>{authErrorMessage(login.error)}</FormError> : null}
+        {/* Which of the two depends on whether Arc can send email (FR-E1);
+            nothing until the server has said, rather than a guess. */}
+        {options?.password_reset_email === true ? (
+          <p className="mt-2.5 text-right text-[14px]">
+            <Link
+              to="/forgot-password"
+              className={cx('rounded-sm text-accent-bright hover:underline', FOCUS_RING)}
+            >
+              Forgot password?
+            </Link>
+          </p>
+        ) : options?.password_reset_email === false ? (
+          <p className="mt-2.5 text-[13px] text-muted">{ASK_ADMIN_FOR_RESET}</p>
+        ) : null}
+
+        {login.isError ? (
+          <FormError id="login-error">{authErrorMessage(login.error)}</FormError>
+        ) : null}
 
         <button
           type="submit"

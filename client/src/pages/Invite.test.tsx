@@ -85,6 +85,29 @@ describe('Invite', () => {
     expect(requestsMade(fetchMock)).not.toContain(`POST /api/invites/${TOKEN}/accept`)
   })
 
+  it('moves focus to the field a complaint is about and ties the two together (M22)', async () => {
+    mockApi({
+      [`GET /api/invites/${TOKEN}`]: {
+        body: { email: 'invitee@example.com', expires_at: '2026-09-12T10:00:00Z' },
+      },
+    })
+
+    renderInvite()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Password'), 'longenoughpw')
+    await user.type(screen.getByLabelText('Confirm password'), 'longenoughpx{Enter}')
+
+    await screen.findByRole('alert')
+    const confirm = screen.getByLabelText('Confirm password')
+    expect(confirm).toHaveFocus()
+    expect(confirm).toHaveAttribute('aria-describedby', 'invite-error')
+    expect(confirm).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Password')).toHaveAttribute(
+      'aria-describedby',
+      'invite-password-hint',
+    )
+  })
+
   it('blocks submission client-side when the password is too short', async () => {
     const fetchMock = mockApi({
       [`GET /api/invites/${TOKEN}`]: {

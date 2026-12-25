@@ -46,6 +46,9 @@ describe('router', () => {
     expect(pathsOf(routes)).toEqual([
       '/login',
       '/invite/:token',
+      '/forgot-password',
+      '/reset-password/:token',
+      '/reset-password',
       '/watch/:episodeId',
       '/',
       '/schedule',
@@ -56,6 +59,7 @@ describe('router', () => {
       '/recs',
       '/downloads',
       '/review',
+      '/account',
       '/admin',
       '*',
     ])
@@ -79,6 +83,24 @@ describe('router', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('renders /forgot-password without the sidebar and without a session', async () => {
+    mockApi({ 'GET /api/auth/options': { body: { password_reset_email: true } } })
+
+    renderAt('/forgot-password')
+
+    expect(await screen.findByRole('heading', { name: 'Reset your password' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('renders /account inside the layout for a signed-in user', async () => {
+    mockApi({ 'GET /api/auth/me': { body: TEST_USER } })
+
+    renderAt('/account')
+
+    expect(await screen.findByRole('heading', { name: 'Change password' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 
   it('renders /invite/:token without the sidebar and without a session', async () => {
