@@ -137,8 +137,9 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, or_, select, tuple_, union_all
+from sqlalchemy import and_, delete, exists, func, or_, select, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from arc.config import Settings
 from arc.models import (
@@ -1535,6 +1536,74 @@ class _Keeps:
     stale: frozenset[tuple[int, int]]
 
 
+# --- the one definition of an open keep (FR-A17, M22) --------------------------------
+#
+# Every reader of "is this keep still open?" — the cap count and the list a
+# refusal shows (``keep.open_keeps``), ``GET …/keep``, a demand's withdrawal
+# (``demand.withdraw``) and the reconciler (:func:`_kept_wants`) — builds it
+# from these three clauses, over ``Want`` outer-joined to the user's own
+# ``watch_progress`` row (:func:`keep_progress_join`). A keep is **open** while
+# its row is live, ``kept_at`` is set and at or after the D-day cutoff, the
+# user has not finished the episode since the press and no device of theirs
+# has reported holding it since the press.
+
+
+def keep_progress_join() -> ColumnElement[bool]:
+    """The ON clause that outer-joins the want's own ``watch_progress`` row."""
+    return (WatchProgress.user_id == Want.user_id) & (WatchProgress.episode_id == Want.episode_id)
+
+
+def keep_finished_clause() -> ColumnElement[bool]:
+    """The user finished the episode at or after the press (the keep is done)."""
+    return and_(WatchProgress.finished_at.is_not(None), WatchProgress.finished_at >= Want.kept_at)
+
+
+def keep_held_clause() -> ColumnElement[bool]:
+    """A device of the user reported holding the episode at or after the press."""
+    return (
+        exists()
+        .where(
+            DeviceHolding.user_id == Want.user_id,
+            DeviceHolding.episode_id == Want.episode_id,
+            DeviceHolding.reported_at >= Want.kept_at,
+        )
+        .correlate(Want)
+    )
+
+
+def open_keep_clause(*, cutoff: datetime) -> ColumnElement[bool]:
+    """An open keep: live, pressed at or after ``cutoff`` (now − D), not finished, not held."""
+    return and_(
+        Want.dropped_at.is_(None),
+        Want.kept_at.is_not(None),
+        Want.kept_at >= cutoff,
+        ~keep_finished_clause(),
+        ~keep_held_clause(),
+    )
+
+
+async def keep_cutoff(session: AsyncSession, now: datetime) -> datetime:
+    """``now − D``: a keep pressed before this is stale, so no longer open."""
+    return now - await unwatched_period(session)
+
+
+async def keep_is_open(
+    session: AsyncSession, user_id: int, episode_id: int, *, now: datetime
+) -> bool:
+    """Whether the user has an open keep on this episode. Read-only."""
+    found = await session.scalar(
+        select(Want.episode_id)
+        .outerjoin(WatchProgress, keep_progress_join())
+        .where(
+            Want.user_id == user_id,
+            Want.episode_id == episode_id,
+            open_keep_clause(cutoff=await keep_cutoff(session, now)),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 async def _kept_wants(session: AsyncSession, *, now: datetime, stale: timedelta) -> _Keeps:
     """The live kept wants, as :class:`_Keeps` (FR-A17, M22).
 
@@ -1545,40 +1614,39 @@ async def _kept_wants(session: AsyncSession, *, now: datetime, stale: timedelta)
     applies). Its clock is the press alone: a device asking after the
     episode's state does not restart it, and nor does playing it.
 
+    Sorted by the shared clauses above, read as columns. A stale keep is not
+    open by :func:`open_keep_clause`, but is still put in ``open`` here (and
+    in ``stale``) so that :func:`_drop_stale` is the one to end it.
+
     Only live rows; a dropped keep is not a keep until it is pressed again.
     """
-    held_since = (
-        select(func.max(DeviceHolding.reported_at))
-        .where(
-            DeviceHolding.user_id == Want.user_id,
-            DeviceHolding.episode_id == Want.episode_id,
-        )
-        .correlate(Want)
-        .scalar_subquery()
-    )
+    cutoff = now - stale
     rows = await session.execute(
-        select(Want.user_id, Want.episode_id, Want.kept_at, WatchProgress.finished_at, held_since)
-        .outerjoin(
-            WatchProgress,
-            (WatchProgress.user_id == Want.user_id) & (WatchProgress.episode_id == Want.episode_id),
+        select(
+            Want.user_id,
+            Want.episode_id,
+            Want.kept_at,
+            keep_finished_clause().label("finished"),
+            keep_held_clause().label("held"),
+            (Want.kept_at < cutoff).label("stale"),
         )
+        .outerjoin(WatchProgress, keep_progress_join())
         .where(Want.kept_at.is_not(None), Want.dropped_at.is_(None))
     )
-    cutoff = now - stale
     found: dict[tuple[int, int], _Touch] = {}
     finished: set[tuple[int, int]] = set()
     satisfied: set[tuple[int, int]] = set()
     quiet: set[tuple[int, int]] = set()
-    for user_id, episode_id, kept_at, finished_at, reported_at in rows.all():
+    for user_id, episode_id, kept_at, is_finished, is_held, is_stale in rows.all():
         key = (user_id, episode_id)
-        if finished_at is not None and finished_at >= kept_at:
+        if is_finished:
             finished.add(key)
             continue
-        if reported_at is not None and reported_at >= kept_at:
+        if is_held:
             satisfied.add(key)
             continue
         found[key] = _Touch(at=kept_at, by=UpdatedBy.ARC)
-        if kept_at < cutoff:
+        if is_stale:
             quiet.add(key)
     return _Keeps(
         open=found,
@@ -2095,8 +2163,13 @@ async def _drop_stale(
     for want in gone:
         await session.delete(want)
         log.info(
-            "stale demand or keep deleted",
-            extra={"user_id": want.user_id, "episode_id": want.episode_id},
+            "stale keep deleted" if want.kept_at is not None else "stale demand deleted",
+            extra={
+                "user_id": want.user_id,
+                "episode_id": want.episode_id,
+                "demand": want.demanded_at is not None,
+                "keep": want.kept_at is not None,
+            },
         )
     dropped = 0
     for want in found:
@@ -2666,7 +2739,13 @@ __all__ = [
     "enqueue_cancel",
     "enqueue_compute_wants",
     "is_halfway",
+    "keep_cutoff",
+    "keep_finished_clause",
+    "keep_held_clause",
+    "keep_is_open",
+    "keep_progress_join",
     "lock_wants",
+    "open_keep_clause",
     "release_if_unwanted",
     "slot_totals",
     "slot_view",

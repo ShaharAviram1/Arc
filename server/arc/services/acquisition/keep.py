@@ -10,11 +10,17 @@ of theirs holds — until a device of theirs holds *it*. It mirrors
 :mod:`arc.services.acquisition.demand`; :func:`keep` takes the want lock and
 then, in this order:
 
-1. a ``ready`` episode writes nothing and counts for nothing (before the lock):
-   the device goes straight to the copy;
+1. a ``ready`` episode writes nothing and counts for nothing (read again after
+   the lock, so one that became ready meanwhile is answered as ready): the
+   device goes straight to the copy;
 2. an episode that has not aired is refused :data:`NOT_AIRED`;
-3. an episode the caller already has an **open** keep on is restamped and
-   skips the cap;
+3. an episode the caller already has an **open** keep on is answered as it
+   stands and changes almost nothing: ``kept_at`` is restamped only when the
+   last stamp is at least :data:`RESTAMP_EVERY` old, and no search, queue move
+   or reconciliation is started — so a client repeating the request every few
+   seconds neither hammers the indexer nor keeps the D-day ending from ever
+   arriving faster than once an hour of stamps allows. No cap, pause or hold
+   refusal either: nothing new is asked of acquisition;
 4. a new keep beyond ``keep_max_open`` open ones (0 = no cap) is refused
    :data:`KEEP_CAP`, with the open ones listed (:func:`open_keeps`) — counted
    under the lock, so two presses cannot both take the last place;
@@ -29,9 +35,12 @@ and queues a reconciliation. **No live remux**: nobody is watching. The
 episode is then prepared for streaming as normal and the device asks for its
 small copy (FR-P6) — never the trip-only copy-only path.
 
-A keep is **open** while its row is live, ``kept_at`` is set, the user has not
-finished the episode since the press and no device of theirs has reported
-holding it since the press. The reconciler
+A keep is **open** by the one shared definition
+(:func:`~arc.services.acquisition.wants.open_keep_clause`): its row is live,
+``kept_at`` is set and within D days, the user has not finished the episode
+since the press and no device of theirs has reported holding it since the
+press. A stale or satisfied keep the reconciler has not yet ended is not open:
+it counts toward no cap, and a press on it is a new keep. The reconciler
 (:func:`~arc.services.acquisition.wants._kept_wants`) ends it on those two
 events and after D days without a press; :func:`withdraw_keep` is the fourth
 ending. A demand and a keep on one row are counted apart: each cap counts its
@@ -44,17 +53,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+from typing import Final
 
-from sqlalchemy import and_, case, exists, or_, select
+from sqlalchemy import and_, case, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.elements import ColumnElement
 
 from arc.config import Settings
 from arc.models import (
     Anime,
-    DeviceHolding,
     Episode,
     EpisodeState,
     Trip,
@@ -73,8 +81,8 @@ from arc.services.acquisition.demand import (
     STORAGE_HELD,
     STORAGE_HELD_MESSAGE,
     OpenDemand,
-    _aired,
-    _raise_queued_search,
+    episode_aired,
+    raise_queued_search,
 )
 from arc.services.acquisition.names import (
     DEMAND_PRIORITY,
@@ -88,7 +96,11 @@ from arc.services.acquisition.wants import (
     REASON_WITHDRAWN,
     cancel_if_unwanted,
     enqueue_cancel,
+    keep_cutoff,
+    keep_is_open,
+    keep_progress_join,
     lock_wants,
+    open_keep_clause,
     release_if_unwanted,
     start_search,
     user_plan,
@@ -99,6 +111,12 @@ from arc.services.jobs.queue import enqueue
 log = logging.getLogger(__name__)
 
 KEEP_CAP = "keep_cap"
+
+#: A press on a keep that is already open restamps ``kept_at`` at most this
+#: often. The D-day ending is counted from the stamp, so a stamp per request
+#: from a client that repeats itself would keep a keep alive forever; one an
+#: hour still lets a real press, days later, start the D days again.
+RESTAMP_EVERY: Final[timedelta] = timedelta(hours=1)
 
 #: One of the caller's open keeps, as the cap refusal lists it: the same shape
 #: as an open demand (episode, show, title, number).
@@ -127,38 +145,22 @@ class KeepRefused(Exception):
         self.open = open
 
 
-def _open_condition() -> ColumnElement[bool]:
-    """The WHERE clause of an open keep, over ``Want`` and an outer-joined progress."""
-    held_since = exists().where(
-        DeviceHolding.user_id == Want.user_id,
-        DeviceHolding.episode_id == Want.episode_id,
-        DeviceHolding.reported_at >= Want.kept_at,
-    )
-    return and_(
-        Want.dropped_at.is_(None),
-        Want.kept_at.is_not(None),
-        or_(WatchProgress.finished_at.is_(None), WatchProgress.finished_at < Want.kept_at),
-        ~held_since,
-    )
-
-
-async def open_keeps(session: AsyncSession, user_id: int) -> list[OpenKeep]:
+async def open_keeps(
+    session: AsyncSession, user_id: int, *, now: datetime | None = None
+) -> list[OpenKeep]:
     """The user's open keeps, oldest press first (FR-A17). Read-only.
 
-    Open: a live want with ``kept_at`` set, no ``watch_progress.finished_at``
-    at or after it, and no ``device_holdings`` row of the user's for the
-    episode reported at or after it. Read under the want lock by :func:`keep`,
+    Open by :func:`~arc.services.acquisition.wants.open_keep_clause`, the one
+    definition every reader shares. Read under the want lock by :func:`keep`,
     so the count the cap is checked against is the one the write lands on.
     """
+    cutoff = await keep_cutoff(session, now if now is not None else datetime.now(UTC))
     rows = await session.execute(
         select(Want.episode_id, Episode.anime_id, Episode.number, Anime)
         .join(Episode, Episode.id == Want.episode_id)
         .join(Anime, Anime.id == Episode.anime_id)
-        .outerjoin(
-            WatchProgress,
-            (WatchProgress.user_id == Want.user_id) & (WatchProgress.episode_id == Want.episode_id),
-        )
-        .where(Want.user_id == user_id, _open_condition())
+        .outerjoin(WatchProgress, keep_progress_join())
+        .where(Want.user_id == user_id, open_keep_clause(cutoff=cutoff))
         .order_by(Want.kept_at, Want.episode_id)
     )
     return [
@@ -180,6 +182,9 @@ class KeepOutcome:
     started: bool
     #: Whether a ``qbit_top`` was queued (the episode was downloading).
     topped: bool
+    #: Whether the keep was already open before this press (nothing was asked
+    #: of acquisition; ``kept_at`` restamped only per :data:`RESTAMP_EVERY`).
+    already_open: bool = False
 
     @property
     def state(self) -> EpisodeState:
@@ -205,14 +210,22 @@ async def keep(
         # Nothing to fetch: the device asks for the copy. No row, no count.
         return KeepOutcome(episode=episode, want=None, started=False, topped=False)
     await lock_wants(session)
-    if not await _aired(session, episode, now=now):
+    # Read again under the lock: the download may have finished since the
+    # caller loaded the row, and a ready episode is never kept.
+    await session.flush()
+    await session.refresh(episode)
+    fresh: EpisodeState = episode.state  # re-read: mypy still holds the pre-lock narrowing
+    if fresh is EpisodeState.READY:
+        return KeepOutcome(episode=episode, want=None, started=False, topped=False)
+    if not await episode_aired(session, episode, now=now):
         raise KeepRefused(NOT_AIRED, NOT_AIRED_MESSAGE)
-    opened = await open_keeps(session, user_id)
-    if all(found.episode_id != episode.id for found in opened):
-        # A new keep: the cap applies. A press on an open one only restamps it.
-        cap = await keep_max_open(session)
-        if cap and len(opened) >= cap:
-            raise KeepRefused(KEEP_CAP, keep_cap_message(cap), tuple(opened))
+    if await keep_is_open(session, user_id, episode.id, now=now):
+        return await _press_again(session, user_id=user_id, episode=episode, now=now)
+    # A new keep (or one pressed again after it ended): the cap applies.
+    opened = await open_keeps(session, user_id, now=now)
+    cap = await keep_max_open(session)
+    if cap and len(opened) >= cap:
+        raise KeepRefused(KEEP_CAP, keep_cap_message(cap), tuple(opened))
     if episode.state in NEEDS_FETCH:
         if await is_paused(session):
             raise KeepRefused(ACQUISITION_PAUSED, ACQUISITION_PAUSED_MESSAGE)
@@ -241,7 +254,7 @@ async def keep(
     started, _ = await start_search(
         session, episode, now=now, retry_now=True, priority=DEMAND_PRIORITY
     )
-    await _raise_queued_search(session, episode.id)
+    await raise_queued_search(session, episode.id)
     topped = False
     if episode.state is EpisodeState.DOWNLOADING:
         await enqueue(
@@ -267,18 +280,31 @@ async def keep(
     return KeepOutcome(episode=episode, want=want, started=started, topped=topped)
 
 
-async def kept_by(session: AsyncSession, user_id: int, episode_id: int) -> bool:
-    """Whether the user has an open keep on this episode (``GET …/offline``). Read-only."""
-    found = await session.scalar(
-        select(Want.episode_id)
-        .outerjoin(
-            WatchProgress,
-            (WatchProgress.user_id == Want.user_id) & (WatchProgress.episode_id == Want.episode_id),
-        )
-        .where(Want.user_id == user_id, Want.episode_id == episode_id, _open_condition())
-        .limit(1)
+async def _press_again(
+    session: AsyncSession, *, user_id: int, episode: Episode, now: datetime
+) -> KeepOutcome:
+    """A press on a keep that is already open: idempotent, no search, no job.
+
+    ``kept_at`` moves to ``now`` only when it is at least :data:`RESTAMP_EVERY`
+    old. Nothing is queued: the first press started the search (with
+    ``retry_now``) and the reconciler carries the keep from there, under the
+    retry gate like every other want.
+    """
+    want = await session.get(Want, (user_id, episode.id), populate_existing=True)
+    assert want is not None and want.kept_at is not None  # open, so live and stamped
+    if now - want.kept_at >= RESTAMP_EVERY:
+        want.kept_at = now
+        await session.flush()
+    return KeepOutcome(episode=episode, want=want, started=False, topped=False, already_open=True)
+
+
+async def kept_by(
+    session: AsyncSession, user_id: int, episode_id: int, *, now: datetime | None = None
+) -> bool:
+    """Whether the user has an open keep on this episode (``GET …/keep``). Read-only."""
+    return await keep_is_open(
+        session, user_id, episode_id, now=now if now is not None else datetime.now(UTC)
     )
-    return found is not None
 
 
 async def withdraw_keep(
@@ -403,6 +429,7 @@ __all__ = [
     "ACQUISITION_PAUSED",
     "KEEP_CAP",
     "NOT_AIRED",
+    "RESTAMP_EVERY",
     "STORAGE_HELD",
     "KeepGate",
     "KeepOutcome",
