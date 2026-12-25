@@ -186,6 +186,7 @@ function useAccount(): Account | null {
     },
   ]
   if (me.role === 'admin') entries.push({ to: '/admin', label: 'Admin' })
+  entries.push({ to: '/account', label: 'Account' })
 
   return {
     email: me.email,
