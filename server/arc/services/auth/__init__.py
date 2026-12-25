@@ -4,7 +4,7 @@ The rules live here so the routers in :mod:`arc.api` stay thin (CLAUDE.md
 conventions). Layout:
 
 * ``users`` — lookup, creation, :func:`authenticate`
-* ``sessions`` — issue/resolve/delete the ``arc_session`` cookie's row
+* ``sessions`` — issue/resolve/list/revoke browser (cookie) and device (token) sessions
 * ``invites`` — issue, validate, and single-use acceptance
 * ``reset`` — password reset links and password change (M22)
 * ``bootstrap`` — the first admin, from the environment
@@ -34,12 +34,19 @@ from arc.services.auth.invites import (
 from arc.services.auth.ratelimit import LoginRateLimiter, RateLimitWindow
 from arc.services.auth.sessions import (
     COOKIE_NAME,
+    NewDeviceSession,
     NewSession,
+    ResolvedSession,
+    create_device_session,
     create_session,
     delete_session,
+    delete_session_by_id,
     delete_user_sessions,
+    list_sessions,
     purge_expired,
     resolve_session,
+    resolve_token,
+    revoke_session,
 )
 from arc.services.auth.users import (
     EmailAlreadyRegistered,
@@ -62,23 +69,30 @@ __all__ = [
     "InviteError",
     "InviteNotFound",
     "LoginRateLimiter",
+    "NewDeviceSession",
     "NewSession",
     "RateLimitWindow",
+    "ResolvedSession",
     "accept",
     "authenticate",
     "bootstrap_admin",
     "count_active_admins",
     "create_invite",
+    "create_device_session",
     "create_session",
     "create_user",
     "delete_session",
+    "delete_session_by_id",
     "delete_user_sessions",
     "get_by_email",
     "get_valid",
     "invite_status",
+    "list_sessions",
     "lock_admin_changes",
     "normalize_email",
     "purge_expired",
     "resolve_session",
+    "resolve_token",
     "revoke",
+    "revoke_session",
 ]
