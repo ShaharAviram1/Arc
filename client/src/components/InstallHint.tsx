@@ -3,7 +3,7 @@ import { cx, FOCUS_RING } from '@/components/ui/styles'
 import { installGuide, type InstallGuide } from '@/lib/install'
 
 /**
- * "Add Arc to your Home Screen" — one quiet line above Watch Now, for an
+ * "Add Arc to your Home Screen" — one quiet line above Home, for an
  * iPad or iPhone that is still watching in a browser tab (M18, spec FR-U1).
  *
  * There is no install button to offer: iOS gives a page no

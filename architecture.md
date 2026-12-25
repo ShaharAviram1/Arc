@@ -589,7 +589,7 @@ in them by the *shape* of the picture, not only by its presence:
   AniList strip would lose half of itself); otherwise the poster treatment
   below, using that art itself as the wash ground when the show has no poster.
   With none at all it is the poster treatment as well.
-- The 16:9 episode card on Watch Now (`EpisodeArt`, in `pages/home/EpisodeCards.tsx` since M22) takes
+- The 16:9 episode card on Home (`EpisodeArt`, in `pages/home/EpisodeCards.tsx` since M22) takes
   the episode's `still_url`; failing that the show's wide art **only if its
   natural ratio is ≤ 2.2** — the same rule one size down, with a tighter
   threshold because the frame is narrower (owner, 2026-09-12); failing that,
@@ -604,7 +604,7 @@ in them by the *shape* of the picture, not only by its presence:
 **The wash is the last resort, not the first frame** (owner, 2026-09-13, in
 Safari on production: "semi-transparent posters", flickering on every rotation
 of a season where every show has a backdrop). Shape used to be measured per
-frame and kept in that frame's own state, so each of Watch Now's six slides
+frame and kept in that frame's own state, so each of Home's six slides
 began at "shape unknown" — the wash — and swapped to the picture a moment
 later. Three rules, all in `ui/aspect.ts`, which owns everything a frame knows
 about a picture it has not drawn:
@@ -618,9 +618,9 @@ about a picture it has not drawn:
    else is trusted: AniList serves the strip and the 2:3 cover from one host.
 2. **A measured shape is remembered for the tab.** `rememberAspect` /
    `useKnownAspect` are a module-level `Map<url, ratio>` with subscribers, so a
-   slide coming round again, a show page opening on art Watch Now already
+   slide coming round again, a show page opening on art Home already
    measured, a card scrolled past and back, and a second visit to Home are all
-   instant — no frame keeps a ratio in its own state any more. Watch Now probes
+   instant — no frame keeps a ratio in its own state any more. Home probes
    *every* slide's art once when the line-up is known (`HeroArtProbes`), not
    one rotation at a time.
 3. **Only the unknown waits.** `ui/AspectProbe.tsx` renders an off-frame copy
@@ -644,7 +644,7 @@ ratio. A poster is never scaled up to fill a wide frame.
 
 The reduced-motion rule in `index.css` turns off every CSS animation and
 transition, but it cannot reach movement driven by a timer. Anything that
-advances itself — today only Watch Now's hero — asks
+advances itself — today only Home's hero — asks
 `usePrefersReducedMotion` (`client/src/lib/media.ts`, alongside `useIsPhone`)
 and simply never starts the timer.
 
@@ -879,7 +879,7 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   a leaving layer is `aria-hidden` and `inert`); no auto-rotation. With
   nothing to watch the season hero (`SeasonHero`, `HeroFrame`, its chevrons,
   dots and 8 s rotation, unchanged in behaviour) takes the frame, and the
-  visible "Watch Now" heading stays for a page with neither. **Rails:**
+  visible "Home" heading stays for a page with neither. **Rails:**
   Continue watching, Ready to watch, a row of Airing this week (a list, one
   availability chip per row from `airing.availability`: Watched, Ready —
   the episode is `ready` in one of the payload's episode lists — Arriving —
@@ -1041,7 +1041,7 @@ service worker at build time; the options live in `client/src/lib/pwa.ts`
   install time, so changing them means adding the app to the Home Screen
   again.
 - **Install hint** (`components/InstallHint.tsx`, `lib/install.ts`): one quiet
-  line above Watch Now for Safari or Chrome on an iPad or iPhone that is not
+  line above Home for Safari or Chrome on an iPad or iPhone that is not
   yet running standalone, with that browser's own Share → Add to Home Screen
   steps (iPadOS reports itself as a Mac; `maxTouchPoints > 1` gives it away).
   A ✕ dismisses it for that browser (`localStorage`
@@ -3172,7 +3172,7 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   `{demand: true}` (`WatchState`): the show row when `EpisodeOut.fetchable`
   (since M21 simply aired and not ready, with the page-level
   `AnimeDetail.demand.refusal` telling the client when a click would be
-  refused, so it agrees with `demand`), and Watch Now's Continue
+  refused, so it agrees with `demand`), and Home's Continue
   watching / Ready to watch tiles whose episode is not `ready` and not on the
   device. `PlayerView` then calls `POST /api/episodes/{id}/demand` before it
   enables the `/play` query (skipped when a device copy plays), and also once
@@ -3750,7 +3750,7 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   wins. `EpisodeOut.offline` and the two `/api/episodes/{id}/offline` endpoints
   are in §5b.
 
-### 5.4b Watch Now's own failures (M16, FR-W6)
+### 5.4b Home's own failures (M16, FR-W6)
 
 The banner above the hero, and the fifth thing `GET /api/home` answers. **No
 schema change**: both halves are reads of tables §4 already has —
@@ -3872,7 +3872,7 @@ revision `4e76a09e547c`), no new dependency, no second road to MyAnimeList.
   sent and never deleted, only counted. `refresh()` notifies only when the
   snapshot changed.
 - **UI**: `useOutboxProblems()` → `{problems, pending, waiting, stuck,
-  foreign, persistent, dismiss}`. Watch Now's `FailureBanner` (§5.4b) renders
+  foreign, persistent, dismiss}`. Home's `FailureBanner` (§5.4b) renders
   `OutboxProblemRows`: one "Not synced" row per rejected record (✕ deletes
   it), "N offline records not yet synced — <last error>" for stuck records,
   a count for another account's records, and a warning when the queue is
@@ -4450,7 +4450,7 @@ both).
 | IndexedDB `player` | `srv:<user>:<episode>` | the position this device last knew the server to hold, and when (resume rule's fallback when `/play` has no `resume_at`, 2026-10-08) | never (per user) |
 | IndexedDB `player` | `trip-skip:<user>:<trip>:<episode>` | a trip episode deleted from the device by hand (M19 T6) | "Ask again" |
 | IndexedDB `player` | `remove-watched` | this device's "Remove episodes once watched" switch (`false` = off; absent = on) | never |
-| IndexedDB `payloads` | `home`, `anime:<id>` | last good Watch Now / show page, stamped with the owner whose request it was | sign-out, session loss, any account signing in that does not own them |
+| IndexedDB `payloads` | `home`, `anime:<id>` | last good Home / show page, stamped with the owner whose request it was | sign-out, session loss, any account signing in that does not own them |
 | IndexedDB `covers` | `u<user>:anime:<id>` | poster blob (cross-origin `fetch`, best effort) | with that user's last download of the show |
 | IndexedDB `session` | `user`, `data_owner`, `logout_pending` | the signed-in user, whose payloads these are, a sign-out not yet sent | `user`/`data_owner` on sign-out or session loss; `logout_pending` once the server has it or on a new sign-in |
 | IndexedDB `outbox` | (§5.4c) | queued progress | only by §5.4c's rules |
@@ -6116,7 +6116,7 @@ id at all, which is why the offline import is a prerequisite for this.
   And `POST /api/anime/{id}/sample` queues a **full** enrichment for that one
   show (`enqueue_show_enrichment`, FR-A8, owner 2026-09-13): the episode it is
   about to fetch is a 16:9 card, and before this its still arrived with the
-  nightly sweep — or whenever the viewer next happened to open Watch Now, since
+  nightly sweep — or whenever the viewer next happened to open Home, since
   the Home shelves were the only thing that asked. The show page never did. The
   single-row form of the same query: the id map must reach the show and a hole
   must remain (missing art in any of the three columns, or an aired episode
@@ -6176,7 +6176,7 @@ id at all, which is why the offline import is a prerequisite for this.
 ### 5.9 Live updates (M16)
 
 The site updates itself when episodes change state: a new "Ready to watch" tile
-on Watch Now, a row flipping to Ready or Downloading on a show page, a still
+on Home, a row flipping to Ready or Downloading on a show page, a still
 arriving. No notifications and no sound — the page just stays true. Polling
 (§5.8, FR-A7) stays exactly as it is, as the fallback.
 
@@ -6274,7 +6274,7 @@ arriving. No notifications and no sound — the page just stays true. Polling
   also started at mount for a tab that was *already* hidden, since
   `visibilitychange` never fires for a state that was already true — and
   coming back re-opens it and invalidates once:
-  Watch Now plus the show *details* by predicate, never the searches that share
+  Home plus the show *details* by predicate, never the searches that share
   the `anime` key prefix. No `EventSource` in the environment (jsdom, an old
   browser) means the hook does nothing and the intervals are all there is.
 
@@ -6316,7 +6316,7 @@ Mutating requests must carry an allowed `Origin`.
 | `PUT /api/anime/{id}/pin`, `DELETE /api/anime/{id}/pin` | any | "Keep files" (FR-T8, M20 T8): pin or unpin the show for the caller (`show_pins`, §4). 204 either way, idempotent (a second pin is the same row, an unpin of an unpinned show is a no-op); nothing is fetched. 404 unknown anime. The caller's own pin is `pinned` on `GET /api/anime/{id}`; every pin with its bytes is `pinned[]` on `GET /api/retention/disk` (admin) |
 | `DELETE /api/anime/{id}/sample` | any | (kept while sample rows remain, M21) cancel it: every live sample want of the caller on this show is **dropped** (`sample cancelled`) rather than deleted, so retention keeps its grace anchor, and the route releases the episode to `not_wanted` through the reconciler's shared `release_if_unwanted()` unless somebody else still wants it (`compute_wants` is enqueued as well). 204; 404 when there is no live sample (a second press, or one FR-T2 already closed) |
 | `PUT /api/list/{anime_id}`, `DELETE /api/list/{anime_id}`, `GET /api/list?status=` | any | list states; PUT sets `updated_by=arc`, `mal_dirty=true` and **stamps `activated_at` if it is null** — the PUT *is* FR-A9's touch, including one that re-sends the status the show already has, which is what the Show page's "Fetch this show" button sends; `completed` sets progress to episode count; `score: null` clears. Rows are `{anime: AnimeSummary, entry}`, so each carries `cover_large_url`, `genres[]`, `banner_url`, `backdrop_url` and `studio` (M15: My List credits the studio per row). Every `ListEntryOut` carries `activated_at` and a derived `dormant: bool` (null stamp **and** the show not `RELEASING`), which is what the Show page's note and My List's "imported" badge read |
-| `GET /api/schedule?year=&season=` | any | cache-only season grid: on a browse 7 undated days (0 = Monday in the user's timezone); on the current season 7–13 days each with a local `date` (Monday of this week to today + 6) holding only the shows airing that date (any season, via `airing_between`; `last_episode` when two of a show's air that date), finished shows only on dates an episode of theirs aired and otherwise in `ended`, not-yet-started ones in `unscheduled` with `starts_on` (2026-10-04); entries with local time, next episode, `following`; movies/OVAs/specials/music and rows with no known air time in `unscheduled`; `prev`/`next` season refs. Each entry also carries `watched` (`bool | null`) — FR-W5 for the episode `next_episode` names, and **only** where `next_at` is already past (`api/schedule.watched_marks`, owner 2026-09-17): an upcoming slot sends null, so Watch Now's appointment card cannot draw a tick beside a broadcast that has not happened. Three extra queries, and only when at least one slot has aired. `prev`/`next` season refs. The **current** season's grid also holds every weekly-format show with an air time on its dates, whatever season it is tagged with (a two-cour show, a long-runner) — flagged `carried_over` so the card can name the season it started in; a prev/next view is exactly the shows of that season and carries none (§5.0) |
+| `GET /api/schedule?year=&season=` | any | cache-only season grid: on a browse 7 undated days (0 = Monday in the user's timezone); on the current season 7–13 days each with a local `date` (Monday of this week to today + 6) holding only the shows airing that date (any season, via `airing_between`; `last_episode` when two of a show's air that date), finished shows only on dates an episode of theirs aired and otherwise in `ended`, not-yet-started ones in `unscheduled` with `starts_on` (2026-10-04); entries with local time, next episode, `following`; movies/OVAs/specials/music and rows with no known air time in `unscheduled`; `prev`/`next` season refs. Each entry also carries `watched` (`bool | null`) — FR-W5 for the episode `next_episode` names, and **only** where `next_at` is already past (`api/schedule.watched_marks`, owner 2026-09-17): an upcoming slot sends null, so Home's appointment card cannot draw a tick beside a broadcast that has not happened. Three extra queries, and only when at least one slot has aired. `prev`/`next` season refs. The **current** season's grid also holds every weekly-format show with an air time on its dates, whatever season it is tagged with (a two-cour show, a long-runner) — flagged `carried_over` so the card can name the season it started in; a prev/next view is exactly the shows of that season and carries none (§5.0) |
 | `GET /api/home` | any | `continue_watching` (started ≥ 30 s and short of the completion mark and of the last three minutes; episode `ready` **or** held on the caller's device — a delivered, unreleased `trip_episodes` row of their own trip, which sets the row's `on_device`; newest first, max 20), `ready_to_watch` (episodes in state `ready` on a watching/planned/**on-hold** list, with no `watch_progress` row past `RESUME_MIN_S` = 10 s and none completed, and a number above the entry's progress — FR-W5 read backwards; ordered by `renditions.ready_at DESC NULLS LAST, episodes.id DESC`, max `READY_LIMIT` = 20; **any air date**, which is the point: it was the client filtering `new_this_week` until 2026-09-17, so a ready episode of a show that stopped airing a fortnight ago could not reach the page; since M21 also the ready episodes of a show in an open rewatch pass — any list status, not finished in the pass nor started since it began, the show leaving the list branch — and ready unwatched episodes the viewer holds a live want on, listed or not, all in one newest-file-first order (§5.4a); rows of a show in a pass carry the pass's `watched`; and for a show in the caller's open pass `continue_watching` keeps only positions written since `started_at`, so a pre-pass partial is on `ready_to_watch` and never on both; every episode row — `continue_watching`, `ready_to_watch` and `new_this_week` — carries `in_rewatch` (M21 T10: the caller has an open pass on the show, from the passes the route already loads, no query of its own), which puts a small "Rewatch" label on the Continue watching and Ready to watch tiles), `behind` (watching shows with aired episodes above progress, newest first), `new_this_week` (episodes of watching/planned shows aired in the last 7 days, max 50). Every row's `EpisodeOut` carries FR-W5's `watched`/`watched_source`, from one extra `list_progress_for` query over the page's shows plus the completions of the `new_this_week` episodes — which is why an imported list with no completion rows still ticks (the This-week shelf shows that tick and no acquisition state at all). Every row embeds an `AnimeSummary` and an `EpisodeOut`, so the hero's `backdrop_url`/`banner_url`, the shelves' `studio`/`genres[]`/`cover_large_url` and the Up Next tiles' `still_url` all arrive in this one call (M15). Every visit also queues, cheaply and deduped, the art the page found missing: a full enrichment for the shelf cards with no still and an art-only one for the season shows with no `backdrop_url` (§5.8). Since M16 it also answers `failures` (FR-W6, §5.4b): the caller's **own** stopped episodes (a live want on an episode that is `failed` or `unavailable`) and their own failed `mal_write_log` rows, newest first across both, capped at 20 — two queries plus the transcode-job lookup only where something is `failed`, each row a `key` + `AnimeSummary` + one trimmed sentence rather than an `EpisodeOut`. Here rather than on a route of its own so §5.9's invalidation of this query carries it. **M22** (additive and optional; the orchestrator's call on the owner's delegation, spec FR-W1): `arriving` = `[{anime, episode: {id, number, title}, state, progress, seeders, demanded, kept}]` — the episodes the caller has a live want on (`dropped_at` null, any kind) whose episode is `wanted`/`searching` (and has aired, by `catalog.airing.has_aired`), `downloading`, or `downloaded`/`matching`/`matched`/`preparing`; never `ready`, `failed`, `unavailable` or `not_wanted`, never another user's want (`services/catalog/arriving.py`). `state` is the episode's own; `progress` is the download's (the file's own for a pack, as `/play`'s `pending`) while downloading, the transcode job's while `preparing`, else null; `seeders` the release's while downloading, else null (shown to any signed-in user, as on `/play` and the show page). Ordered downloading by progress desc (null last), then preparing likewise, then searching, ties by episode id; at most `ARRIVING_LIMIT` = 12. `demanded`/`kept` and `demand` = `{open, max}`, `keep` = `{open, max}` come from `open_demands` / `open_keeps` (the one definition of each) and `demand_max_open` / `keep_max_open` (0 = no cap). The arriving episodes join the page's one `episode_extras` lookup, so the panel costs one wants query, one sibling query only when a searching row is on hand, and the two open-sets and two settings reads — no N+1, and no write: nothing stamped, nothing queued. For Home's Arriving now panel; an older client ignores them |
 | `POST /api/catalog/season-sweep` | admin | enqueue the season pre-cache now (deduped) |
 | `GET /api/review?state=&limit=`, `GET /api/review/summary` | any | match-review queue: files below the auto-link threshold with top candidates and reasons; paths relative to `DATA_DIR`, never absolute. Each item may carry `suggestion` = `{anime_id, anime, episode_number, reason, confidence: high\|medium\|low, model, created_at, error}` (FR-L5; when `error` is set the rest may be null and the client shows "no suggestion: &lt;error&gt;"). The page carries `suggestions_enabled` = `LLM_MATCH_SUGGESTIONS` **and** a configured provider chain. Since M21 the summary is `{pending, packs}`: `packs` counts pending pack picks for an admin, 0 for anyone else |

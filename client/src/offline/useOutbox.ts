@@ -3,7 +3,7 @@
  *
  * `useOutboxSession` is called once, by the signed-in shell (`RequireAuth`):
  * it tells the outbox who is signed in, wires the flush triggers for as long
- * as somebody is, and refreshes the show pages and Watch Now after a flush
+ * as somebody is, and refreshes the show pages and Home after a flush
  * that the server took something from. `useOutboxProblems` is what Watch
  * Now's failure banner reads (FR-W6); `usePendingWatched` is what the show
  * page's watched control reads to say a mark is waiting to sync.

@@ -1,5 +1,5 @@
 /**
- * The outbox's rows in Watch Now's failure banner (FR-S8 inside FR-W6).
+ * The outbox's rows in Home's failure banner (FR-S8 inside FR-W6).
  *
  * Four kinds of row, and none of them is silent about losing anything:
  *

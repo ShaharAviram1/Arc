@@ -431,7 +431,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Watch Now hero', () => {
+describe('Home hero', () => {
   it('leads with the run’s in-season picks, then ranks the season by genre overlap', async () => {
     renderHome({
       'GET /api/home': { body: EMPTY_HOME },
@@ -895,7 +895,7 @@ describe('Watch Now hero', () => {
   it('heads the page instead of framing nothing when the season offers none', async () => {
     renderHome({ 'GET /api/home': { body: HOME_PAGE } })
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Watch Now' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(screen.queryByText('Recommended this season')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('region', { name: 'Recommended this season' }),
@@ -1004,7 +1004,7 @@ describe('the episode card’s art (owner, 2026-09-12)', () => {
   })
 })
 
-describe('Watch Now shelves', () => {
+describe('Home shelves', () => {
   it('opens with what the viewer stopped in the middle of (FR-W1)', async () => {
     renderHome({ 'GET /api/home': { body: HOME_PAGE_CONTINUE } })
 
@@ -1152,7 +1152,7 @@ describe('Watch Now shelves', () => {
 
   it('offers a ready episode of a show that stopped airing weeks ago', async () => {
     // The owner's case: One-Room TA aired 2026-08-27, two episodes ready, and
-    // nothing on Watch Now mentioned either of them.
+    // nothing on Home mentioned either of them.
     renderHome({ 'GET /api/home': { body: READY_ONLY } })
 
     await screen.findByRole('heading', { level: 2, name: 'Ready to watch' })
@@ -1200,7 +1200,7 @@ describe('Watch Now shelves', () => {
       'href',
       '/search',
     )
-    expect(screen.getByRole('heading', { level: 1, name: 'Watch Now' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
   })
 
@@ -1416,7 +1416,7 @@ describe('Watch Now shelves', () => {
   })
 })
 
-describe('Watch Now failures', () => {
+describe('Home failures', () => {
   it('reports a failure to build the page', async () => {
     renderHome({ 'GET /api/home': { status: 500, body: { detail: 'boom' } } })
 
@@ -1476,7 +1476,7 @@ describe('Watch Now failures', () => {
 })
 
 /** The demo account's first-visit strip went with the demo (M21). */
-describe('Watch Now — no first-visit strip', () => {
+describe('Home — no first-visit strip', () => {
   it('says nothing about a tour to any account', async () => {
     renderHome({ 'GET /api/home': { body: EMPTY_HOME } })
 
@@ -1493,7 +1493,7 @@ describe('Watch Now — no first-visit strip', () => {
  * *new* failure on the same episode comes back — which is the one property the
  * whole `key` scheme exists for, since FR-A6 retries daily.
  */
-describe('Watch Now — my own failures', () => {
+describe('Home — my own failures', () => {
   const KEY_PREFIX = `arc:failure-dismissed:${String(TEST_USER.id)}:`
 
   afterEach(() => {

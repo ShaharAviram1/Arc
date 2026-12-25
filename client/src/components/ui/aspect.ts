@@ -9,7 +9,7 @@ import { useCallback, useSyncExternalStore } from 'react'
  * exists to prevent. So the ratio is measured off-frame (`AspectProbe`) and
  * the wash holds the frame until it is known.
  *
- * Which was fine for one frame and wrong for a carousel: Watch Now cycles six
+ * Which was fine for one frame and wrong for a carousel: Home cycles six
  * shows through one frame every eight seconds, the ratio lived in that frame's
  * `useState`, and every rotation therefore started at "not known yet" — the
  * blurred wash — and swapped to the backdrop a moment later. The owner saw it

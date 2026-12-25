@@ -6,7 +6,7 @@ import { Artwork } from '@/components/ui/Artwork'
  * it.
  *
  * Two frames pick their treatment from the ratio of a picture that has not
- * loaded yet — the hero (`HeroFrame`) and the episode card on Watch Now — and
+ * loaded yet — the hero (`HeroFrame`) and the episode card on Home — and
  * in both of them rendering the picture to find out is the zoomed strip the
  * rule exists to prevent. So: an `Artwork` like any other, a copy the layout
  * cannot see, reporting the one thing only the browser knows.
@@ -14,7 +14,7 @@ import { Artwork } from '@/components/ui/Artwork'
  * Every measurement is remembered for the tab (`rememberAspect`), so a probe
  * is a question asked once: a frame that mounts later with the same url reads
  * the answer synchronously and never shows the wash (owner, 2026-09-13). A
- * caller that only wants the url measured — Watch Now's hero, which probes
+ * caller that only wants the url measured — Home's hero, which probes
  * all six slides up front — can leave `onAspect` off entirely and let the
  * store carry it.
  *

@@ -102,7 +102,7 @@ export interface ScheduleEntry {
    * Whether the viewer has watched the episode *this slot names* (FR-W5), or
    * null when there is nothing to say: the slot names no episode, or the
    * episode it names has not aired yet. An appointment in the future never
-   * carries a tick — Watch Now used to draw one beside Friday's broadcast,
+   * carries a tick — Home used to draw one beside Friday's broadcast,
    * having read it off the show's latest aired episode rather than the one on
    * the card (owner, 2026-09-17).
    */
@@ -508,7 +508,7 @@ export function useSchedule(year?: number, season?: Season): UseQueryResult<Sche
 export function useHome(): UseQueryResult<HomePage, Error> {
   return useQuery<HomePage, Error>({
     queryKey: homeQueryKey,
-    // The last good Watch Now is kept for a launch with no network (FR-S9).
+    // The last good Home is kept for a launch with no network (FR-S9).
     queryFn: () => withRemembered(HOME_PAYLOAD, () => apiFetch<HomePage>('/api/home')),
     retry: false,
     // Live updates come from the episode-state events (§5.9). The one thing

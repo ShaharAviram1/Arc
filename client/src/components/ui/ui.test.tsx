@@ -232,7 +232,7 @@ describe('HeroFrame', () => {
 
   /*
    * The wash is the last resort, not the first frame (owner, 2026-09-13, in
-   * Safari on production): every slide of Watch Now's carousel started as the
+   * Safari on production): every slide of Home's carousel started as the
    * blurred poster and swapped to the backdrop a moment later, on a season
    * where every show has one.
    */
@@ -284,7 +284,7 @@ describe('HeroFrame', () => {
     first.unmount()
 
     // A second mount of the same art — the carousel coming round again, or a
-    // show page opening on what Watch Now already measured.
+    // show page opening on what Home already measured.
     const { container } = render(<HeroFrame banner={BANNER} poster={POSTER} />)
 
     expect(container.querySelector('[data-aspect-probe]')).toBeNull()

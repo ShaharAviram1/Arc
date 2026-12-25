@@ -138,7 +138,7 @@ export interface AnimeSummary {
    * as soon as a search returns it.
    *
    * It is a ranking key, never a number to render: "47,318 people" is a
-   * different claim from "popular", and Arc makes neither. Watch Now's hero
+   * different claim from "popular", and Arc makes neither. Home's hero
    * sorts the season by it (`rankSeason`).
    */
   popularity?: number | null
@@ -747,7 +747,7 @@ export interface HeroArt {
  * The ratio travels with the url because the column is the only place that
  * knowledge exists: by the time a frame holds the string, "16:9 backdrop" and
  * "4.75:1 strip" are two urls that look alike, and measuring is what made
- * every rotation of Watch Now's carousel flash the wash first (owner,
+ * every rotation of Home's carousel flash the wash first (owner,
  * 2026-09-13, Safari, production).
  */
 export function heroArt(anime: Pick<AnimeSummary, 'banner_url' | 'backdrop_url'>): HeroArt {

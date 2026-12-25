@@ -20,7 +20,7 @@ import { mockApi, requestsMade, TEST_USER, type MockRoutes } from '@/test/apiMoc
 vi.mock('hls.js', async () => await import('@/test/hlsMock'))
 
 /**
- * Watch Now's episode shelves and play on demand (FR-A14, M20 T5): a
+ * Home's episode shelves and play on demand (FR-A14, M20 T5): a
  * Continue-watching entry whose files are gone (deleted after watching) opens
  * the player with the demand, which fetches it and waits; a ready one opens
  * the player as before, with no demand.

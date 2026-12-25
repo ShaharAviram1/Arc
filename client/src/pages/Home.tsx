@@ -975,7 +975,7 @@ export function Home() {
   if (home.isError) {
     return (
       <section>
-        <h1 className="sr-only">Watch Now</h1>
+        <h1 className="sr-only">Home</h1>
         <ErrorState
           message={catalogErrorMessage(home.error, HOME_ERROR)}
           pending={home.isFetching}
@@ -991,7 +991,7 @@ export function Home() {
   if (data === undefined) {
     return (
       <section>
-        <h1 className="sr-only">Watch Now</h1>
+        <h1 className="sr-only">Home</h1>
         <HomeSkeleton />
         <Footer />
       </section>
@@ -1143,7 +1143,7 @@ export function Home() {
         // With no hero the page has to start with something, and a frame's
         // worth of blank space is not it.
         <h1 className="font-display text-[clamp(26px,4.5vw,34px)] leading-tight font-bold tracking-[-0.02em] text-text">
-          Watch Now
+          Home
         </h1>
       )}
 

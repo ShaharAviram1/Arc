@@ -712,7 +712,7 @@ export function Downloads() {
             }
             action={
               <Link to="/" className={buttonClass('secondary')}>
-                Go to Watch Now
+                Go to Home
               </Link>
             }
           />

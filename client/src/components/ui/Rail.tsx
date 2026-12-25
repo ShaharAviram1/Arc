@@ -188,7 +188,7 @@ export function Rail({
     // Deliberately NO pointer capture here. Capturing on the press retargets
     // the release to the strip, and a browser then dispatches the click to
     // the common ancestor of press and release — the strip — so a plain
-    // click on a tile never reached its link (Watch Now's Catch up shelf
+    // click on a tile never reached its link (Home's Catch up shelf
     // opened nothing on production, 2026-09-13). Capture is taken the moment
     // the drag threshold is crossed, in `onPointerMove`.
   }
