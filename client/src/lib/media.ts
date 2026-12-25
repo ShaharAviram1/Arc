@@ -19,6 +19,12 @@ import { useCallback, useSyncExternalStore } from 'react'
 /** Below this the shell is the phone one. Matches Tailwind's `md` breakpoint. */
 export const PHONE_MEDIA_QUERY = '(max-width: 767px)'
 
+/**
+ * From here up the wide top bar has room for the search pill; between 768px
+ * and this it carries a search button instead (M22). Tailwind's `lg`.
+ */
+export const LARGE_MEDIA_QUERY = '(min-width: 1024px)'
+
 /** The OS-level "stop animating things at me" setting. */
 export const REDUCED_MOTION_MEDIA_QUERY = '(prefers-reduced-motion: reduce)'
 
@@ -50,6 +56,11 @@ function useMediaQuery(query: string): boolean {
 /** True on phone widths. False on the server and anywhere matchMedia is absent. */
 export function useIsPhone(): boolean {
   return useMediaQuery(PHONE_MEDIA_QUERY)
+}
+
+/** True from 1024px up. False on the server and anywhere matchMedia is absent. */
+export function useIsLarge(): boolean {
+  return useMediaQuery(LARGE_MEDIA_QUERY)
 }
 
 /** True when the viewer has asked the OS for less movement. */

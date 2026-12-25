@@ -2377,8 +2377,8 @@ asks for **reduced motion** gets none of it — every animation and
 transition is off and anything driven by a timer does not start. It is
 built with the **Motion library** (owner, 2026-12-25: "regarding motion-use
 library", overruling the orchestrator's first CSS-only call) for what
-benefits from it — shared-layout moves such as the navigation pill's
-sliding indicator and the hero's cross-fade, springs, entrances and exits,
+benefits from it — the navigation pill's sliding indicator and the
+hero's cross-fade, springs, entrances and exits,
 gestures — with plain CSS transitions kept for simple hover and press
 states.
 
@@ -3934,6 +3934,7 @@ through the same edge, without the grace period.
 - 2026-12-25 — Mail provider for account email recorded as open in §9
   (relay on 587 recommended); webfont packaging recorded as open in §9.
 - 2026-12-25 (owner, later) — **Motion uses a library; fonts are free.** "use as many fonts as you want. regarding motion-use library": the motion layer is built with the Motion library instead of CSS only (§5 "Motion"), and the webfonts come in as `@fontsource-variable` packages, more families allowed (§9).
+- 2026-12-25 (M22 T1a fix) — §5 "Motion" no longer calls the nav pill's slide a shared-layout move: it is a measured slide, since the `domAnimation` feature set has no layout animations (architecture §3).
   Roadmap M15's design-pass and layout items and M17's email item moved
   into M22.
 - 2026-12-25 (orchestrator, on the T4 Reviewer's confirmation) — FR-D6 item 3:

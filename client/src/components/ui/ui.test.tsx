@@ -330,7 +330,7 @@ describe('Button', () => {
     expect(screen.getByRole('button', { name: 'Episodes' })).toHaveAttribute('type', 'button')
   })
 
-  it('dresses the primary action in white and the danger one in its own colour', () => {
+  it('dresses the primary action in teal and the danger one in its own colour', () => {
     render(
       <>
         <Button variant="primary" iconLeft={<PlayGlyph />}>
@@ -340,11 +340,12 @@ describe('Button', () => {
       </>,
     )
 
+    // M22: the primary pill is the teal accent with its dark ink.
     expect(screen.getByRole('button', { name: 'Resume episode 12' })).toHaveClass(
-      'bg-[var(--arc-action)]',
-      'text-[var(--arc-action-ink)]',
+      'bg-accent',
+      'text-on-accent',
     )
-    expect(screen.getByRole('button', { name: 'Delete files' }).className).toContain('--arc-error')
+    expect(screen.getByRole('button', { name: 'Delete files' })).toHaveClass('text-error')
   })
 
   it('keeps every control at or above the 44px floor', () => {
@@ -433,8 +434,9 @@ describe('Skeleton', () => {
     const { container } = render(<Skeleton shape="key" count={4} />)
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading…')
-    expect(container.querySelectorAll('.animate-arcpulse').length).toBeGreaterThanOrEqual(4)
-    for (const block of container.querySelectorAll('.animate-arcpulse')) {
+    // M22: the blocks sweep rather than pulse; found by what they are, not their class.
+    expect(container.querySelectorAll('[data-skeleton-block]').length).toBeGreaterThanOrEqual(4)
+    for (const block of container.querySelectorAll('[data-skeleton-block]')) {
       expect(block).toHaveAttribute('aria-hidden', 'true')
     }
   })
@@ -442,7 +444,7 @@ describe('Skeleton', () => {
   it('draws one hero however many it is asked for', () => {
     const { container } = render(<Skeleton shape="hero" count={5} />)
 
-    expect(container.querySelectorAll('.animate-arcpulse')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-skeleton-block]')).toHaveLength(1)
   })
 
   it('says nothing when the page already has a live region', () => {

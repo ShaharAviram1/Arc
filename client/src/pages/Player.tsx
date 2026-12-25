@@ -89,13 +89,19 @@ import { rememberSubtitles, subtitlesRemembered } from '@/player/subtitles'
  * completion mark, which put a decision on screen ten minutes before there was
  * anything to decide.
  *
- * The bar's second pass is about what it *covers*. Subtitles are burned into
- * the picture just above the bottom edge, so the bar sits 12px off it, is
- * barely there (0.22, carried by the blur rather than the fill, with the
+ * The bar's second pass is about what it *covers*. It sits 12px off the
+ * bottom edge, is barely there (0.22, carried by the blur rather than the fill, with the
  * hairline left at full strength to draw the edge), is under 84px tall on a
  * desktop, and takes itself away after a second and a half of an idle pointer
  * — playing or paused alike. The line of keyboard hints that used to sit under
  * the controls is gone from the screen and lives in the play button's tooltip.
+ *
+ * Subtitles are never behind the bar (FR-S11, M22 T3). A text track is drawn
+ * by Arc (`player/SubtitleOverlay.tsx`), lifted a gap above the bar's top
+ * while the chrome shows and back near the bottom when it hides; a picture
+ * with burned-in subtitles (a device copy, the burn-in transcode) is fitted
+ * into the area above the bar instead (`player/pictureFit.ts`). Both live in
+ * `HlsVideo`, inside the fullscreen container, and measure `barRef`.
  *
  * The page also **starts playing on its own** (owner, 2026-09-17): opening an
  * episode is the decision, and a second press on a play button is a step
@@ -2306,6 +2312,19 @@ function PlayerView({ id }: { id: number }) {
    */
   const hasSubtitles = (info.subtitles ?? null) !== null && source.kind !== 'file'
   /**
+   * The subtitles are in the picture (FR-S11 item 2): a device copy, or the
+   * burn-in transcode of a source whose subtitles were kept — no text track,
+   * a subtitle language on the rendition, and not a remux. The picture is
+   * then fitted above the bar while the chrome shows.
+   */
+  const burnedIn =
+    source.kind === 'file' ||
+    (!hasSubtitles &&
+      rendition !== null &&
+      rendition.subtitle_lang !== null &&
+      rendition.subtitle_lang !== '' &&
+      rendition.kind !== 'remux')
+  /**
    * Where hls.js starts loading: the resume, by the same rule as the seek —
    * held to the front while the download is going (a resume past it waits as
    * a pending seek, FR-S2).
@@ -2429,6 +2448,11 @@ function PlayerView({ id }: { id: number }) {
         startPosition={startPosition}
         live={liveActive}
         subtitles={hasSubtitles ? subtitlesOn : undefined}
+        // Subtitles above the bar while it shows (FR-S11): drawn cues lifted,
+        // or a burned-in picture fitted above it.
+        barRef={barRef}
+        chromeShown={chromeShown}
+        burnedIn={burnedIn}
         onReady={onReady}
         onTimeUpdate={(nextPosition, duration) => {
           reporterRef.current?.update(
@@ -2602,8 +2626,8 @@ function PlayerView({ id }: { id: number }) {
           role="group"
           aria-label="Player controls"
           className={cx(
-            // 12px off the bottom edge, not 28: the burned-in subtitles sit
-            // just above that edge, and the bar was parked on top of them.
+            // 12px off the bottom edge. The subtitles keep clear of the bar
+            // by measuring it (FR-S11), not by where it is parked.
             // Plus the safe-area insets (M18), which are zero in a browser
             // tab and keep the bar off the home indicator once installed.
             'absolute right-[max(12px,env(safe-area-inset-right))] bottom-[calc(12px+env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))]',

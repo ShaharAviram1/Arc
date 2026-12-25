@@ -24,7 +24,7 @@
 | Live updates | Postgres `LISTEN`/`NOTIFY` → server-sent events (`GET /api/events`) → `EventSource` | The write is in the worker and the tab is on the api, so the event has to cross a process boundary; the database is the one thing both already hold a connection to. No broker, no dependency. Polling stays as the fallback (§5.9). |
 | Player | hls.js (native HLS on Safari) | HLS playback in browser. |
 | Installable app | `vite-plugin-pwa` (Workbox `generateSW`) + a web app manifest (M18, owner 2026-10-04) | Add to Home Screen on an iPad or iPhone opens Arc full screen. The service worker holds the app shell only; it never touches `/api` or `/media` (§3, "Installable web app"). |
-| Styling | Tailwind CSS (v4); since M22 the redesign's tokens, self-hosted Inter and Sora (`@fontsource-variable` packages) served same-origin, and a motion layer built with the Motion library (`motion`, owner 2026-12-25) over CSS tokens (§3 "Client shell and design tokens (M22)") | Fast, consistent, dark-first UI. No animation library: everything the approved mock moves is transform and opacity (owner 2026-12-25, motion required; library-free is the orchestrator's call on the owner's delegation). |
+| Styling | Tailwind CSS (v4); since M22 the redesign's tokens, self-hosted Inter and Sora (`@fontsource-variable` packages) served same-origin, and a motion layer built with the Motion library (`motion`, owner 2026-12-25) over CSS tokens (§3 "Client shell and design tokens (M22)") | Fast, consistent, dark-first UI. Motion required (owner 2026-12-25); the Motion library replaced the first CSS-only call on the owner's later word the same day. |
 | Auth | Session cookies (HTTP-only, Secure, SameSite=Lax), Argon2 password hashes; since M22 password reset and change (§7) | Simple, robust for a small user base. Token (bearer) sign-in for the native app is deferred to M23 (owner 2026-12-25); the M22 reset and change code ends sessions by `user_id` and reads the cookie only through `resolve_session`, so it applies to any later session kind. |
 | Email (M22) | Python's own `smtplib` (`SMTP` / `SMTP_SSL`) called through `asyncio.to_thread`, from background jobs; SMTP configured only in env (§9) | Account email only (spec FR-E1): a handful of messages a month needs no async mail library and no new dependency. Relay or own server is open (spec §9) and invisible to the code. |
 | Deploy | Docker Compose: `api`, `worker`, `db`, `qbittorrent`, `caddy` | One-box deploy on any VPS that permits torrent traffic. Caddy terminates TLS and serves the built client. |
@@ -289,6 +289,46 @@ nothing depends on it — every page that reacts to an event also polls.
   - **Stuck filter.** `GET /api/jobs?stuck=1`: running with
     `stop_requested_at` set, or `locked_at` older than 30 min with a stale
     heartbeat.
+  - **The Admin Jobs tab as built (M22 T12a).** `components/admin/JobsTab.tsx`
+    plus `components/admin/jobs/` (`JobActions`, `JobDrawer`,
+    `RecurringPanel`, `TypesPanel` with `PausedTypesChip`, `Dialog`,
+    `tones.ts`); the wire is `lib/admin.ts` (`useJobTypes`, `useJobDetail`,
+    `useStopJob`, `useReleaseJob`, `useRunJobNow`, `useRunRecurring`,
+    `useSetTypePaused`). The list, summary, types and an open detail poll
+    every 15 s and all sit under `adminJobsQueryKey`, so every control
+    invalidates them together when its request settles; nothing is
+    optimistic. Filters: status, type (fed by `GET /api/jobs/types`,
+    "Label (type)"), and a "Stuck only" filter chip (`stuck=1`). Row
+    controls per status: pending → Run now (disabled with the server's
+    paused sentence while its type is paused) and Cancel; running → Stop and,
+    when releasable, Release; failed/cancelled → Retry; every row → Details.
+    Stop opens a confirmation: an `interrupt` type names its `stop_cleanup`;
+    a `never` type shows its `stop_reason` and "Stop records the request
+    without interrupting it." plus the server's `RELEASE_LATER` sentence, and
+    the expected 409 is shown under the row. Release is shown enabled when
+    the client computes the server's `releasable` rule (worker not alive in
+    the summary, or `stop_requested_at` + 60 s passed; a timer re-renders the
+    row when the 60 s run out) and shown disabled with "Release opens at
+    <time>" while a stop is younger; the server re-checks and its 409 is
+    shown. The Release dialog shows `release_warning` (never types) and the
+    spec's duplicate-run sentence, offers requeue or cancel (cancel
+    preselected for a `never` type, requeue otherwise), and needs the job's
+    number typed. The Recurring panel lists each recurring type with its
+    schedule, last run, next run (or "unknown"/"paused") and Run now, with a
+    distinct message for 202, `already_queued` and `already_running`. The
+    Job types panel groups types by the server's group with counts and a
+    Pause toggle (a confirmation quoting `pause_warning`; Resume is direct),
+    or the `pause_refusal` for a type that may not be paused. A chip
+    "Paused: <labels>" (from the summary's `paused_types`) sits at the top of
+    the tab. The detail drawer shows the status, attempts, priority, worker,
+    every timestamp, the stop (when and by whom, by address from
+    `/api/users`), the payload pretty-printed, the full last error and the
+    `log_tail` (monospace, scrollable, Copy). Dialogs are portalled,
+    `role="dialog"` `aria-modal`, focus moves in and is trapped, Escape and a
+    backdrop click close, focus returns to the opener; they enter and leave
+    through Motion (`fade`, `rise`, a 32 px slide for the drawer), none under
+    reduced motion. Every 404/409/422 from these routes is shown inline with
+    its `detail` (`adminErrorMessage`).
 
 ## 3. Repository layout
 
@@ -590,16 +630,29 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   muted about 7.9:1, accent about 10:1, on-accent on accent about 9:1. The
   old names stay as **aliases** while pages migrate (`--arc-bg` → ground,
   `--arc-action` → accent, `--arc-action-ink` → on-accent, `--arc-ember` →
-  amber, `--arc-focus` → accent, the progress gradient → teal); M22's
+  amber, `--arc-focus` → accent, the progress gradient → teal; as built
+  also `--arc-surface-raised` → `--arc-glass-raised` (white at 9 %, so
+  the glass pills, round arrows and chips that use it stay see-through
+  under their backdrop blur and their 13 % hover reads brighter than rest),
+  `--arc-border` → hairline-strong,
+  `--arc-text-muted` → soft, `--arc-text-faint` → muted, `--arc-spark` →
+  amber, `--arc-arc-cold` → deep, `--arc-accent-contrast` → on-accent,
+  playback progress fill → accent); M22's
   consistency pass (T15) deletes them. The M15 rule that the arc gradient
   marks only season progress goes with them.
 - **Fonts.** Inter and Sora are **self-hosted and served same-origin**
   from `/assets/` (no third-party request; Arc has no CSP, so none changes;
-  adding one is a separate follow-up). How the font files enter the build
-  is open (spec §9). Latin subset only, so the PWA precache (which already
-  matches `woff2`) stays small; `font-display: swap` with metric-compatible
-  fallback faces (`size-adjust`) against layout shift.
-- **Motion layer** (the Motion library, `motion/react`, loaded through `LazyMotion` with the `domAnimation` feature set so the cost stays small; owner 2026-12-25, overruling the first CSS-only call). Motion drives what CSS does poorly: the nav pill's shared-layout indicator (`layoutId`), the hero's cross-fade and staggered text (`AnimatePresence`), list entrances and exits, springs on press and lift, the player's controls sliding in and out, and the countdown ring; `MotionConfig reducedMotion="user"` turns it off for a viewer who asks. Simple hover and press states and the tokens below stay CSS. Duration tokens `--dur-1 120ms`,
+  adding one is a separate follow-up). The files come from the
+  `@fontsource-variable/inter` and `@fontsource-variable/sora` packages
+  (spec §9), but their stylesheets are not imported (each declares every
+  subset): `client/src/fonts.css` declares only the Latin variable face of
+  each, pointing at the package's woff2, so the build emits and the PWA
+  precache holds exactly two font files (about 48 KB and 34 KB) and
+  `pwa.ts` needs no change. `font-display: swap`, each family followed by
+  a metric-matched Arial fallback face (`size-adjust` and ascent/descent
+  overrides measured from the woff2 files) against layout shift. Headings
+  (`h1`–`h3`) take `--font-display` from the base layer.
+- **Motion layer** (the Motion library, `motion/react`, loaded through `LazyMotion` with the `domAnimation` feature set so the cost stays small; owner 2026-12-25, overruling the first CSS-only call). Motion drives what CSS does poorly: the nav pill's sliding indicator (a measured `x`, the pill taking the new item's size at once; `layoutId` would need `domMax`), the hero's cross-fade and staggered text (`AnimatePresence`), list entrances and exits, springs on press and lift, the player's controls sliding in and out, and the countdown ring; `MotionConfig reducedMotion="user"` turns it off for a viewer who asks. Simple hover and press states and the tokens below stay CSS. Duration tokens `--dur-1 120ms`,
   `--dur-2 200ms`, `--dur-3 320ms`, easings `--ease-arc` (exists) and
   `--ease-out-quint`. Keyframes and utilities: `animate-rise` (exists),
   `animate-fade`, `stagger` (a `--i` custom property, `animation-delay:
@@ -613,37 +666,151 @@ required (spec §5, "Motion"). Client only, except the additive `GET
   that came from cache (the hero image shows at once and only its text
   staggers, all within 320 ms); the existing global `prefers-reduced-motion`
   rule stays, and JS-driven motion reads `useReducedMotion()` in the new
-  `client/src/lib/motion.ts` (a `matchMedia` wrapper, alongside
-  `navigateWithTransition` and `staggerStyle(i)`).
-- **Page transitions.** The View Transitions API through React Router 7's
-  `viewTransition` on the shell's `NavLink`/`Link`, guarded: with no
-  `document.startViewTransition` (jsdom, older Safari; same-document
-  transitions need iPadOS 18) it is a plain navigation.
-  `::view-transition-old/new(root)` is a 200 ms cross-fade with a 6 px
-  rise. The Player route opts out.
-- **Shell** (`components/Layout.tsx`). A floating glass top bar: logo,
-  pill search (the existing debounce; the searchbox keeps the name
-  "Search"), the segmented nav Home · Schedule · My list, a downloads icon
-  with a badge while something downloads, and the avatar opening the
-  account sheet (MyAnimeList, Recommendations, Review with its count,
-  Admin, Account, Log out; the acquisition brake as an amber chip for an
-  admin). The nav's active indicator is one absolutely positioned pill
-  moved by `translateX/scaleX` from measured `offsetLeft/offsetWidth`
-  (a `ResizeObserver`); with no measurement (jsdom) there is no indicator
-  element and the active item keeps its own background. Below 768 px a
-  compact top bar (logo, search button, avatar) and a floating pill tab bar
-  Home · Schedule · My list · Offline (Search where FR-S9 cannot keep
-  files). Safe-area insets as in M18. `backdrop-filter` only on the
-  floating bars and the player's pills, blur ≤ 20 px, never two blurred
-  layers stacked over a playing video (the iPad's main performance risk).
-- **Primitives** (`components/ui/*`, same export names and props):
-  `Button` (teal primary, glass secondary, ghost; press feedback), `Chip`
-  (tones ready, arriving with amber shimmer, airing, failed, on-device,
-  demand), `Segmented` (sliding indicator), and new `GlassBar`,
-  `PillTabBar`, `ProgressBar` (scaleX, shimmer variant), `PosterCard` (2:3,
-  badge, hover lift), `LandscapeCard` (16:9 with progress), `Rail` (the
-  restyled `Shelf`, keeping drag and arrows), `SideCard`, `IconButton`,
-  `Avatar`, `Skeleton` (sweep).
+  `client/src/lib/motion.ts` (the existing `matchMedia` subscription of
+  `lib/media.ts`, re-exported so there is one source; alongside the Motion
+  presets on the same tokens, `staggerStyle(i)`, `progressStyle(v)`,
+  `withViewTransition` and `navigateWithTransition`). The provider is
+  `MotionProvider` (`components/ui/motion.tsx`), mounted once in
+  `main.tsx`: `LazyMotion features={domAnimation} strict` (so components
+  use `m.*`) inside `MotionConfig reducedMotion="user"`; because the
+  library's "user" mode still fades opacity and the spec asks for no
+  motion at all, the provider also skips animations under reduced motion:
+  `MotionConfig skipAnimations` (read when an element mounts, so first
+  mount is covered) plus `MotionGlobalConfig.skipAnimations` (read when an
+  animation starts, for elements mounted before the setting changed); an
+  animation already running finishes on its own clock (no public API ends
+  it; entrances are ≤ 320 ms). `domAnimation` has no layout
+  animations (`layout`/`layoutId` need `domMax`), so a sliding indicator
+  animates a measured `x` on the shared `indicatorTransition` (a 240 ms
+  ease-out quint since T1b's fix, not a spring) instead
+  of `layoutId`. **Tests — the contract for every component test**
+  (`client/src/test/motionFrames.ts`): render inside `MotionProvider`, then
+  `await flushMotion()`; afterwards every Motion animation started so far
+  is at its end value and every exiting element has unmounted; flush again
+  after any interaction that starts one. How: `test/setup.ts` sets
+  `MotionGlobalConfig.skipAnimations = true`, and `motionFrames.ts`
+  (imported before `motion/react`) hands Motion's frame batcher a
+  `requestAnimationFrame` that runs each frame in a microtask (a
+  synchronous one strands jobs, because Motion wakes its loop before
+  queueing the job), then restores the real one so app code is untouched;
+  `flushMotion` waits inside `act` a turn at a time until no Motion frame
+  is pending (fake timers are advanced instead). Without `MotionProvider`,
+  `m.*` has no features and stays at its `initial` style.
+  `test/matchMedia.ts` installs a live `matchMedia` stub (every query
+  false until `setMediaQuery`/`setReducedMotion`).
+- **Page transitions** (as built in T2, POP guard in its fix round).
+  The View Transitions API through React Router 7, wired in one place,
+  `withRouteTransitions(router)` in `app/router.tsx`, in two halves.
+  *Asking*: it wraps `router.navigate`, which every `<Link>` and
+  `navigate()` goes through, and asks for `viewTransition` when
+  `routeTransitionFor(from, to)` says yes, so every page's links cross-fade
+  without opting in; `replace`, `state` and the rest pass through, a
+  caller's own `viewTransition` is left to it, and history steps
+  (`navigate(-1)`) pass through untouched. *Guarding*: react-router also
+  starts transitions by itself on a POP (Back, Forward, `navigate(-1)`) —
+  it remembers per pathname every path a transition left from (in
+  `sessionStorage`) and replays one whenever the destination has any such
+  record — so the wrapper also wraps `router.subscribe` (how
+  `RouterProvider` learns of a transition) and strips `viewTransitionOpts`
+  from any update the rules refuse. The rules are therefore absolute, POP
+  and a caller's own request included: no transition where there is no
+  `document.startViewTransition` (jsdom, Safari before 18; same-document
+  transitions need iPadOS 18), under reduced motion, into or out of the
+  Player (`/watch/…`), or when the path does not change (a search being
+  refined). Back and Forward between two ordinary pages do fade when
+  react-router offers it. `::view-transition-old/new(root)` is a 200 ms
+  cross-fade with a 6 px rise; the top bar and the phone tab bar carry
+  their own `view-transition-name` (`arc-top-bar`, `arc-tab-bar`) so they
+  hold still while the page changes. Where view transitions are missing,
+  each new route plays the CSS `animate-rise` once instead.
+- **Shell** (`components/Layout.tsx`, as built in T2). Wide screens (768 px
+  and up): a sticky, **floating glass top bar** (`GLASS_BAR`, round, 64 px,
+  12 px under the safe-area top, the same 1180 px width as the content; the
+  strip around it is transparent to the pointer) holding the logo (a link
+  named "Arc — Home"), from 1024 px a pill search field (searchbox
+  "Search", placeholder "Search every show"; the 300 ms debounce to
+  `/search?q=…`, replacing while on Search) — between 768 and 1023 px a
+  44 px search button instead, which opens the field over the bar as on a
+  phone (focus moves in; Cancel or Escape closes it and returns focus to the
+  button; `useIsLarge`, `lib/media.ts`) — the segmented nav **Home · Schedule · My list** (real links in
+  `<nav aria-label="Main">`, `aria-current="page"`, one tab stop with
+  arrows/Home/End moving focus and Enter following, the light pill a
+  `SlidingIndicator`), for an admin the amber **brake chip**
+  (`role="status"`, "Acquisition paused" / "Acquisition held (disk)", shown
+  as "Paused" / "Held" below 1280 px while a screen reader hears the whole
+  phrase), the **downloads icon** (a link to `/downloads`, only where
+  FR-S9 can keep files; a count badge while episodes are queued, preparing
+  or downloading on this device, from the download manager's snapshot —
+  `useDownloadsInFlight` in `offline/useDownloads.ts`; the count is in the
+  link's name, the badge is `aria-hidden`), and the **avatar**
+  (`aria-haspopup="dialog"`). The avatar opens the **account sheet**, a
+  dialog named "Account": the email, MyAnimeList, Recommendations, Review
+  (with the pending count), Admin (admins only), the brake chip again
+  above **Log out**. Opening focuses the first row; arrows/Home/End move
+  and wrap; Escape closes and returns focus to the avatar, as does a click
+  outside on something that does not take focus itself; tabbing out of the
+  wide popover closes it. Wide: a popover under the avatar (opaque, no
+  second blur inside the blurred bar). Below 768 px: a compact bar (logo, a
+  search button that opens the field over the bar with Cancel, the brake
+  chip, the avatar) and the floating `PillTabBar` (also "Main") **Home ·
+  Schedule · My list · Offline** (Search in Offline's place where FR-S9
+  cannot keep files); the account sheet is a modal bottom sheet
+  (`aria-modal`, focus trapped, scrim and Close), portalled to `<body>`
+  because the bar's `backdrop-filter` would contain a `fixed` child. Both
+  shapes enter and leave with Motion (`AnimatePresence`), none under
+  reduced motion. Content is padded so the tab bar never covers the last
+  row (104 px plus the safe-area bottom). Every tappable thing in the shell
+  is at least 44 px (nav links, logo link, icon buttons, avatar, sheet
+  rows — 48 px on a phone — Cancel, the offline line's link), since iPads
+  get the wide bar. The install hint stays under the
+  bar on Home and the offline line at the top of every page but Downloads.
+  Account (change password, FR-E4) joins the sheet with its page in T11.
+  `backdrop-filter` only on the floating bars and the player's pills, blur
+  ≤ 20 px, never two blurred layers stacked over a playing video (the iPad's
+  main performance risk).
+- **Primitives** (`components/ui/*`, every M15 export keeps its name and
+  props; as built in T1b): `Button` (variants `primary` teal, `secondary`
+  glass, `ghost`, plus the M15 `chip` and `danger`; `size` sm/md/lg;
+  `iconLeft`/`iconRight`; `pressed`), `IconButton` (round, ≥ 44px,
+  required `label`, glass/solid/ghost/primary, an `aria-hidden` badge),
+  `Chip` in two roles — without `tone` the M15 filter toggle (44px,
+  `aria-pressed`), with `tone` a 28/30px state label `<span>` that always
+  carries words (`ready`, `arriving` with a shimmer, `airing`, `soon`,
+  `watched`, `failed`, `on-device`, `demand`, `rewatch`, `neutral`) —
+  `Segmented` (light pill sliding under the chosen segment, roving tab stop,
+  arrow/Home/End choose), `PillTabBar` (phone tab bar of real links,
+  `aria-current="page"`, arrows move focus only, safe-area insets, the same
+  sliding pill), `GlassBar` (the floating glass material), `ProgressBar`
+  (`role="progressbar"` 0–100, clamped, `null` = unknown; a Motion
+  `scaleX` fill that grows on mount unless `grow={false}`; `arriving`
+  shimmer), `PosterCard` (2:3 link, badge, title on the art, `lift`),
+  `LandscapeCard` (16:9 link, play mark, decorative progress), `Rail`
+  (the restyled `Shelf`, which stays exported as an alias; drag and arrows
+  kept; optional `stagger`), `SideCard` (a region named by its heading, or
+  one link), `Avatar`, `Skeleton` (`skeleton-sweep`), and `Stagger` (wraps
+  each child in an `m.*` item entering with `staggerChild`;
+  `AnimatePresence initial={appear}` so a cached first paint shows at once
+  while later items still enter). Class builders for links in `styles.ts`
+  (`buttonClass`, `iconButtonClass`, `chipClass`, `chipToneClass`,
+  `GLASS_BAR`, `CARD_CLASS`). **Sliding indicator technique**
+  (`SlidingIndicator`): the active item (`data-indicator-item`) is measured
+  by `offset*` against an inner `relative` track in a passive effect (a
+  parent's ref is not attached yet in its children's layout effects), again
+  on `ResizeObserver` and when items are added (`MutationObserver`). The
+  pill is one kept element: it takes the new item's size at once and
+  animates only `x` on `indicatorTransition` (240 ms ease-out quint), so its
+  round ends never squash and a change mid-slide continues from where it
+  is. Reduced motion: a plain element at its place, no frame. No
+  measurement: no pill; the track's `data-indicator-measured` attribute
+  tells the active item (a `group-data-*` class) whether to keep its own
+  fill. Label ink swaps 40 ms in with zero duration (`INDICATOR_INK_SWAP`),
+  when the pill has covered ~60 % of its travel. Hover brightens through an
+  overlay's opacity (`HOVER_SHEEN`), press scales 0.97 only under
+  `motion-safe`. **No class builder sets `position`**: a host's own
+  decoration (hover sheet, badge, shimmer) gets its containing block from
+  `CONTAINING_BLOCK` (`scale-100`: `scale` other than `none` establishes one
+  without touching `position`), so a caller's `absolute`/`fixed`/`sticky`
+  never depends on Tailwind's class order.
 - **Home** hero: two stacked layers with opacity transitions keyed by the
   item id (the next episode; spec FR-W1). **Player** chrome fades and
   slides 8 px; the "Next in N s" ring is an SVG circle whose
@@ -2893,35 +3060,51 @@ gate), `acquisition/qbit.py` (sequential download, piece states).
   is in a pass.
 
 ### 5.4a Streaming and playback as built (M8)
-- **Subtitles above the controls (M22 T3, spec FR-S11).** *WebVTT
-  (remux):* Arc draws the cues. New `client/src/player/SubtitleOverlay.tsx`
-  and a change to `player/subtitles.ts`: while subtitles are on, the track
-  is `hidden`, not `showing` — under hls.js `subtitleTrack` stays selected
-  with `subtitleDisplay = false` (T3 confirms hls.js 1.7 still loads cues
-  then; if not, `showing` plus a `::cue { opacity: 0 }` fallback), and for
-  Safari's native HLS `track.mode = 'hidden'`. The overlay listens to
-  `cuechange` and renders `activeCues` through `VTTCue.getCueAsHTML()` (an
-  inert DocumentFragment appended to a container; `innerHTML` is never
-  used). It sits inside the fullscreen container (`requestFullscreenOn
-  (containerRef)`), so element fullscreen keeps it; its `bottom` is
-  `max(safe area + 6 %, barHeight + 16 px)` while the controls show and
-  `6 %` when they hide, moved by a 200 ms `translateY` transition, with the
-  bar measured by a `ResizeObserver` on `barRef`. A cue with an explicit top
-  position (`line` ≥ 0 and small, from `{\an8}` signs) stays at the top.
-  Style as today's `::cue` (white on 60 % black, Inter, `4.5vh`; `::cue`
-  stays as the fallback). *Burned-in* (`source.kind === 'file'`, or the
-  burn-in transcode with a subtitle language — a `rendition.kind` /
-  `subtitles_burned` field on `/play` if the kind is already sent, else
-  derived from `info.subtitles === null && rendition.subtitle_lang !==
-  null`; T3 confirms in `api/playback_schemas.py`): the new pure
-  `player/pictureFit.ts::fitAbove(container, videoAspect, reservedBottom)`
-  returns `{scale, translateY}` so the contain-fitted picture's bottom edge
-  sits at or above `reservedBottom`, and the identity when the letterbox
-  band below the picture is already that tall; applied as a `transform` on
-  the `<video>` while the controls show. In both cases `reservedBottom` =
-  bar height + 12 px + `env(safe-area-inset-bottom)`; the top bar never
-  moves subtitles. The doc block at the top of `Player.tsx` that keeps the
-  bar 12 px off the bottom "because burned subtitles sit there" is
+- **Subtitles above the controls (M22 T3, spec FR-S11), as built.** *WebVTT
+  (remux):* Arc draws the cues. `player/subtitles.ts` gives the switch a
+  painter (`CuePainter`: `arc` | `browser`): a track that is on is `hidden`
+  while Arc paints — under hls.js `subtitleTrack` stays selected with
+  `subtitleDisplay = false` (confirmed in hls.js 1.7.2's
+  `subtitle-track-controller`: a hidden track keeps its id and its cues load;
+  checked in Chrome, the cues arrive and fire `cuechange`), natively
+  `track.mode = 'hidden'` — and `showing` only while the `<video>` is in
+  picture-in-picture or Safari's native fullscreen player
+  (`enterpictureinpicture`/`leavepictureinpicture`,
+  `webkitpresentationmodechanged`, `webkitbegin/endfullscreen`), where only
+  the browser can draw and `video::cue` (kept in `index.css`) styles it. Off
+  is `-1` / `disabled`, as before. On the native path a `change` on
+  `textTracks` re-applies the choice (Safari may flip a DEFAULT track to
+  `showing`). `player/SubtitleOverlay.tsx`, mounted by `HlsVideo` (so inside
+  the page's fullscreen container), follows the live subtitle track
+  (`liveSubtitleTrack`: first subtitle/caption track not `disabled`, through
+  `addtrack`/`removetrack`/`change`) and renders its `activeCues` from
+  `cue.text` as React nodes — never HTML, and not `getCueAsHTML()` either:
+  `<i>`/`<b>`/`<u>` become elements, every other tag (`<c>`, `<v>`, `<lang>`,
+  `<ruby>`, timestamps, anything invented such as `<script>`) is dropped with
+  its text kept, `<rt>`/`<rp>` text is dropped, a few entities are decoded,
+  and React escapes the rest. Two stacks: the bottom one rests at
+  `calc(6% + safe-area-inset-bottom)` and, while the chrome shows, is lifted
+  by `translateY(-max(0, reservedBottom − rest))` (200 ms transition, killed by
+  the global reduced-motion rule); the top one (`top: 6% + safe area`) holds
+  cues placed at the top (`line` ≥ 0 with `snapToLines`, or a percentage
+  under 50) and never moves. Look: white on a 60 % black box, 4.5vh, the UI
+  font, a faint shadow. `aria-hidden`: the browser's own cues never reached a
+  screen reader either. *Burned-in* (a device copy, `source.kind === 'file'`;
+  or no text track, a rendition `subtitle_lang`, and `rendition.kind !==
+  'remux'` — `/play`'s `episode.rendition` already carries `kind`, read as an
+  optional field): `player/pictureFit.ts::fitAbove(container, aspect,
+  reservedBottom)` gives `{scale, translateY}` (identity when the contain
+  letterbox under the picture is already ≥ the reserve; else scale to the
+  room above the reserve if taller, and move up just until the bottom edge
+  meets it — never cropped), applied to the `<video>` as `translateY() scale()`
+  with a 200 ms transition, identity while the chrome hides. *Measuring:*
+  `player/useBarClearance.ts` measures, from layout offsets (transforms
+  ignored, so a bar sliding out still measures where it sits), the distance
+  from the player's bottom edge to the top of `barRef` (bar height + its
+  12 px inset + the bottom safe area), with a `ResizeObserver` and window
+  resizes; `reservedBottom` = that + 12 px (`SUBTITLE_GAP_PX`) while
+  `chromeShown`, else 0. The top bar never moves subtitles. The doc block at
+  the top of `Player.tsx` about burned subtitles under a 12 px bar is
   superseded. Given up: the viewer's iOS system caption style.
 - **`/play` for any aired episode (M21 T4, spec FR-A14, FR-W7).**
   `GET /api/episodes/{id}/play` (`api/playback.py`) answers in this order:
@@ -8538,7 +8721,15 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-11-04 — M21 T10 (integration): **pick reconcile order, two-pass "gone", `in_rewatch`** (§4 `pack_picks.absent_since`, §5.1 "Pack picks and the batch poll", §5b `GET /api/home`; spec FR-A4, FR-W7). The pick reconciliation reads the client's listing before `lock_wants` (the wants lock is no longer held across an HTTP call; the pick rows are still locked after it). A held pack counts as gone only when two passes at least `GONE_AFTER` apart both miss it: revision `1e9bbaa45bb6` adds nullable `pack_picks.absent_since` (the first miss; cleared on a sighting), replacing "older than an hour"; a pick opened after the listing was read is judged unknown (`reconcile`'s `listed_for` is required; `None` judges every pick). Fix round 1: a pack found gone dismisses every pending pick on it in that pass, and the job commits before listing the client. `PICKABLE_STATES` moves to `models/acquisition.py` beside `PACK_PICK_REASON`, so `api/anime_schemas.py` and `api/playback.py` stop importing the `pack_picks` service. Home episode rows carry `in_rewatch` and the 16:9 tiles a "Rewatch" label (the plan's optional item, built on the orchestrator's call). New `tests/slow/test_m21_flow.py`: demand on a completed show, a rewatch pass, the cap race. No new dependency.
 - 2026-12-25 (owner) — **M22: redesign with motion, subtitles above the bar, account email, full job control, keep one episode** (§1 Styling, Auth and the new Email row; §2 "Job control (M22)"; §3 layout and the new "Client shell and design tokens (M22)"; §4 `password_resets`, `invites.sent_at`, `jobs.stop_requested_at`/`stop_requested_by`/`log_tail`, `job_type_pauses`, `wants.kept_at`, setting `keep_max_open`; §5.1a "M22 kept episodes"; §5.4a subtitles above the controls; §5.4d keeping an episode the server lacks; §5b auth, users, admin email, jobs, offline and home rows; §7 reset tokens and redaction; §8 Caddy; §9 SMTP and reset env; spec FR-S11, FR-E1–FR-E4, FR-D6, FR-A17, FR-W1, FR-S5). The owner approved a redesign of every page from a mock (ground #0A0F0D, surface #111916, accent #2FD6C3, amber #F5C451, Sora and Inter self-hosted same-origin, floating glass top bar with a pill segmented nav, phone pill tab bar, banner hero, rails, chips, pill buttons) with required motion; subtitles always above the playbar while it shows; password reset with email; full job control; a single-episode download without a trip; and a native iPad/iPhone app as M23. Orchestrator's calls on the owner's delegation ("i trust you to make it awesome"), revertible: motion is CSS only, no library; the additive `arriving`/`demand`/`keep` fields on `GET /api/home`; email through stdlib `smtplib` in `asyncio.to_thread`, no new dependency, SMTP from env only; the job-control schema with `log_tail` and a stored pause table, in one revision; `POST /api/jobs` narrowed to an allow-list; the keep's own cap `keep_max_open` (default 5; offered to the owner, not objected to), a kept episode prepared for streaming as normal rather than through the trip-only path, and shelved `kept_on_device` once the device reports it; burned-in subtitles handled by fitting the picture above the bar; bearer-token sign-in deferred to M23. Three linear revisions, T4 → T5 → T6. New dependency: none decided — how the two font files are packaged is open (spec §9). Rejected: the Motion library (nothing in the mock needs springs, shared layout or drag); `aiosmtplib` (a dependency for a handful of messages a month); reusing the trip-only copy path for one episode (tied to trip rows); storing a raw token anywhere, the queue included (the job mints it). Small calls (orchestrator): a stopped job ends `cancelled` with "Stopped by an admin (<email>) at …" (no enum change); stop requests polled every 2 s; Release after 60 s unanswered or a stale heartbeat; Run now makes a job due now with priority ≤ 1 and never bypasses a pause; forgot-password limits 5 per IP and 3 per address an hour; email bodies plain text.
 - 2026-12-25 (owner, later) — **Motion library and font packages.** The motion layer uses the `motion` package (LazyMotion + `domAnimation`) instead of CSS only, and Inter and Sora come from `@fontsource-variable` packages; both are new client dependencies the owner approved (§1 Styling, §3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1a) — **Tokens, fonts and motion layer as built.** Latin-only `@font-face` in `client/src/fonts.css` instead of the packages' all-subset stylesheets; metric-matched Arial fallbacks; `MotionProvider` in `components/ui/motion.tsx` also skips Motion animations under reduced motion; sliding indicators animate measured `x`/`scaleX` because `domAnimation` has no `layoutId`; Vitest makes Motion's frame loop synchronous (`test/motionFrames.ts`) and stubs `matchMedia` (`test/matchMedia.ts`); the Styling row's leftover "no animation library" rationale corrected (§1, §3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1a fix) — **Motion test contract and glass alias.** The synchronous test frame loop stranded Motion's jobs; frames now run as microtasks and tests call `await flushMotion()` before asserting on motion. Reduced motion skips animations through `MotionConfig skipAnimations` plus the global flag. `--arc-surface-raised` aliases the new translucent `--arc-glass-raised`, not the solid raised surface (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1b) — **Primitives as built.** `Chip` gains a state role (`tone`, a labelled `<span>`) beside the M15 filter toggle; `Shelf` becomes `Rail` with `Shelf` kept as an alias; new `IconButton`, `GlassBar`, `PillTabBar`, `ProgressBar`, `PosterCard`, `LandscapeCard`, `SideCard`, `Avatar`, `Stagger`, `SlidingIndicator`. The sliding pill measures in a passive effect (a parent's ref is attached after its children's layout effects) and remounts per change with the old place as `initial` (`x`, `scaleX` ratio); hover is an overlay's opacity, press a motion-safe scale (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T1b fix) — **Primitives never set `position`; the pill slides at its target size.** `HOVER_SHEEN` and the state chip had `relative`, which beat a caller's `absolute` by class order and dropped the rail arrows into the flow; containing blocks now come from `scale-100`. The sliding pill animates only `x` on a kept element (no `scaleX` squash, mid-slide changes continue), measures against an inner track, re-observes added items; `indicatorTransition` is a 240 ms ease-out quint with the ink swap at 40 ms (§3 "Client shell and design tokens (M22)").
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
 - 2026-12-25 (Writer, M22 T5) — **Account email and password reset as built** (§4 `password_resets`, `invites.sent_at`; §5b auth, users, invites, admin email rows; §7 reset tokens; §8 Caddy; §9 SMTP env). Revision `48d8ce63ddee` on `0996697f79a9`. Where it differs from or adds to the plan: `password_resets.created_by` is indexed; the 409s read `email is not configured` and `this account is deactivated` (sentences, like every other detail, not codes); the reset POST answers 200 `UserOut`; a wrong current password on a change is 400 (a 401 would log the client out); a change also expires the user's unused reset links, and any new link (either delivery) expires the earlier ones, so a user has at most one live link; the self-service job records its row id on its own payload so a retry reuses the row; the test message is its own job type `email_test` (one attempt); the four email types are `interrupt` and pausable (group Accounts); the reset-link routes and the change route have their own limiter instances, configured like the invite routes and like login. No new dependency, no client change.
 - 2026-12-25 (Writer, M22 T5 fix round 1, on the Reviewer's and Validator's findings) — **Forgot-password hardening and token hygiene** (§4 `password_resets.revoked_at`, `invites.emailed`, both in revision `48d8ce63ddee` amended in place before release; §5b forgot, admin reset and invites rows; §7 reset tokens; §8 Caddy; spec FR-E2). Caddy sends no Referer from the token pages and drops it from its access log; a self-service request kills only earlier self-service links, and sends nothing within 10 minutes of an emailed link; nothing is queued while email is not configured; the job removes the address from its payload once resolved; each mint restarts the link's lifetime; deactivation revokes links; an invite to be emailed is normalised and validated at the route; one shared redaction pattern. Reported, not fixed: Caddy's error logger is not filtered.
 - 2026-12-25 (Writer, M22 T5 fix round 2) — **Token redaction everywhere, one email per request** (§7 reset tokens, §8 Caddy). Caddy's default logger gets the access log's URI regexp and Referer delete in a global options block, so its error lines (a 502 while the api restarts) no longer print a token; checked live in `caddy:2` with an unreachable upstream. Both Caddy patterns and the app's `SECRET_URL` are case-insensitive. A self-service reset job locks the account row before its quiet-period check, and an unsent link made in the quiet period counts as one on its way, so two jobs for one address send one email and leave one live link. A job without `ttl_minutes` gives the link `PASSWORD_RESET_TTL_MINUTES` (the `expires_at - created_at` fallback is gone).
+- 2026-12-25 (M22 T3) — §5.4a subtitles above the controls updated to the overlay as built: cues rendered from `cue.text` as React nodes (not `getCueAsHTML`), the track `showing` only in picture-in-picture / native fullscreen, `useBarClearance` measuring the bar from layout offsets, one 12 px gap for both the drawn cues and the burned-in fit, burned-in detected from `episode.rendition` (`kind`, `subtitle_lang`).
+- 2026-12-25 (M22 T12a) — **The Admin Jobs tab's controls as built** (§2 "Job control", "The Admin Jobs tab as built"). Client only; no server change. The client computes Release's availability from the summary's `worker.alive` and `stop_requested_at` + 60 s (the server has no per-row `releasable` field and re-checks); the duplicate-run warning for an interruptible type and "Stop records the request without interrupting it." are client sentences (the server sends `release_warning` only for `never` types and `RELEASE_LATER` only in the 409); the typed confirmation is the job's number; the paused-types chip sits at the top of the Jobs tab (the Admin header chip is left to T12b, which owns `Admin.tsx`; `PausedTypesChip` is exported for it).
+- 2026-12-25 (M22 T2) — **Shell and navigation as built.** Route cross-fades are asked for once, by wrapping `router.navigate` (`withRouteTransitions`, `app/router.tsx`), not per link; no transition into or out of the Player or when only the query changes. The account sheet is a dialog (popover on wide screens, modal bottom sheet on phones, portalled out of the blurred bar); the brake chip sits in the bar and again above Log out; the downloads badge counts this device's queued, preparing and downloading copies; the phone tab bar is named "Main" like the wide nav; "Watch Now" is "Home" in the shell (§3 "Client shell and design tokens (M22)").
+- 2026-12-25 (M22 T2 fix round 1) — **Route transitions guarded at the source; search collapses below 1024 px.** react-router replays a transition on a POP to any path one once left from, which faded Back out of the Player; `withRouteTransitions` now also wraps `router.subscribe` and drops refused transitions, so none ever runs into or out of the Player, under reduced motion or for a query-only change, POP included (POP between ordinary pages may fade). Below 1024 px the wide bar shows a search button that opens the field; shell targets are all ≥ 44 px (§3 "Client shell and design tokens (M22)").

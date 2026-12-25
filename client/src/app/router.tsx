@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, type To } from 'react-router-dom'
 import { Layout } from '@/components/Layout'
 import { RequireAdmin } from '@/components/RequireAdmin'
 import { RequireAuth } from '@/components/RequireAuth'
@@ -17,6 +17,7 @@ import { Review } from '@/pages/Review'
 import { Schedule } from '@/pages/Schedule'
 import { Search } from '@/pages/Search'
 import { Show } from '@/pages/Show'
+import { prefersReducedMotion, supportsViewTransitions } from '@/lib/motion'
 
 export const routes = [
   // Auth pages render without the sidebar chrome and without a session. They
@@ -62,4 +63,88 @@ export const routes = [
   },
 ]
 
-export const router = createBrowserRouter(routes)
+type DataRouter = ReturnType<typeof createBrowserRouter>
+
+/** The player's own route: full-bleed, and out of the route cross-fade. */
+const PLAYER_PATH = /^\/watch(\/|$)/
+
+/** The path part of a navigation target, or `null` when it names none. */
+function pathOf(to: To): string | null {
+  if (typeof to === 'string') return to.split(/[?#]/, 1)[0] ?? ''
+  return to.pathname ?? null
+}
+
+/**
+ * Whether a route change from the path `from` to the path `to` may run the
+ * route cross-fade at all (spec §5 "Motion": pages cross-fade with a small
+ * rise, the player excepted). No where the browser has no same-document view
+ * transitions (jsdom, Safari before 18), for a viewer who asks for reduced
+ * motion, into or out of the player, and when the path does not change (a
+ * search being refined, a schedule week: the same page updating).
+ */
+function transitionAllowed(from: string, to: string): boolean {
+  if (!supportsViewTransitions() || prefersReducedMotion()) return false
+  if (to === '' || to === from) return false
+  return !PLAYER_PATH.test(from) && !PLAYER_PATH.test(to)
+}
+
+/** {@link transitionAllowed} for a navigation target, as `router.navigate` gets it. */
+export function routeTransitionFor(from: string, to: To): boolean {
+  const path = pathOf(to)
+  return path !== null && transitionAllowed(from, path)
+}
+
+type Subscriber = Parameters<DataRouter['subscribe']>[0]
+
+/**
+ * The View Transitions wrapper (M22), in two halves.
+ *
+ * **Asking** — every in-app push or replace (a link, a `navigate()`) goes
+ * through `router.navigate`, so asking for `viewTransition` there covers
+ * every page's links without each one opting in: on when
+ * {@link routeTransitionFor} says so, off otherwise. `replace`, `state` and
+ * the rest pass through; a caller that sets `viewTransition` itself is left
+ * to it; history steps (`navigate(-1)`) pass through untouched.
+ *
+ * **Guarding** — react-router also starts transitions by itself on a POP (the
+ * browser's Back and Forward, `navigate(-1)`): it remembers, per pathname,
+ * every path a transition left from (in `sessionStorage`), and on a POP runs
+ * one whenever the destination has any such record — so Back from the player
+ * to a page that once faded would fade over the video. `RouterProvider`
+ * learns of a transition through `router.subscribe`, so every subscriber
+ * here is handed the update with its `viewTransitionOpts` removed unless
+ * {@link transitionAllowed} agrees. That makes the rules absolute, POP
+ * included and a caller's own `viewTransition` included: never into or out
+ * of the player, never under reduced motion, never for a query-only change.
+ * Back and Forward between two ordinary pages still fade when react-router
+ * offers it (a path that faded on the way there).
+ */
+export function withRouteTransitions<R extends DataRouter>(router: R): R {
+  const navigate = router.navigate.bind(router)
+  const wrapped = (to: To | number | null, options?: Parameters<DataRouter['navigate']>[1]) => {
+    if (typeof to === 'number') return navigate(to)
+    if (to === null || options?.viewTransition !== undefined) return navigate(to, options)
+    return navigate(to, {
+      ...options,
+      viewTransition: routeTransitionFor(router.state.location.pathname, to),
+    })
+  }
+  router.navigate = wrapped
+
+  const subscribe = router.subscribe.bind(router)
+  router.subscribe = (subscriber: Subscriber) =>
+    subscribe((state, options) => {
+      const transition = options.viewTransitionOpts
+      if (
+        transition === undefined ||
+        transitionAllowed(transition.currentLocation.pathname, transition.nextLocation.pathname)
+      ) {
+        subscriber(state, options)
+        return
+      }
+      subscriber(state, { ...options, viewTransitionOpts: undefined })
+    })
+  return router
+}
+
+export const router = withRouteTransitions(createBrowserRouter(routes))
