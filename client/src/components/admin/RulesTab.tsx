@@ -228,17 +228,17 @@ function Field({
         <label htmlFor={id} className={LABEL_CLASS}>
           {label}
         </label>
-        <span className="text-[13px] text-[var(--arc-text-muted)]">Default: {fallback}</span>
+        <span className="text-[13px] text-soft">Default: {fallback}</span>
         <button
           type="button"
-          className="text-[13px] text-[var(--arc-focus)] underline-offset-2 hover:underline"
+          className="text-[13px] text-accent underline-offset-2 hover:underline"
           onClick={onReset}
         >
           Reset to default
         </button>
       </div>
       {children}
-      <p className="text-[13px] leading-[1.5] text-[var(--arc-text-muted)]">{help}</p>
+      <p className="text-[13px] leading-[1.5] text-soft">{help}</p>
       {error === undefined ? null : <InlineError message={error} />}
     </div>
   )
@@ -277,12 +277,12 @@ function ToggleField({
           id={id}
           type="checkbox"
           checked={value}
-          className="h-5 w-5 accent-[var(--arc-focus)]"
+          className="h-5 w-5 accent-accent"
           onChange={(event) => {
             onChange(event.target.checked)
           }}
         />
-        <span className="text-[14px] text-[var(--arc-text-muted)]">{value ? 'On' : 'Off'}</span>
+        <span className="text-[14px] text-soft">{value ? 'On' : 'Off'}</span>
       </span>
     </Field>
   )
@@ -325,19 +325,19 @@ function GroupsField({
     >
       <div className="flex flex-wrap items-center gap-2">
         {groups.length === 0 ? (
-          <span className="text-[13px] text-[var(--arc-text-muted)]">No preferred groups.</span>
+          <span className="text-[13px] text-soft">No preferred groups.</span>
         ) : (
           groups.map((group, index) => (
             <span
               key={group}
-              className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface-raised)] px-3 py-1 text-[13px] text-[var(--arc-text)]"
+              className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-hairline bg-raised px-3 py-1 text-[13px] text-text"
             >
-              <span className="text-[var(--arc-text-muted)]">{index + 1}.</span>
+              <span className="text-soft">{index + 1}.</span>
               {group}
               <button
                 type="button"
                 aria-label={`Remove ${group}`}
-                className="text-[var(--arc-text-muted)] hover:text-[var(--arc-error)]"
+                className="text-soft hover:text-error"
                 onClick={() => {
                   onChange(groups.filter((item) => item !== group))
                 }}
@@ -463,7 +463,7 @@ function OverrideRow({ override }: { override: RuleOverride }) {
 
   if (!editing) {
     return (
-      <tr className="border-t border-[var(--arc-border)]">
+      <tr className="border-t border-hairline">
         <td className={tdClass}>{name}</td>
         <td className={tdClass}>
           {override.preferred_groups === null || override.preferred_groups.length === 0
@@ -493,7 +493,7 @@ function OverrideRow({ override }: { override: RuleOverride }) {
   }
 
   return (
-    <tr className="border-t border-[var(--arc-border)]">
+    <tr className="border-t border-hairline">
       <td className={tdClass}>{name}</td>
       <td className={tdClass}>
         <input
@@ -566,12 +566,12 @@ function OverridesPanel({ payload }: { payload: SettingsPayload }) {
   return (
     <section className="mt-10">
       <SectionHeading>Per-show overrides</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
         Shows with their own group or resolution rule, which win over the values above. Edit or
         remove one here; a new one is added from the show’s own page.
       </p>
       {payload.overrides.length === 0 ? (
-        <p className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p className="mt-4 text-[14px] text-soft">
           No per-show overrides. Add one from a show page.
         </p>
       ) : (
@@ -856,7 +856,7 @@ export function RulesTab() {
 
   if (settings.isPending) {
     return (
-      <p role="status" className="text-[14px] text-[var(--arc-text-muted)]">
+      <p role="status" className="text-[14px] text-soft">
         Loading rules…
       </p>
     )
@@ -877,9 +877,7 @@ export function RulesTab() {
   return (
     <div>
       <SectionHeading>Rules</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{EXPLANATION}</p>
       <RulesForm payload={settings.data} />
       <OverridesPanel payload={settings.data} />
     </div>

@@ -332,16 +332,17 @@ const ROW_BUTTON =
   'h-11 w-11 border-[var(--arc-border)] bg-[rgba(255,255,255,0.05)] text-[var(--arc-text-muted)] hover:bg-[rgba(255,255,255,0.1)] hover:text-[var(--arc-text)]'
 
 /**
- * The player: the back button's dark glass and its sizes (44 on a phone and
- * under a finger, 36 under a mouse at `md`), so the two ends of the top bar
- * match. On a wide screen the button grows a short word beside the glyph.
+ * The player (M22): the back button's glass — white at 12 % with a 12 px
+ * blur, no hairline — and its size, 48 px from `md` and 44 on a phone, so
+ * the two ends of the top bar match. On a wide screen the button grows a
+ * short word beside the glyph.
  */
 const PLAYER_BUTTON = cx(
-  'h-11 min-w-11 md:h-9 md:min-w-9 pointer-coarse:md:h-11 pointer-coarse:md:min-w-11',
-  'border-[rgba(255,255,255,0.2)] bg-[rgba(18,23,34,0.6)] text-white backdrop-blur-glass hover:bg-[rgba(18,23,34,0.78)]',
+  'h-11 min-w-11 md:h-12 md:min-w-12',
+  'border-transparent bg-[rgba(255,255,255,0.12)] text-[var(--arc-text)] backdrop-blur-[12px] hover:bg-[rgba(255,255,255,0.2)]',
 )
 
-const PLAYER_ICON_BOX = 'h-11 w-11 md:h-9 md:w-9 pointer-coarse:md:h-11 pointer-coarse:md:w-11'
+const PLAYER_ICON_BOX = 'h-11 w-11 md:h-12 md:w-12'
 
 export interface OfflineButtonProps {
   episode: Pick<EpisodeOut, 'id' | 'number' | 'state' | 'download_url'>
@@ -548,17 +549,14 @@ export function OfflineButton({
             player ? PLAYER_BUTTON : ROW_BUTTON,
             view === 'downloaded' &&
               (player
-                ? 'border-[rgba(255,255,255,0.32)]'
+                ? 'border-hairline-strong'
                 : 'border-[var(--arc-border-strong)] bg-[var(--arc-surface-raised)] text-[var(--arc-text)]'),
             warned && 'text-[var(--arc-text)]',
             inert && 'cursor-default hover:bg-[rgba(255,255,255,0.05)]',
             // The ring is the edge while there is one; a hairline under it doubles it.
             // On a wide player screen the button is a pill with a word in it, so the
             // pill keeps its edge and the ring shrinks to sit round the glyph.
-            ringed &&
-              (player
-                ? 'border-transparent lg:border-[rgba(255,255,255,0.2)]'
-                : 'border-transparent'),
+            ringed && (player ? 'border-transparent' : 'border-transparent'),
             player && 'lg:pr-3.5',
             FOCUS_RING,
           )}
@@ -613,8 +611,9 @@ export function OfflineButton({
             }
           }}
           className={cx(
-            'absolute top-full right-0 z-30 mt-2 w-[16.5rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar backdrop-blur-bar',
-            'border-[var(--arc-border-strong)] bg-[rgba(18,23,34,0.98)]',
+            // Opaque, so no second blur over the video (M22).
+            'absolute top-full right-0 z-30 mt-2 w-[16.5rem] rounded-card border-[0.5px] p-1.5 text-left shadow-bar',
+            'border-hairline-strong bg-[rgba(17,25,22,0.98)]',
           )}
         >
           <p className="flex items-center gap-2 px-3 pt-2 pb-1.5 text-[13px] text-[var(--arc-text)]">

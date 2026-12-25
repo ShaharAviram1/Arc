@@ -324,14 +324,15 @@ describe('Schedule', () => {
     const today = dayColumn('Tuesday')
     expect(today).toHaveAttribute('data-today', 'true')
     expect(within(today).getByText('Today')).toBeInTheDocument()
-    // The accent underline and the label are the same ember, and today's
-    // column is the only place on this page it appears.
-    expect(today.querySelector('h2')?.innerHTML).toContain('--arc-ember')
+    // The "Today" chip sits in the column's own heading, and today's column is
+    // the only one that has it (M22: the colour moved from ember to teal, so
+    // the heading's words are what is checked, not a colour variable).
+    expect(within(today).getByRole('heading', { level: 2 })).toHaveTextContent(/Today$/)
 
     const tomorrow = dayColumn('Wednesday')
     expect(tomorrow).not.toHaveAttribute('data-today')
     expect(within(tomorrow).queryByText('Today')).not.toBeInTheDocument()
-    expect(tomorrow.querySelector('h2')?.innerHTML).not.toContain('--arc-ember')
+    expect(within(tomorrow).getByRole('heading', { level: 2 })).not.toHaveTextContent(/Today/)
   })
 
   it('gives a browsed season weekday names alone — no dates, no today', async () => {
@@ -550,10 +551,10 @@ describe('Schedule', () => {
 
     const followed = document.body.querySelectorAll('[data-following="true"]')
     expect(followed).toHaveLength(1)
-    // A quiet ember left rule over a 7% tint — "a little highlight" (owner,
-    // 2026-09-17), not a badge.
+    // A quiet left rule over a 7% tint — "a little highlight" (owner,
+    // 2026-09-17), not a badge; teal since M22 (ember before).
     expect(followed[0]?.className).toContain('border-l-2')
-    expect(followed[0]?.className).toContain('var(--arc-ember)')
+    expect(followed[0]?.className).toContain('var(--arc-accent)')
     expect(followed[0]?.textContent).toContain(FRIEREN.title.preferred)
 
     // And it says so in words as well as in colour. The text sits outside the
@@ -897,6 +898,26 @@ describe('Schedule "today" while the tab stays open', () => {
     // A tab left open overnight opens on the new today, dates and all.
     expect(daysShown()).toEqual(['Wed 7 OctToday', 'Thu 8 Oct', 'Fri 9 Oct'])
     expect(dayColumn('Wednesday')).toHaveAttribute('data-today', 'true')
+  })
+
+  it('shows a cached week at once and lets only a column the arrows bring in rise', () => {
+    // Spec §5 "Motion": a cached answer appears at once on the first paint; a
+    // column the viewer brings in enters, and one that stays never replays.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(TUESDAY)
+    renderSeeded()
+
+    const row = (day: string) => within(dayColumn(day)).getByRole('listitem')
+    expect(row('Tuesday')).not.toHaveClass('stagger')
+    expect(row('Thursday')).not.toHaveClass('stagger')
+
+    // Wed–Fri, then back to Tue–Thu: Tuesday's column is new again, Thursday's
+    // never left.
+    fireEvent.click(nextDay())
+    fireEvent.click(previousDay())
+    expect(daysShown()).toEqual(['Tue 6 OctToday', 'Wed 7 Oct', 'Thu 8 Oct'])
+    expect(row('Tuesday')).toHaveClass('stagger')
+    expect(row('Thursday')).not.toHaveClass('stagger')
   })
 
   it('stops the interval when the page goes away', () => {

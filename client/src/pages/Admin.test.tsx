@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MotionProvider } from '@/components/ui'
+import { INVITE_NOT_SENT_HINT, RESET_EMAIL_OFF, RESET_SHOWN_ONCE } from '@/lib/admin'
 import { createQueryClient } from '@/lib/queryClient'
 import { Admin } from '@/pages/Admin'
 import {
@@ -20,6 +22,7 @@ import {
   OFFLINE_NEVER,
   OFFLINE_STALE,
   OTHER_USER,
+  PENDING_INVITE,
   PENDING_JOB,
   QBIT,
   QBIT_DOWN,
@@ -30,6 +33,7 @@ import {
   WANTS,
 } from '@/test/adminFixtures'
 import { jsonBodyOf, mockApi, requestsMade, TEST_ADMIN, type MockRoutes } from '@/test/apiMock'
+import { flushMotion } from '@/test/motionFrames'
 
 const ME = 'GET /api/auth/me'
 const REVIEW_SUMMARY = 'GET /api/review/summary'
@@ -58,6 +62,16 @@ const OFFLINE_PATH = 'GET /api/catalogue/offline'
 const STATUS_PATH = 'GET /api/acquisition/status'
 const WANTS_PATH = 'GET /api/acquisition/wants'
 const QBIT_PATH = 'GET /api/acquisition/qbit'
+const EMAIL_PATH = 'GET /api/admin/email'
+/** `GET /api/admin/email` on a server with SMTP set up (never a password). */
+const EMAIL_ON = {
+  configured: true,
+  host: 'smtp.example.com',
+  port: 587,
+  tls: 'starttls',
+  from: 'Arc <arc@example.com>',
+}
+const EMAIL_OFF = { configured: false, host: null, port: 587, tls: 'starttls', from: null }
 
 const RUNNING = {
   paused: false,
@@ -93,6 +107,7 @@ const ALL_ROUTES: MockRoutes = {
   [STATUS_PATH]: { body: RUNNING },
   [WANTS_PATH]: { body: WANTS },
   [QBIT_PATH]: { body: QBIT },
+  [EMAIL_PATH]: { body: EMAIL_OFF },
 }
 
 function renderAdmin(routes: MockRoutes = {}, entry = '/admin') {
@@ -106,9 +121,11 @@ function renderAdmin(routes: MockRoutes = {}, entry = '/admin') {
     { initialEntries: [entry] },
   )
   render(
-    <QueryClientProvider client={createQueryClient()}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <MotionProvider>
+      <QueryClientProvider client={createQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </MotionProvider>,
   )
   return { fetchMock, router }
 }
@@ -386,6 +403,286 @@ describe('Admin — Users (FR-D1)', () => {
     await waitFor(() => {
       expect(requestsMade(fetchMock).filter((call) => call === USERS).length).toBeGreaterThan(1)
     })
+  })
+})
+
+describe('Admin — password reset by an admin (FR-E3)', () => {
+  const RESET = 'POST /api/users/5/password-reset'
+  const RESET_URL = 'https://arc.example.com/reset-password/reset-tok-xyz'
+  const LINK_MADE = { url: RESET_URL, expires_at: '2026-09-11T10:00:00Z', emailed: false }
+  const EMAILED = { url: null, expires_at: '2026-09-13T10:00:00Z', emailed: true }
+
+  async function openReset(routes: MockRoutes = {}) {
+    const rendered = renderAdmin(routes)
+    const row = await accountRow('leah@example.com')
+    await userEvent.click(within(row).getByRole('button', { name: 'Reset password' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Reset the password of leah@example.com',
+    })
+    return { ...rendered, row, dialog }
+  }
+
+  it('offers only Copy a link, and says why, while email is not configured', async () => {
+    const { dialog } = await openReset()
+
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/Email it to/)).not.toBeInTheDocument()
+    expect(dialog).toHaveTextContent(RESET_EMAIL_OFF)
+    expect(within(dialog).getByRole('button', { name: 'Make the link' })).toBeEnabled()
+  })
+
+  it('shows a copied link once, with Copy, and never again after closing', async () => {
+    const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { fetchMock, row, dialog } = await openReset({
+      [RESET]: { status: 201, body: LINK_MADE },
+    })
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make the link' }))
+
+    expect(await within(dialog).findByText(RESET_URL)).toBeInTheDocument()
+    expect(bodyOf(fetchMock, 'POST', '/api/users/5/password-reset')).toEqual({
+      deliver: 'link',
+      expires_in_hours: 24,
+    })
+    expect(dialog).toHaveTextContent(RESET_SHOWN_ONCE)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Copy link' }))
+    expect(writeText).toHaveBeenCalledWith(RESET_URL)
+    expect(await within(dialog).findByText('Copied to the clipboard.')).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await flushMotion()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText(RESET_URL)).not.toBeInTheDocument()
+
+    // Reopening starts a fresh form: the link is not kept anywhere to show.
+    await userEvent.click(within(row).getByRole('button', { name: 'Reset password' }))
+    const again = await screen.findByRole('dialog')
+    expect(within(again).getByRole('button', { name: 'Make the link' })).toBeInTheDocument()
+    expect(screen.queryByText(RESET_URL)).not.toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain('reset-tok-xyz')
+  })
+
+  it('emails the link while email is configured, with the chosen lifetime', async () => {
+    const { fetchMock, dialog } = await openReset({
+      [EMAIL_PATH]: { body: EMAIL_ON },
+      [RESET]: { status: 202, body: EMAILED },
+    })
+
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'Email it to leah@example.com' }),
+    )
+    fireEvent.change(within(dialog).getByLabelText('Valid for (hours)'), {
+      target: { value: '72' },
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Email the link' }))
+
+    expect(
+      await within(dialog).findByText(/being emailed to leah@example\.com/),
+    ).toBeInTheDocument()
+    expect(bodyOf(fetchMock, 'POST', '/api/users/5/password-reset')).toEqual({
+      deliver: 'email',
+      expires_in_hours: 72,
+    })
+    expect(within(dialog).queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the lifetime between 1 and 72 hours', async () => {
+    const { fetchMock, dialog } = await openReset()
+    const hours = within(dialog).getByLabelText('Valid for (hours)')
+    const submit = within(dialog).getByRole('button', { name: 'Make the link' })
+    expect(hours).toHaveValue(24)
+    expect(hours).toHaveAttribute('min', '1')
+    expect(hours).toHaveAttribute('max', '72')
+
+    for (const value of ['0', '73', '1.5', '']) {
+      fireEvent.change(hours, { target: { value } })
+      expect(submit).toBeDisabled()
+      expect(hours).toHaveAttribute('aria-invalid', 'true')
+    }
+    fireEvent.change(hours, { target: { value: '1' } })
+    expect(submit).toBeEnabled()
+    fireEvent.change(hours, { target: { value: '72' } })
+    expect(submit).toBeEnabled()
+    expect(requestsMade(fetchMock)).not.toContain(RESET)
+  })
+
+  it.each([
+    ['a deactivated account', 'this account is deactivated', 'link', EMAIL_OFF],
+    ['email switched off since the page loaded', 'email is not configured', 'email', EMAIL_ON],
+  ] as const)('shows the server’s 409 for %s inline', async (_case, detail, deliver, email) => {
+    const { dialog } = await openReset({
+      [EMAIL_PATH]: { body: email },
+      [RESET]: { status: 409, body: { detail } },
+    })
+
+    if (deliver === 'email') {
+      await userEvent.click(within(dialog).getByRole('radio', { name: /Email it to/ }))
+    }
+    await userEvent.click(
+      within(dialog).getByRole('button', {
+        name: deliver === 'email' ? 'Email the link' : 'Make the link',
+      }),
+    )
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(detail)
+  })
+
+  it('offers no reset for a deactivated account, and shows when the last reset email went out', async () => {
+    renderAdmin()
+
+    const disabled = await accountRow('sam@example.com')
+    expect(
+      within(disabled).queryByRole('button', { name: 'Reset password' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Last reset email' })).toBeInTheDocument()
+    expect(within(await accountRow('leah@example.com')).getByText('2026-09-09')).toBeInTheDocument()
+    expect(within(await accountRow('admin@example.com')).getByText('never')).toBeInTheDocument()
+  })
+})
+
+describe('Admin — invites by email and the email setup (FR-E1, FR-E3)', () => {
+  const EMAILED_INVITE = {
+    id: 14,
+    email: 'newcomer@example.com',
+    expires_at: '2026-09-17T10:00:00Z',
+    token: null,
+    url: null,
+    emailed: true,
+  }
+
+  it('offers Send by email only for an address while email is configured', async () => {
+    renderAdmin()
+    await screen.findByRole('table', { name: 'Invites' })
+    await userEvent.type(screen.getByLabelText('Email (optional)'), 'newcomer@example.com')
+    // The status has answered "not configured" by now.
+    await screen.findByText('not configured')
+    expect(screen.queryByRole('checkbox', { name: 'Send by email' })).not.toBeInTheDocument()
+  })
+
+  it('emails an invite instead of showing its link', async () => {
+    const { fetchMock } = renderAdmin({
+      [EMAIL_PATH]: { body: EMAIL_ON },
+      'POST /api/invites': { status: 201, body: EMAILED_INVITE },
+    })
+    await screen.findByRole('table', { name: 'Invites' })
+    await screen.findByText('configured')
+    // No address, no email to send it to.
+    expect(screen.queryByRole('checkbox', { name: 'Send by email' })).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Email (optional)'), 'newcomer@example.com')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Send by email' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+
+    await waitFor(() => {
+      expect(requestsMade(fetchMock)).toContain('POST /api/invites')
+    })
+    expect(bodyOf(fetchMock, 'POST', '/api/invites')).toEqual({
+      email: 'newcomer@example.com',
+      expires_in_hours: 168,
+      send_email: true,
+    })
+    expect(await screen.findByText(/is being emailed/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+  })
+
+  it('says per invite whether it was a link, emailed and sent, or not sent', async () => {
+    renderAdmin({
+      [INVITES_PATH]: {
+        body: [
+          {
+            ...PENDING_INVITE,
+            id: 21,
+            email: 'sent@example.com',
+            emailed: true,
+            sent_at: '2026-09-08T10:01:00Z',
+          },
+          { ...PENDING_INVITE, id: 22, email: 'stuck@example.com', emailed: true, sent_at: null },
+          { ...PENDING_INVITE, id: 23, email: 'link@example.com' },
+        ],
+      },
+    })
+
+    const table = await screen.findByRole('table', { name: 'Invites' })
+    const rowFor = (email: string) => {
+      const tr = within(table).getByText(email).closest('tr')
+      if (tr === null) throw new Error(`no row for ${email}`)
+      return tr
+    }
+    expect(within(rowFor('sent@example.com')).getByText('emailed')).toBeInTheDocument()
+    expect(within(rowFor('sent@example.com')).getByText('sent 2026-09-08')).toBeInTheDocument()
+    expect(within(rowFor('stuck@example.com')).getByText('not sent')).toBeInTheDocument()
+    expect(rowFor('stuck@example.com')).toHaveTextContent(INVITE_NOT_SENT_HINT)
+    expect(within(rowFor('link@example.com')).getByText('link')).toBeInTheDocument()
+  })
+
+  it('shows the email setup without a password, and queues a test message', async () => {
+    const { fetchMock } = renderAdmin({
+      [EMAIL_PATH]: { body: EMAIL_ON },
+      'POST /api/admin/email/test': { status: 202, body: { job_id: 900 } },
+    })
+
+    const panel = await screen.findByRole('region', { name: 'Account email' })
+    expect(await within(panel).findByText('configured')).toBeInTheDocument()
+    expect(panel).toHaveTextContent('smtp.example.com')
+    expect(panel).toHaveTextContent('587')
+    expect(panel).toHaveTextContent('starttls')
+    expect(panel).toHaveTextContent('Arc <arc@example.com>')
+    expect(panel).not.toHaveTextContent(/password/i)
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Send a test email' }))
+
+    expect(await within(panel).findByRole('status')).toHaveTextContent(
+      /queued as job #900.*look at that job in Jobs/,
+    )
+    expect(requestsMade(fetchMock)).toContain('POST /api/admin/email/test')
+  })
+
+  it('shows a 409 from the test send', async () => {
+    renderAdmin({
+      [EMAIL_PATH]: { body: EMAIL_ON },
+      'POST /api/admin/email/test': { status: 409, body: { detail: 'email is not configured' } },
+    })
+
+    const panel = await screen.findByRole('region', { name: 'Account email' })
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Send a test email' }))
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('email is not configured')
+  })
+
+  it('says email is not configured, and offers no test', async () => {
+    renderAdmin()
+
+    const panel = await screen.findByRole('region', { name: 'Account email' })
+    expect(await within(panel).findByText('not configured')).toBeInTheDocument()
+    expect(panel).toHaveTextContent(/SMTP_HOST and SMTP_FROM/)
+    expect(
+      within(panel).queryByRole('button', { name: 'Send a test email' }),
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('Admin — the paused-types chip in the header (FR-D6 item 6)', () => {
+  it('names the paused job types on a tab other than Jobs', async () => {
+    const { fetchMock } = renderAdmin(
+      { [JOBS_SUMMARY_PATH]: { body: { ...JOBS_SUMMARY, paused_types: ['compute_wants'] } } },
+      '/admin?tab=rules',
+    )
+
+    expect(await screen.findByText('Paused: Recompute wants')).toBeInTheDocument()
+    expect(requestsMade(fetchMock)).toContain(JOB_TYPES_PATH)
+    // The Jobs tab itself is not open.
+    expect(screen.queryByRole('table', { name: 'Jobs' })).not.toBeInTheDocument()
+  })
+
+  it('shows nothing, and asks for no job types, while nothing is paused', async () => {
+    const { fetchMock } = renderAdmin()
+
+    await screen.findByRole('table', { name: 'Accounts' })
+    await waitFor(() => {
+      expect(requestsMade(fetchMock)).toContain(JOBS_SUMMARY_PATH)
+    })
+    expect(screen.queryByText(/^Paused:/)).not.toBeInTheDocument()
+    expect(requestsMade(fetchMock)).not.toContain(JOB_TYPES_PATH)
   })
 })
 

@@ -13,6 +13,12 @@
  * rendered verbatim because the server's sentence is better than any invented
  * here.
  *
+ * M22 (FR-E3): each active account has **Reset password** (copy a link or,
+ * while email is configured, email it; `PasswordResetDialog`) and the table
+ * says when its last reset email went out; an invite bound to an address may
+ * be emailed instead of shown, and its row says whether it was sent; and the
+ * Account email panel shows the setup with a test send (`EmailPanel`).
+ *
  * The invite link is shown once and never cached. `useCreateInvite` returns it,
  * this component holds it in state, and switching tabs loses it — which is the
  * intended behaviour, not an oversight: the database keeps only the hash, so a
@@ -22,6 +28,8 @@
 
 import { useState } from 'react'
 import { ErrorState } from '@/components/ErrorState'
+import { EmailPanel } from '@/components/admin/EmailPanel'
+import { PasswordResetDialog } from '@/components/admin/PasswordResetDialog'
 import {
   ConfirmButton,
   InlineError,
@@ -37,12 +45,14 @@ import { inputClass, primaryButtonClass, subtleButtonClass } from '@/components/
 import { LABEL_CLASS } from '@/components/ui'
 import {
   DEFAULT_EXPIRY_HOURS,
+  INVITE_NOT_SENT_HINT,
   MAX_EXPIRY_HOURS,
   adminErrorMessage,
   isoDate,
   useAdminUsers,
   useCreateInvite,
   useDeleteInvite,
+  useEmailStatus,
   useInvites,
   useUpdateUser,
   type AdminAccount,
@@ -74,25 +84,26 @@ const INVITE_STATUS_TONE: Record<InviteStatus, 'ok' | 'muted' | 'warn'> = {
 function UserRow({
   user,
   isSelf,
+  emailConfigured,
   onPatch,
   pending,
   error,
 }: {
   user: AdminAccount
   isSelf: boolean
+  emailConfigured: boolean
   onPatch: (patch: UserPatch) => void
   pending: boolean
   error: string | null
 }) {
   const promoting = user.role !== 'admin'
+  const [resetOpen, setResetOpen] = useState(false)
 
   return (
-    <tr className="border-t border-[var(--arc-border)]">
+    <tr className="border-t border-hairline">
       <td className={tdClass}>
         <span className="font-medium">{user.email}</span>
-        {isSelf ? (
-          <span className="ml-2 text-[13px] text-[var(--arc-text-muted)]">(you)</span>
-        ) : null}
+        {isSelf ? <span className="ml-2 text-[13px] text-soft">(you)</span> : null}
       </td>
       <td className={tdClass}>
         <Pill tone={user.role === 'admin' ? 'busy' : 'muted'}>{user.role}</Pill>
@@ -100,13 +111,25 @@ function UserRow({
       <td className={tdClass}>
         <Pill tone={user.is_active ? 'ok' : 'bad'}>{user.is_active ? 'active' : 'disabled'}</Pill>
       </td>
-      <td className={`${tdClass} whitespace-nowrap text-[var(--arc-text-muted)]`}>
-        {isoDate(user.created_at)}
+      <td className={`${tdClass} whitespace-nowrap text-soft`}>{isoDate(user.created_at)}</td>
+      <td className={`${tdClass} whitespace-nowrap text-soft`}>
+        {user.last_reset_sent_at === null ? 'never' : isoDate(user.last_reset_sent_at)}
       </td>
       <td className={tdClass}>
         <div className="flex flex-wrap items-center gap-2">
+          {user.is_active ? (
+            <button
+              type="button"
+              className={subtleButtonClass}
+              onClick={() => {
+                setResetOpen(true)
+              }}
+            >
+              Reset password
+            </button>
+          ) : null}
           {isSelf ? (
-            <span className="text-[13px] text-[var(--arc-text-muted)]">
+            <span className="text-[13px] text-soft">
               Your own account; another admin can change its role and access
             </span>
           ) : (
@@ -147,6 +170,16 @@ function UserRow({
           )}
         </div>
         {error === null ? null : <InlineError className="mt-1" message={error} />}
+        {user.is_active ? (
+          <PasswordResetDialog
+            open={resetOpen}
+            user={user}
+            emailConfigured={emailConfigured}
+            onClose={() => {
+              setResetOpen(false)
+            }}
+          />
+        ) : null}
       </td>
     </tr>
   )
@@ -156,10 +189,11 @@ function AccountsPanel() {
   const { data: me } = useMe()
   const users = useAdminUsers()
   const update = useUpdateUser()
+  const email = useEmailStatus()
 
   if (users.isPending) {
     return (
-      <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+      <p role="status" className="mt-4 text-[14px] text-soft">
         Loading accounts…
       </p>
     )
@@ -188,6 +222,7 @@ function AccountsPanel() {
             <th className={thClass}>Role</th>
             <th className={thClass}>Status</th>
             <th className={thClass}>Created</th>
+            <th className={thClass}>Last reset email</th>
             <th className={thClass}>Actions</th>
           </tr>
         </thead>
@@ -197,6 +232,7 @@ function AccountsPanel() {
               key={user.id}
               user={user}
               isSelf={me?.id === user.id}
+              emailConfigured={email.data?.configured === true}
               pending={update.isPending && update.variables?.id === user.id}
               error={
                 update.isError && update.variables?.id === user.id
@@ -215,12 +251,20 @@ function AccountsPanel() {
 }
 
 /** The link, once, with the warning that says why it will not be here later. */
-function CreatedInvite({ invite, onDismiss }: { invite: InviteCreated; onDismiss: () => void }) {
+function CreatedInvite({
+  invite,
+  url,
+  onDismiss,
+}: {
+  invite: InviteCreated
+  url: string
+  onDismiss: () => void
+}) {
   const [copied, setCopied] = useState<boolean | null>(null)
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(invite.url)
+      await navigator.clipboard.writeText(url)
       setCopied(true)
     } catch {
       setCopied(false)
@@ -230,10 +274,10 @@ function CreatedInvite({ invite, onDismiss }: { invite: InviteCreated; onDismiss
   return (
     <div className={`mt-4 ${panelClass}`}>
       <Notice>Invite created{invite.email === null ? '' : ` for ${invite.email}`}.</Notice>
-      <p className="mt-2 text-[14px] font-medium text-[var(--arc-text-muted)]">{LINK_WARNING}</p>
+      <p className="mt-2 text-[14px] font-medium text-soft">{LINK_WARNING}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto rounded-[12px] border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface-input)] px-3.5 py-3 font-mono text-[13px] whitespace-nowrap text-[var(--arc-text)]">
-          {invite.url}
+        <code className="min-w-0 flex-1 overflow-x-auto rounded-[12px] border-[0.5px] border-hairline bg-[var(--arc-surface-input)] px-3.5 py-3 font-mono text-[13px] whitespace-nowrap text-text">
+          {url}
         </code>
         <button
           type="button"
@@ -260,23 +304,54 @@ function CreatedInvite({ invite, onDismiss }: { invite: InviteCreated; onDismiss
   )
 }
 
+/** Shown link, emailed and sent, or emailed and not sent (with what to do). */
+function InviteDelivery({ invite }: { invite: InviteRow }) {
+  if (!invite.emailed) return <span className="text-[13px] text-soft">link</span>
+  if (invite.sent_at !== null) {
+    return (
+      <span className="flex flex-col items-start gap-1">
+        <Pill tone="ok">emailed</Pill>
+        <span className="text-[12px] whitespace-nowrap text-soft">
+          sent {isoDate(invite.sent_at)}
+        </span>
+      </span>
+    )
+  }
+  return (
+    <span className="flex max-w-[22rem] min-w-[15rem] flex-col items-start gap-1">
+      <Pill tone="warn">not sent</Pill>
+      <span className="text-[12px] leading-[1.45] text-soft">{INVITE_NOT_SENT_HINT}</span>
+    </span>
+  )
+}
+
 function InvitesPanel() {
   const invites = useInvites()
   const create = useCreateInvite()
   const remove = useDeleteInvite()
+  const emailStatus = useEmailStatus()
 
   const [email, setEmail] = useState('')
   const [hours, setHours] = useState(String(DEFAULT_EXPIRY_HOURS))
+  const [sendEmail, setSendEmail] = useState(false)
   const [created, setCreated] = useState<InviteCreated | null>(null)
+  // "Send by email" is offered only for an address while email is configured.
+  const canEmail = emailStatus.data?.configured === true && email.trim() !== ''
 
   function submit() {
     const trimmed = email.trim()
     create.mutate(
-      { email: trimmed === '' ? null : trimmed, expires_in_hours: Number(hours) },
+      {
+        email: trimmed === '' ? null : trimmed,
+        expires_in_hours: Number(hours),
+        // Sent only when chosen, so a shown-link invite asks exactly as before.
+        ...(canEmail && sendEmail ? { send_email: true } : {}),
+      },
       {
         onSuccess: (invite) => {
           setCreated(invite)
           setEmail('')
+          setSendEmail(false)
         },
       },
     )
@@ -285,9 +360,7 @@ function InvitesPanel() {
   return (
     <section className="mt-10">
       <SectionHeading>Invites</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {INVITE_EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{INVITE_EXPLANATION}</p>
 
       <form
         className="mt-4 flex flex-wrap items-end gap-3"
@@ -329,6 +402,20 @@ function InvitesPanel() {
             className={`w-32 ${inputClass}`}
           />
         </div>
+        {canEmail ? (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[14px] text-text">
+            <input
+              type="checkbox"
+              checked={sendEmail}
+              disabled={create.isPending}
+              className="accent-accent"
+              onChange={(event) => {
+                setSendEmail(event.target.checked)
+              }}
+            />
+            Send by email
+          </label>
+        ) : null}
         <button type="submit" className={primaryButtonClass} disabled={create.isPending}>
           {create.isPending ? 'Creating…' : 'Create invite'}
         </button>
@@ -338,17 +425,25 @@ function InvitesPanel() {
         <InlineError className="mt-2" message={adminErrorMessage(create.error)} />
       ) : null}
 
-      {created === null ? null : (
+      {created === null ? null : created.url !== null ? (
         <CreatedInvite
           invite={created}
+          url={created.url}
           onDismiss={() => {
             setCreated(null)
           }}
         />
+      ) : (
+        <div className={`mt-4 ${panelClass}`}>
+          <Notice>
+            Invite for {created.email ?? 'that address'} is being emailed. Its link is never shown
+            here; the row below says when it has been sent.
+          </Notice>
+        </div>
       )}
 
       {invites.isPending ? (
-        <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p role="status" className="mt-4 text-[14px] text-soft">
           Loading invites…
         </p>
       ) : invites.isError ? (
@@ -361,9 +456,7 @@ function InvitesPanel() {
           }}
         />
       ) : invites.data.length === 0 ? (
-        <p className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
-          No invites have been issued.
-        </p>
+        <p className="mt-4 text-[14px] text-soft">No invites have been issued.</p>
       ) : (
         <div className="mt-4">
           <TableScroll>
@@ -373,6 +466,7 @@ function InvitesPanel() {
                 <tr>
                   <th className={thClass}>Email</th>
                   <th className={thClass}>Status</th>
+                  <th className={thClass}>Delivery</th>
                   <th className={thClass}>Created</th>
                   <th className={thClass}>Expires</th>
                   <th className={thClass}>Actions</th>
@@ -380,15 +474,18 @@ function InvitesPanel() {
               </thead>
               <tbody>
                 {invites.data.map((invite: InviteRow) => (
-                  <tr key={invite.id} className="border-t border-[var(--arc-border)]">
+                  <tr key={invite.id} className="border-t border-hairline">
                     <td className={tdClass}>{invite.email ?? 'anyone with the link'}</td>
                     <td className={tdClass}>
                       <Pill tone={INVITE_STATUS_TONE[invite.status]}>{invite.status}</Pill>
                     </td>
-                    <td className={`${tdClass} whitespace-nowrap text-[var(--arc-text-muted)]`}>
+                    <td className={tdClass}>
+                      <InviteDelivery invite={invite} />
+                    </td>
+                    <td className={`${tdClass} whitespace-nowrap text-soft`}>
                       {isoDate(invite.created_at)}
                     </td>
-                    <td className={`${tdClass} whitespace-nowrap text-[var(--arc-text-muted)]`}>
+                    <td className={`${tdClass} whitespace-nowrap text-soft`}>
                       {isoDate(invite.expires_at)}
                     </td>
                     <td className={tdClass}>
@@ -404,7 +501,7 @@ function InvitesPanel() {
                           Revoke
                         </button>
                       ) : (
-                        <span className="text-[13px] text-[var(--arc-text-muted)]">—</span>
+                        <span className="text-[13px] text-soft">—</span>
                       )}
                       {remove.isError && remove.variables === invite.id ? (
                         <InlineError className="mt-1" message={adminErrorMessage(remove.error)} />
@@ -425,7 +522,7 @@ export function UsersTab() {
   return (
     <div>
       <SectionHeading>Accounts</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
         A deactivated account is signed out on its next request and cannot sign in again. Arc keeps
         at least one active admin: the server refuses the change that would leave none.
       </p>
@@ -433,6 +530,7 @@ export function UsersTab() {
         <AccountsPanel />
       </div>
       <InvitesPanel />
+      <EmailPanel />
     </div>
   )
 }

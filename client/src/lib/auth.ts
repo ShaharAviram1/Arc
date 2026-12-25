@@ -66,6 +66,9 @@ export function inviteQueryKey(token: string): readonly ['invite', string] {
 /** Minimum password length; must stay in step with the server's validator. */
 export const MIN_PASSWORD_LENGTH = 10
 
+/** Maximum password length; the server's `MAX_PASSWORD_LENGTH`. */
+export const MAX_PASSWORD_LENGTH = 128
+
 /** The `detail` of an API error, when the server sent a plain-string one. */
 export function errorDetail(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null
@@ -115,10 +118,30 @@ export function authErrorMessage(error: unknown): string {
     case 429:
       return error.retryAfter === null
         ? 'Too many attempts, try again in a little while.'
-        : `Too many attempts, try again in ${error.retryAfter} seconds.`
+        : `Too many attempts, try again in ${waitPhrase(error.retryAfter)}.`
     default:
       return 'Something went wrong. Please try again.'
   }
+}
+
+/**
+ * A `Retry-After` wait in words: seconds up to a minute and a half, then whole
+ * minutes rounded up (the forgot-password window is an hour, and "3412
+ * seconds" is not something a person can plan around).
+ */
+export function waitPhrase(seconds: number): string {
+  const whole = Math.max(1, Math.ceil(seconds))
+  if (whole < 90) return whole === 1 ? '1 second' : `${whole} seconds`
+  const minutes = Math.ceil(whole / 60)
+  return `${minutes} minutes`
+}
+
+/** A server detail as a sentence: capitalised, with a full stop. */
+export function asSentence(detail: string): string {
+  const trimmed = detail.trim()
+  if (trimmed === '') return trimmed
+  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`
 }
 
 /** The browser's IANA timezone, sent silently when accepting an invite. */
@@ -378,5 +401,103 @@ export function useAcceptInvite(token: string): UseMutationResult<User, Error, A
       void rememberUser(user)
       queryClient.setQueryData(authMeQueryKey, user)
     },
+  })
+}
+
+/* --- Passwords (M22, spec FR-E1–FR-E4) ------------------------------------ */
+
+/** `GET /api/auth/options`: what the sign-in page may offer (FR-E1). */
+export interface AuthOptions {
+  password_reset_email: boolean
+}
+
+/** `GET /api/auth/password/reset/{token}`: whose account, and until when. */
+export interface ResetInfo {
+  email: string
+  expires_at: string
+}
+
+export interface ChangePasswordInput {
+  current: string
+  new: string
+}
+
+export const authOptionsQueryKey = ['auth', 'options'] as const
+
+/**
+ * The one confirmation the forgot page ever shows (FR-E2). Written here, not
+ * read from the response, so no answer the server could give changes it.
+ */
+export const FORGOT_CONFIRMATION =
+  'If an active account has that address, a reset link is on its way.'
+
+/** The server's sentence for every reset-link failure (FR-E2). */
+export const RESET_LINK_DEAD = 'This link has expired or was already used. Ask for a new one.'
+
+/** Shown instead of "Forgot password?" while email is not configured (FR-E1). */
+export const ASK_ADMIN_FOR_RESET = 'Forgot your password? Ask the admin for a reset link.'
+
+/** Whether email reset is on. A failure reads as "not known" (`undefined` data). */
+export function useAuthOptions(): UseQueryResult<AuthOptions, Error> {
+  return useQuery<AuthOptions, Error>({
+    queryKey: authOptionsQueryKey,
+    queryFn: () => apiFetch<AuthOptions>('/api/auth/options'),
+    retry: false,
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** `POST /api/auth/password/forgot`: always 202 with the same body, or 429. */
+export function useForgotPassword(): UseMutationResult<unknown, Error, string> {
+  return useMutation<unknown, Error, string>({
+    mutationFn: (email) =>
+      apiFetch<unknown>('/api/auth/password/forgot', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+  })
+}
+
+/**
+ * Check a reset link once. Never refetched by itself: every check spends one
+ * of the per-IP budget's slots, and after a successful reset the same link is
+ * dead, so a refetch on focus would turn a finished page into an error.
+ */
+export function useResetInfo(token: string): UseQueryResult<ResetInfo, Error> {
+  return useQuery<ResetInfo, Error>({
+    queryKey: ['password-reset', token],
+    queryFn: () => apiFetch<ResetInfo>(`/api/auth/password/reset/${encodeURIComponent(token)}`),
+    retry: false,
+    enabled: token !== '',
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
+/** Use a reset link: sets the password and signs this device in (FR-E2). */
+export function useResetPassword(token: string): UseMutationResult<User, Error, string> {
+  const queryClient = useQueryClient()
+
+  return useMutation<User, Error, string>({
+    mutationFn: (password) =>
+      apiFetch<User>(`/api/auth/password/reset/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      }),
+    onSuccess: (user) => {
+      void clearLogoutPending()
+      void rememberUser(user)
+      queryClient.setQueryData(authMeQueryKey, user)
+    },
+  })
+}
+
+/** Change the signed-in user's password; the server ends every other session (FR-E4). */
+export function useChangePassword(): UseMutationResult<null, Error, ChangePasswordInput> {
+  return useMutation<null, Error, ChangePasswordInput>({
+    mutationFn: (input) =>
+      apiFetch<null>('/api/auth/password', { method: 'POST', body: JSON.stringify(input) }),
   })
 }

@@ -73,11 +73,9 @@ const OFFLINE_NEVER = 'Never imported. The worker imports it on first start.'
 /** One imported source: what it is, which version, how big, how old. */
 function OfflineRow({ source }: { source: OfflineSource }) {
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3.5 py-3">
-      <span className="text-[14px] font-medium text-[var(--arc-text)]">
-        {offlineSourceLabel(source.source)}
-      </span>
-      <span className="text-[13px] tabular-nums text-[var(--arc-text-muted)]">
+    <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-hairline bg-surface px-3.5 py-3">
+      <span className="text-[14px] font-medium text-text">{offlineSourceLabel(source.source)}</span>
+      <span className="text-[13px] tabular-nums text-soft">
         {offlineVersionLabel(source.version)} · {formatCount(source.rows)} rows · imported{' '}
         {formatRelativeTime(source.imported_at)}
       </span>
@@ -90,14 +88,14 @@ function OfflinePanel({ catalogue }: { catalogue: OfflineCatalogue }) {
   return (
     <div className={`mt-4 ${panelClass}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[16px] font-medium text-[var(--arc-text)]">Imports</h3>
-        <p className="text-[14px] tabular-nums text-[var(--arc-text-muted)]">
+        <h3 className="font-display text-[16px] font-semibold text-text">Imports</h3>
+        <p className="text-[14px] tabular-nums text-soft">
           {formatCount(catalogue.anime_rows)} anime rows · {formatCount(catalogue.id_rows)} id rows
         </p>
       </div>
 
       {catalogue.sources.length === 0 ? (
-        <p className="mt-3 text-[14px] text-[var(--arc-text-muted)]">{OFFLINE_NEVER}</p>
+        <p className="mt-3 text-[14px] text-soft">{OFFLINE_NEVER}</p>
       ) : (
         <ul className="mt-3 flex flex-col gap-0.5">
           {catalogue.sources.map((source) => (
@@ -106,9 +104,9 @@ function OfflinePanel({ catalogue }: { catalogue: OfflineCatalogue }) {
         </ul>
       )}
 
-      <p className="mt-3 text-[13px] text-[var(--arc-text-muted)]">{OFFLINE_SCHEDULE}</p>
+      <p className="mt-3 text-[13px] text-soft">{OFFLINE_SCHEDULE}</p>
       {catalogue.stale ? (
-        <p className="mt-1 text-[13px] text-[var(--arc-warn)]">
+        <p className="mt-1 text-[13px] text-warn">
           Import is stale (older than 14 days) — run{' '}
           <code className="font-mono">python -m arc.cli import-catalogue</code> or wait for Monday.
         </p>
@@ -124,8 +122,8 @@ function DiskPanel({ disk }: { disk: RetentionDisk }) {
   return (
     <div className={`mt-4 ${panelClass}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[16px] font-medium text-[var(--arc-text)]">Data directory</h3>
-        <p className="text-[14px] tabular-nums text-[var(--arc-text-muted)]">
+        <h3 className="font-display text-[16px] font-semibold text-text">Data directory</h3>
+        <p className="text-[14px] tabular-nums text-soft">
           {formatBytes(disk.data_dir.used)} used of {formatBytes(disk.data_dir.total)} ·{' '}
           {formatBytes(disk.data_dir.free)} free
         </p>
@@ -137,16 +135,16 @@ function DiskPanel({ disk }: { disk: RetentionDisk }) {
         aria-valuemax={100}
         aria-valuenow={Math.round(fraction * 100)}
         aria-valuetext={`${formatPercent(fraction)} used`}
-        className="mt-3 h-1 w-full overflow-hidden rounded-full bg-[var(--arc-progress-track)]"
+        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[rgba(255,255,255,0.1)]"
       >
-        {/* White, like every other progress bar in Arc; the arc gradient marks
-            season progress in My List and nothing else. Only a disk about to
-            fill up earns a colour of its own. */}
+        {/* Teal, like every other progress bar in the redesign; only a disk
+            about to fill up earns a colour of its own. Drawn with a scaleX
+            from the left (M22: only transform animates). */}
         <div
-          className={`h-full rounded-full ${
-            fraction > 0.9 ? 'bg-[var(--arc-error)]' : 'bg-[var(--arc-progress-fill)]'
+          className={`h-full w-full origin-left rounded-full ${
+            fraction > 0.9 ? 'bg-error' : 'bg-accent'
           }`}
-          style={{ width: `${String(Math.round(fraction * 100))}%` }}
+          style={{ transform: `scaleX(${String(fraction)})` }}
         />
       </div>
 
@@ -159,12 +157,12 @@ function DiskPanel({ disk }: { disk: RetentionDisk }) {
         ].map(([label, value]) => (
           <div
             key={label}
-            className="rounded-row border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3.5 py-3"
+            className="rounded-row border-[0.5px] border-hairline bg-surface px-3.5 py-3"
           >
-            <dt className="text-[12px] font-semibold tracking-[0.08em] text-[var(--arc-text-muted)] uppercase">
+            <dt className="text-[12px] font-semibold tracking-[0.08em] text-soft uppercase">
               {label}
             </dt>
-            <dd className="mt-1 text-[16px] tabular-nums text-[var(--arc-text)]">{value}</dd>
+            <dd className="mt-1 text-[16px] tabular-nums text-text">{value}</dd>
           </div>
         ))}
       </dl>
@@ -182,28 +180,26 @@ function PinnedPanel({ disk }: { disk: RetentionDisk }) {
   const pinned = disk.pinned ?? []
   return (
     <section className="mt-10" aria-labelledby="pinned-shows-heading">
-      <h3 id="pinned-shows-heading" className="text-[16px] font-medium text-[var(--arc-text)]">
+      <h3 id="pinned-shows-heading" className="font-display text-[16px] font-semibold text-text">
         Pinned shows
       </h3>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {PINNED_EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{PINNED_EXPLANATION}</p>
       {pinned.length === 0 ? (
-        <p className="mt-3 text-[14px] text-[var(--arc-text-muted)]">No show is pinned.</p>
+        <p className="mt-3 text-[14px] text-soft">No show is pinned.</p>
       ) : (
         <ul className="mt-3 flex flex-col gap-0.5">
           {pinned.map((show) => (
             <li
               key={show.anime_id}
-              className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3.5 py-3"
+              className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-hairline bg-surface px-3.5 py-3"
             >
               <Link
                 to={`/anime/${String(show.anime_id)}`}
-                className="text-[14px] font-medium text-[var(--arc-text)] hover:underline"
+                className="text-[14px] font-medium text-text hover:underline"
               >
                 {show.anime_title}
               </Link>
-              <span className="text-[13px] tabular-nums text-[var(--arc-text-muted)]">
+              <span className="text-[13px] tabular-nums text-soft">
                 {formatBytes(show.bytes)} ·{' '}
                 {show.episodes === 1 ? '1 episode' : `${String(show.episodes)} episodes`} · pinned
                 by {show.users === 1 ? '1 user' : `${String(show.users)} users`}
@@ -258,23 +254,21 @@ function EpisodeList({
   if (items.length === 0) return null
   return (
     <section className="mt-6" aria-label={title}>
-      <h3 className="text-[16px] font-medium text-[var(--arc-text)]">{title}</h3>
+      <h3 className="font-display text-[16px] font-semibold text-text">{title}</h3>
       {note === undefined ? null : (
-        <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-          {note}
-        </p>
+        <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{note}</p>
       )}
       <ul className="mt-3 flex flex-col gap-0.5">
         {items.map((item) => (
           <li
             key={item.episode_id}
-            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3.5 py-3"
+            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-hairline bg-surface px-3.5 py-3"
           >
-            <span className="text-[14px] text-[var(--arc-text)]">
+            <span className="text-[14px] text-text">
               {item.anime_title}
-              <span className="text-[var(--arc-text-muted)]"> · episode {item.number}</span>
+              <span className="text-soft"> · episode {item.number}</span>
             </span>
-            <span className="text-[13px] text-[var(--arc-text-muted)]">{detail(item)}</span>
+            <span className="text-[13px] text-soft">{detail(item)}</span>
           </li>
         ))}
       </ul>
@@ -295,13 +289,13 @@ function LeftoverPanel({ preview }: { preview: RetentionPreview }) {
   const count = files.length === 1 ? '1 file' : `${String(files.length)} files`
   return (
     <section className="mt-6" aria-labelledby="leftover-files-heading">
-      <h3 id="leftover-files-heading" className="text-[16px] font-medium text-[var(--arc-text)]">
+      <h3 id="leftover-files-heading" className="font-display text-[16px] font-semibold text-text">
         Leftover pack files
       </h3>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
         {LEFTOVER_EXPLANATION}
       </p>
-      <p className="mt-3 text-[14px] text-[var(--arc-text-muted)]">
+      <p className="mt-3 text-[14px] text-soft">
         {dryRun ? (
           <Pill tone="warn">Dry run: the sweep only logs these</Pill>
         ) : (
@@ -312,26 +306,24 @@ function LeftoverPanel({ preview }: { preview: RetentionPreview }) {
         </Link>
       </p>
       {preview.leftover_checked === false ? (
-        <p className="mt-3 text-[14px] text-[var(--arc-warn)]">
+        <p className="mt-3 text-[14px] text-warn">
           qBittorrent could not be asked, so nothing counts as a leftover right now.
         </p>
       ) : files.length === 0 ? (
-        <p className="mt-3 text-[14px] text-[var(--arc-text-muted)]">No leftover pack files.</p>
+        <p className="mt-3 text-[14px] text-soft">No leftover pack files.</p>
       ) : (
         <>
-          <p className="mt-3 text-[14px] text-[var(--arc-text-muted)]">
+          <p className="mt-3 text-[14px] text-soft">
             {count}, {formatBytes(preview.leftover_bytes ?? 0)}.
           </p>
           <ul className="mt-3 flex flex-col gap-0.5">
             {files.map((file) => (
               <li
                 key={file.path}
-                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] px-3.5 py-3"
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-row border-[0.5px] border-hairline bg-surface px-3.5 py-3"
               >
-                <span className="font-mono text-[13px] break-all text-[var(--arc-text)]">
-                  {file.path}
-                </span>
-                <span className="text-[13px] text-[var(--arc-text-muted)]">
+                <span className="font-mono text-[13px] break-all text-text">{file.path}</span>
+                <span className="text-[13px] text-soft">
                   {file.reason} · {formatBytes(file.bytes)}
                 </span>
               </li>
@@ -361,7 +353,7 @@ function PreviewSummary({ preview }: { preview: RetentionPreview }) {
   const episodes =
     preview.episodes.length === 1 ? '1 episode' : `${String(preview.episodes.length)} episodes`
   return (
-    <p className="mb-4 text-[14px] text-[var(--arc-text-muted)]">
+    <p className="mb-4 text-[14px] text-soft">
       {episodes} would be deleted, freeing {formatBytes(preview.bytes)}.
       {claims > 0
         ? ` ${String(claims)} batch file ${claims === 1 ? 'claim' : 'claims'} released.`
@@ -383,12 +375,12 @@ function PreviewRow({ item }: { item: RetentionItem }) {
   const queued = remove.isSuccess ? 'Deletion queued.' : refetch.isSuccess ? 'Search queued.' : null
 
   return (
-    <tr className="border-t border-[var(--arc-border)]">
+    <tr className="border-t border-hairline">
       <td className={tdClass}>
         <Link to={`/anime/${String(item.anime_id)}`} className="font-medium hover:underline">
           {item.anime_title}
         </Link>
-        <span className="text-[var(--arc-text-muted)]"> · episode {item.number}</span>
+        <span className="text-soft"> · episode {item.number}</span>
       </td>
       <td className={tdClass}>
         <span
@@ -397,7 +389,7 @@ function PreviewRow({ item }: { item: RetentionItem }) {
           {episodeStateLabel(item.state)}
         </span>
       </td>
-      <td className={`${tdClass} text-[var(--arc-text-muted)]`}>{item.reason}</td>
+      <td className={`${tdClass} text-soft`}>{item.reason}</td>
       <td className={`${tdClass} whitespace-nowrap`}>{formatBytes(item.bytes)}</td>
       <td className={tdClass}>
         <div className="flex flex-wrap items-center gap-2">
@@ -437,12 +429,10 @@ export function StorageTab() {
   return (
     <div>
       <SectionHeading>Storage</SectionHeading>
-      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {EXPLANATION}
-      </p>
+      <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">{EXPLANATION}</p>
 
       {disk.isPending ? (
-        <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p role="status" className="mt-4 text-[14px] text-soft">
           Loading disk usage…
         </p>
       ) : disk.isError ? (
@@ -463,12 +453,12 @@ export function StorageTab() {
 
       <section className="mt-10">
         <SectionHeading>Offline catalogue</SectionHeading>
-        <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-[var(--arc-text-muted)]">
+        <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.55] text-soft">
           {OFFLINE_EXPLANATION}
         </p>
 
         {offline.isPending ? (
-          <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+          <p role="status" className="mt-4 text-[14px] text-soft">
             Loading the offline catalogue…
           </p>
         ) : offline.isError ? (
@@ -511,7 +501,7 @@ export function StorageTab() {
         ) : null}
 
         {preview.isPending ? (
-          <p role="status" className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+          <p role="status" className="mt-4 text-[14px] text-soft">
             Loading the preview…
           </p>
         ) : preview.isError ? (
@@ -532,7 +522,7 @@ export function StorageTab() {
             ) : null}
 
             {preview.data.episodes.length === 0 ? (
-              <p className="text-[14px] text-[var(--arc-text-muted)]">
+              <p className="text-[14px] text-soft">
                 Nothing is due for deletion. Files are removed, and only removed, once the grace
                 period has run out
                 {preview.data.watched_grace_hours === undefined

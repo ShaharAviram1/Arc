@@ -6,6 +6,7 @@ import { SourceBadge } from '@/components/SourceBadge'
 import {
   Artwork,
   Button,
+  Chip,
   cx,
   EmptyState,
   FIELD_ERROR_CLASS,
@@ -13,9 +14,11 @@ import {
   inputClass,
   LABEL_CLASS,
   rowClass,
+  Stagger,
 } from '@/components/ui'
 import { summaryLine } from '@/lib/anime'
 import { useMe } from '@/lib/auth'
+import { useEntrance } from '@/lib/entrance'
 import {
   chainLabel,
   continuationsOf,
@@ -53,12 +56,26 @@ const RUNNING_LABEL = 'Finding picks…'
 
 const textareaClass = inputClass('mt-2 h-auto w-full resize-y py-2.5 leading-relaxed')
 
+/** The page title, in the redesign's display type. */
+const TITLE_CLASS =
+  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+
+/** A section heading under the title (the rails' Sora 22px). */
+const SECTION_CLASS =
+  'font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text'
+
+/** The quiet surface a pick and the mood form sit on. */
+const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'
+
+/** How many pick-shaped placeholders the first load shows. */
+const SKELETON_PICKS = 4
+
 /** The same ring `RequireAuth` spins, in the ink of the white pill it sits on. */
 function Spinner() {
   return (
     <span
       aria-hidden
-      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--arc-action-ink)]/30 border-t-[var(--arc-action-ink)]"
+      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-on-accent/30 border-t-on-accent"
     />
   )
 }
@@ -79,23 +96,30 @@ function PickCard({ pick }: { pick: RecPick }) {
   const href = `/anime/${String(anime.id)}`
 
   return (
-    <article className="flex gap-5 rounded-card border-[0.5px] border-[var(--arc-border)] bg-[var(--arc-surface)] p-[18px]">
-      <Link to={href} className={cx('block w-[112px] shrink-0 sm:w-[128px]', FOCUS_RING)}>
-        <Artwork url={anime.cover_url} shape="key" className="shadow-tile" />
+    <article className={cx(PANEL_CLASS, 'flex h-full gap-4 p-4 sm:gap-5 sm:p-5')}>
+      <Link
+        to={href}
+        className={cx(
+          'lift block w-[104px] shrink-0 self-start rounded-card sm:w-[128px]',
+          FOCUS_RING,
+        )}
+      >
+        <Artwork url={anime.cover_url} shape="key" radius="card" />
       </Link>
 
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
         <Link
           to={href}
-          className={cx('text-[16px] leading-snug font-medium text-[var(--arc-text)]', FOCUS_RING)}
+          className={cx(
+            'self-start rounded-thumb font-display text-[18px] leading-snug font-semibold text-text',
+            FOCUS_RING,
+          )}
         >
           {anime.title.preferred}
         </Link>
-        {secondary === '' ? null : (
-          <p className="text-[13px] text-[var(--arc-text-muted)]">{secondary}</p>
-        )}
+        {secondary === '' ? null : <p className="-mt-1 text-[13px] text-muted">{secondary}</p>}
         <SourceBadge source={anime.source} />
-        <p className="text-[16px] leading-[1.6] text-[var(--arc-text)]">{pick.case}</p>
+        <p className="text-[16px] leading-[1.6] text-soft">{pick.case}</p>
         <ListStatusControl
           animeId={anime.id}
           status={anime.list_status}
@@ -118,20 +142,24 @@ function ContinuationRow({ entry }: { entry: RecContinuation }) {
 
   // `rowClass` rather than a `Row`: the row holds two links and a select, so
   // it cannot itself be the target without nesting interactive elements.
+  // A `div`: the `Stagger` around the list supplies the `<li>`.
   return (
-    <li className={rowClass()}>
-      <Link to={href} className={cx('block w-[46px] shrink-0', FOCUS_RING)}>
+    <div className={rowClass()}>
+      <Link to={href} className={cx('block w-[46px] shrink-0 rounded-thumb', FOCUS_RING)}>
         <Artwork url={anime.cover_url} shape="thumb" />
       </Link>
 
       <div className="min-w-0 flex-1">
         <Link
           to={href}
-          className={cx('text-[16px] leading-snug font-medium text-[var(--arc-text)]', FOCUS_RING)}
+          className={cx(
+            'rounded-thumb font-display text-[16px] leading-snug font-semibold text-text',
+            FOCUS_RING,
+          )}
         >
           {anime.title.preferred}
         </Link>
-        <p className="mt-0.5 text-[13px] text-[var(--arc-text-muted)]">{entry.because}</p>
+        <p className="mt-0.5 text-[13px] text-muted">{entry.because}</p>
       </div>
 
       <ListStatusControl
@@ -140,7 +168,7 @@ function ContinuationRow({ entry }: { entry: RecContinuation }) {
         label={`List status for ${anime.title.preferred}`}
         className="w-36 shrink-0"
       />
-    </li>
+    </div>
   )
 }
 
@@ -149,22 +177,18 @@ function ContinuationRow({ entry }: { entry: RecContinuation }) {
  * finished, a film of something they are watching). Rendered only when the
  * run has some: an empty heading over an empty list is worse than silence.
  */
-function ContinuationsPanel({ entries }: { entries: RecContinuation[] }) {
+function ContinuationsPanel({ entries, appear }: { entries: RecContinuation[]; appear: boolean }) {
   if (entries.length === 0) return null
 
   return (
-    <section className="mt-12">
-      <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
-        New in your franchises
-      </h2>
-      <p className="mt-1.5 max-w-[66ch] text-[14px] text-[var(--arc-text-muted)]">
-        {CONTINUATIONS_INTRO}
-      </p>
-      <ul className="mt-[18px] flex flex-col gap-0.5">
+    <section className="mt-14">
+      <h2 className={SECTION_CLASS}>New in your franchises</h2>
+      <p className="mt-1.5 max-w-[66ch] text-[14px] text-soft">{CONTINUATIONS_INTRO}</p>
+      <Stagger as="ul" appear={appear} className="mt-5 flex flex-col gap-1">
         {entries.map((entry) => (
           <ContinuationRow key={entry.anime.id} entry={entry} />
         ))}
-      </ul>
+      </Stagger>
     </section>
   )
 }
@@ -175,35 +199,71 @@ function ContinuationsPanel({ entries }: { entries: RecContinuation[] }) {
  * this run's own mood, pressing it on an untouched box *is* the spec's
  * refresh — one control, and no question about which mood it would use.
  */
-function RunPanel({ run }: { run: RecRun }) {
+function RunPanel({ run, appear }: { run: RecRun; appear: boolean }) {
   return (
-    <section className="mt-12">
+    <section className="mt-14">
       <div className="min-w-0">
-        <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[var(--arc-text)]">
+        <h2 className={SECTION_CLASS}>
           Picks for: {promptLabel(run.prompt)}{' '}
-          <span className="text-[14px] font-normal text-[var(--arc-text-muted)]">
+          <span className="font-sans text-[14px] font-normal tracking-normal text-muted">
             · {formatRelativeTime(run.created_at)}
           </span>
         </h2>
-        <p className="mt-1.5 text-[13px] text-[var(--arc-text-muted)]">{runSummary(run)}</p>
+        <p className="mt-1.5 text-[13px] text-muted">{runSummary(run)}</p>
       </div>
 
       {run.picks.length === 0 ? (
-        <p className="mt-4 text-[14px] text-[var(--arc-text-muted)]">
+        <p className="mt-4 text-[14px] text-soft">
           That run came back with nothing. Try again, or describe a different mood.
         </p>
       ) : (
-        <div className="mt-[18px] grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Stagger appear={appear} className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
           {run.picks.map((pick) => (
             <PickCard key={pick.anime.id} pick={pick} />
           ))}
-        </div>
+        </Stagger>
       )}
 
       {/* Below the picks, and independent of them: a run that argued for
           nothing can still have found a sequel worth naming. */}
-      <ContinuationsPanel entries={continuationsOf(run)} />
+      <ContinuationsPanel entries={continuationsOf(run)} appear={appear} />
     </section>
+  )
+}
+
+/**
+ * The first load, in the page's own shape: the explanation, the mood panel,
+ * then pick cards in the grid they land in. One "Loading…" for a screen
+ * reader; the blocks are decoration.
+ */
+function RecsSkeleton() {
+  return (
+    <div role="status" className="mt-3">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden>
+        <div className="flex max-w-[66ch] flex-col gap-2">
+          <div className="skeleton-sweep h-3.5 w-full rounded-thumb" />
+          <div className="skeleton-sweep h-3.5 w-full rounded-thumb" />
+          <div className="skeleton-sweep h-3.5 w-2/3 rounded-thumb" />
+        </div>
+        <div className="skeleton-sweep mt-8 h-[188px] max-w-2xl rounded-card" />
+        <div className="skeleton-sweep mt-14 h-6 w-64 rounded-thumb" />
+        <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {Array.from({ length: SKELETON_PICKS }, (_, i) => (
+            <div key={i} className={cx(PANEL_CLASS, 'flex gap-4 p-4 sm:gap-5 sm:p-5')}>
+              <div className="skeleton-sweep aspect-[2/3] w-[104px] shrink-0 rounded-card sm:w-[128px]" />
+              <div className="flex flex-1 flex-col gap-2.5">
+                <div className="skeleton-sweep h-4 w-3/4 rounded-thumb" />
+                <div className="skeleton-sweep h-3 w-1/2 rounded-thumb" />
+                <div className="skeleton-sweep mt-2 h-3.5 w-full rounded-thumb" />
+                <div className="skeleton-sweep h-3.5 w-full rounded-thumb" />
+                <div className="skeleton-sweep h-3.5 w-2/3 rounded-thumb" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -230,6 +290,9 @@ export function Recs() {
   // when a prop changes"; it re-renders before committing, so nothing flashes.
   const [filledFrom, setFilledFrom] = useState<number | null>(null)
   const runId = data?.run?.id ?? null
+  // A run shown from cache on arrival is there at once; a run that arrives
+  // later — the first load, or the one "Get picks" just made — enters.
+  const enter = useEntrance(!isPending, runId ?? 'none')
   if (runId !== filledFrom) {
     setFilledFrom(runId)
     setPrompt(data?.run?.prompt ?? '')
@@ -244,12 +307,8 @@ export function Recs() {
   if (isPending) {
     return (
       <section className="mx-auto max-w-5xl">
-        <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
-          Recommendations
-        </h1>
-        <p role="status" className="mt-6 text-[14px] text-[var(--arc-text-muted)]">
-          Loading…
-        </p>
+        <h1 className={TITLE_CLASS}>Recommendations</h1>
+        <RecsSkeleton />
       </section>
     )
   }
@@ -257,9 +316,7 @@ export function Recs() {
   if (isError) {
     return (
       <section className="mx-auto max-w-5xl">
-        <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
-          Recommendations
-        </h1>
+        <h1 className={TITLE_CLASS}>Recommendations</h1>
         <ErrorState
           className="mt-6"
           message={recsErrorMessage(error)}
@@ -281,18 +338,14 @@ export function Recs() {
 
   return (
     <section className="mx-auto max-w-5xl">
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
-        Recommendations
-      </h1>
-      <p className="mt-3 max-w-[66ch] text-[16px] leading-[1.6] text-[var(--arc-text-muted)]">
-        {EXPLANATION}
-      </p>
+      <h1 className={TITLE_CLASS}>Recommendations</h1>
+      <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{EXPLANATION}</p>
 
       {!data.configured ? (
         <EmptyState className="mt-8 max-w-[66ch]" message={NOT_CONFIGURED_MESSAGE} />
       ) : (
         <form
-          className="mt-8 max-w-2xl"
+          className={cx(PANEL_CLASS, 'mt-8 max-w-2xl p-5 sm:p-6')}
           onSubmit={(event) => {
             event.preventDefault()
             start(prompt)
@@ -313,7 +366,7 @@ export function Recs() {
             }}
             className={textareaClass}
           />
-          <p className="mt-1.5 text-right text-[13px] tabular-nums text-[var(--arc-text-muted)]">
+          <p className="mt-1.5 text-right text-[13px] text-muted tabular-nums">
             {prompt.length}/{MAX_PROMPT_LENGTH}
           </p>
 
@@ -326,14 +379,12 @@ export function Recs() {
             >
               {runRecs.isPending ? RUNNING_LABEL : 'Get picks'}
             </Button>
-            <span className="text-[14px] text-[var(--arc-text-muted)]">
+            <Chip tone={exhausted ? 'watched' : 'soon'} size="md">
               {remainingLabel(data.remaining_today, data.limit_per_day)}
-            </span>
+            </Chip>
           </div>
 
-          {models === '' ? null : (
-            <p className="mt-3 text-[13px] text-[var(--arc-text-muted)]">Models: {models}</p>
-          )}
+          {models === '' ? null : <p className="mt-3 text-[13px] text-muted">Models: {models}</p>}
 
           {runRecs.isError ? (
             <p role="alert" className={`mt-3 ${FIELD_ERROR_CLASS}`}>
@@ -344,9 +395,9 @@ export function Recs() {
       )}
 
       {run === null ? (
-        <EmptyState className="mt-12 max-w-[66ch]" message={EMPTY_STATE} />
+        <EmptyState className="mt-14 max-w-[66ch]" message={EMPTY_STATE} />
       ) : (
-        <RunPanel run={run} />
+        <RunPanel run={run} appear={enter} />
       )}
     </section>
   )

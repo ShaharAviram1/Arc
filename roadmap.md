@@ -2530,7 +2530,7 @@ migrations are three linear revisions, T4 → T5 → T6.
       check) (FR-S11).
 - [x] **T4 — Job control, server** (L; **Reviewer: acquisition +
       retention**; Validator) (FR-D6). Verified by the orchestrator 2026-12-25: Validator PASS (18 acceptance points, 23 probes), Reviewer no blockers and 8 should-fixes all applied in one fix round (per-run identity, `poll_qbit` and `mal_import` never interrupted, stops never swallowed or undone, released rows cleaned up, log tail kept only when worth reading); my own run on the merged branch: server 5696 passed, 7 skipped; `make lint` clean; scope checked (no client, wants, retention or MAL files). Alembic head `0996697f79a9`.
-- [ ] **T5 — Email, password reset, change password, invite by email,
+- [x] **T5 — Email, password reset, change password, invite by email, Verified by the orchestrator 2026-12-25: Validator conditional PASS (its own probes did not run), Reviewer twice with no blockers; two fix rounds (tokens out of Caddy's access and error logs and out of Referers, forgot cannot kill an admin's link or send twice in 10 minutes, no job when email is off, the asked-about address scrubbed from the job, a retry mints a full-lifetime link, case-insensitive redaction); my own run with main merged: server 5810 passed, 7 skipped; client 1710 passed; `make lint` clean. Alembic head `48d8ce63ddee`. Email stays off until SMTP is configured by env at deploy (mail relay still the owner's choice).
       server** (L; **Reviewer: auth**; Validator) (FR-E1–FR-E4).
 - [ ] **T6 — Keep one episode for a device, server** (M–L; **Reviewer:
       acquisition + retention**; Validator) (FR-A17).
@@ -2541,14 +2541,14 @@ migrations are three linear revisions, T4 → T5 → T6.
       §5 Player).
 - [ ] **T10 — Keep one episode, client** (M, Validator; Reviewer optional)
       (FR-A17, FR-S9). Depends on T6, T8, T9.
-- [ ] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M;
+- [x] **T11 — Login, Invite, Forgot, Reset and Change password pages** (M; Verified by the orchestrator 2026-12-25: client only; my own run with main merged: 1748 passed in 80 files, `make lint` clean; seen in Chrome on mocked responses: Login with the Forgot password link, and the reset page, where the link's token is gone from the address bar and the page once read (checked with the real browser router). Not seen: the forgot and Account pages, password-manager behaviour, a real email round trip (needs SMTP).
       **Reviewer: auth**; Validator) (FR-E2–FR-E4). Depends on T2, T5.
 - [x] **T12a — Admin Jobs tab controls** (M, Validator) (FR-D6). Depends on Verified by the orchestrator 2026-12-25: client only; my own run on the branch with main merged: 1688 passed in 74 files, `make lint` clean; seen in Chrome at 1440 px on fixture data (paused chip, status chips, per-status actions, the Stop confirm for a never-interrupted type with the server's reason, Release disabled until it opens). Not seen at 390 px. Follow-ups: the paused chip moves to the Admin header in T12b; the server should send `releasable`/`release_opens_at`, a release warning for every type and the stopping admin's email so the client stops working them out.
       T4.
-- [ ] **T12b — Admin restyle and Users tab** (M, Validator) (FR-E1, FR-E3).
+- [x] **T12b — Admin restyle and Users tab** (M, Validator) (FR-E1, FR-E3). Verified by the orchestrator 2026-12-25: my own run with main merged: client 1788 passed in 81 files, the job-control and job tests 109 passed, `make lint` clean; the full server suite on the branch was the Writer's (5814 passed) and runs again on main before the next push. The server now sends `releasable`, `release_opens_at`, the stopping admin's email and a release warning for every type, so the Jobs tab no longer works them out; the paused chip sits in the Admin header. Seen in Chrome by the Writer on mocked data (Users with the reset dialog, Storage; Users, Invites and the email panel at 390 px). Not seen: Rules, Acquisition, a real server.
       Depends on T5.
-- [ ] **T13 — Schedule, My List, Search, Recommendations** (M, Validator).
-- [ ] **T14 — Downloads, MAL, Review, NotFound, RouteError, ErrorState** (M,
+- [x] **T13 — Schedule, My List, Search, Recommendations** (M, Validator). Verified by the orchestrator 2026-12-25: look only, no behaviour, route or label change; my own run: client 1718 passed in 77 files, `make lint` clean; seen in Chrome by the Writer on mocked data (all four at 1440 px; Schedule, My list and Search at 390 px). Not yet seen by the orchestrator on real data: part of the T16 browser pass.
+- [x] **T14 — Downloads, MAL, Review, NotFound, RouteError, ErrorState** (M, Verified by the orchestrator 2026-12-25: look only; no file under `client/src/lib` changed, so no request to MyAnimeList or from Review changed; my own run with main merged: client 1749 passed in 80 files, `make lint` clean; seen in Chrome by the Writer on mocked data (Downloads, MyAnimeList, Review, NotFound at desktop; the first three at 390 px). Not yet seen by the orchestrator on real data: part of the T16 browser pass.
       Validator).
 - [ ] **T15 — Consistency pass** (M, Validator): transitional aliases gone,
       contrast, focus, reduced motion, 44 px targets, skeletons; before and

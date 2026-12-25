@@ -971,20 +971,20 @@ describe('Player controls', () => {
   })
 
   /**
-   * The owner's sign-off pass took both chips off the bar. The speed control
-   * went entirely; mute kept its keyboard shortcut, which is the way anyone
-   * actually reaches it, and lost the chip that was taking up a third of the
-   * row to say something the viewer can already hear. The second pass took the
-   * two `± 10s` text chips as well — the jump is now a round arrow with the
-   * number inside it, so no word is left on the bar at all.
+   * The owner's sign-off pass took both chips off the bar: mute kept its
+   * keyboard shortcut, which is the way anyone actually reaches it, and lost
+   * the chip that was taking up a third of the row. The second pass took the
+   * two `± 10s` text chips as well — the jump is a round arrow with the number
+   * inside it. M22 brought speed back, as a menu (spec §5 Player), and that
+   * pill's "1×" is the only rate written on the bar.
    */
-  it('offers no speed, no volume and no text chips', async () => {
+  it('offers a speed menu, and no volume or text chips', async () => {
     renderPlayer()
 
     await readyVideo()
-    expect(screen.queryByRole('button', { name: /speed/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /speed/i })).toHaveTextContent('1×')
     expect(screen.queryByRole('button', { name: /volume/i })).not.toBeInTheDocument()
-    expect(screen.queryAllByText(/×/)).toHaveLength(0)
+    expect(screen.getAllByText(/×/)).toHaveLength(1)
     expect(screen.queryByRole('button', { name: '+ 10s' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '− 10s' })).not.toBeInTheDocument()
     expect(screen.queryByText(/10s/)).not.toBeInTheDocument()
@@ -1407,41 +1407,46 @@ describe('Player controls', () => {
   })
 
   /**
-   * The row's shape, not just its contents (owner, M15 second pass): transport
-   * on the left, what-to-watch centred, fullscreen alone on the right. Asserted
-   * as three sibling groups in document order, because the order is the point —
-   * fullscreen moved out of the left group and to the far right, and a test
-   * that only names the buttons would not have noticed.
+   * The chrome's shape, not just its contents (M22 mock): the transport in
+   * the middle of the picture, flanked by the episode arrows; and a bottom
+   * block of the scrubber over a row of pills — what to do about this
+   * episode on the left, how to watch it on the right, fullscreen last.
+   * Asserted in document order, because the order is the point.
    */
-  it('lays the controls out in three groups, in order', async () => {
+  it('lays the controls out as the mock draws them, in order', async () => {
     renderPlayer()
 
-    await readyVideo()
+    const video = await readyVideo()
+    fireEvent.loadedMetadata(video)
+    video.currentTime = 0
+    fireEvent.timeUpdate(video)
 
-    const bar = screen.getByRole('group', { name: 'Player controls' })
-    // The bar is [scrubber row, control row]; the control row is the second.
-    const row = bar.children[1]
-    if (row === undefined) throw new Error('the control row is missing')
+    const names = (root: Element): string[] =>
+      Array.from(root.querySelectorAll('button, a')).map(
+        (node) => node.getAttribute('aria-label') ?? node.textContent ?? '',
+      )
 
-    // `querySelectorAll` rather than `getAllByRole`, because what is being
-    // asserted is document order across two different roles (a disabled
-    // neighbour is a button, a ready one is a link).
-    const groups = Array.from(row.children).map((group) =>
-      Array.from(group.querySelectorAll('button, a')).map(
-        (node) => node.getAttribute('aria-label') ?? '',
-      ),
-    )
-
-    expect(groups).toEqual([
-      ['Back 10 seconds', 'Play or pause', 'Forward 10 seconds'],
-      ['Previous episode', 'Next episode 2', 'Mark unwatched'],
-      ['Fullscreen'],
+    // The transport, then the Episodes nav laid over its ends.
+    const transport = screen.getByTestId('player-transport')
+    expect(names(transport)).toEqual([
+      'Back 10 seconds',
+      'Play or pause',
+      'Forward 10 seconds',
+      'Previous episode',
+      'Next episode 2',
     ])
-
-    // The nav wraps exactly the two episode links and lives in the middle group.
     const nav = screen.getByRole('navigation', { name: 'Episodes' })
-    expect(row.children[1]).toContainElement(nav)
+    expect(transport).toContainElement(nav)
     expect(within(nav).getAllByRole('button')).toHaveLength(2)
+
+    // The bottom block: the scrubber, then the pills.
+    const bar = screen.getByRole('group', { name: 'Player controls' })
+    expect(bar.children[0]).toContainElement(screen.getByRole('slider', { name: 'Seek' }))
+    const pills = screen.getByTestId('player-pills')
+    expect(Array.from(pills.children).map(names)).toEqual([
+      ['Skip 1:25', 'Mark unwatched'],
+      ['Speed 1×', 'Fullscreen'],
+    ])
   })
 
   it('says what the episode is, beside the show it belongs to', async () => {
@@ -1450,7 +1455,15 @@ describe('Player controls', () => {
     expect(
       await screen.findByRole('heading', { name: FRIEREN.title.preferred }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/The Journey’s End · subs en, audio ja/)).toBeInTheDocument()
+    // M22: the line under the title is the episode; what the file is moved
+    // to the rendition chip and the audio chip.
+    expect(screen.getByText(/The Journey’s End$/)).toHaveTextContent(
+      'Episode 1 · The Journey’s End',
+    )
+    expect(screen.getByTestId('rendition-chip')).toHaveTextContent(
+      '1080p · English subtitles in the picture',
+    )
+    expect(screen.getByTestId('audio-chip')).toHaveTextContent('Audio · Japanese')
   })
 })
 

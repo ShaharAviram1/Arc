@@ -71,8 +71,10 @@ from arc.services.jobs.logtail import (
 from arc.services.jobs.logtail import begin as tail_begin
 from arc.services.jobs.logtail import end as tail_end
 from arc.services.jobs.policy import (
+    DUPLICATE_RUN_WARNING,
     INTERRUPT,
     NEVER,
+    NEVER_RELEASE_WARNING,
     POLICIES,
     policy_for,
     recurring_priority,
@@ -708,6 +710,104 @@ async def test_release_with_a_stale_heartbeat_may_cancel_a_never_job(
     assert row.status is JobStatus.CANCELLED and row.finished_at is not None
 
 
+def _listed(rows: list[dict[str, Any]], job_id: int) -> dict[str, Any]:
+    return next(row for row in rows if row["id"] == job_id)
+
+
+async def test_listed_rows_say_when_release_opens_by_the_release_rule(
+    admin: AsyncClient, api_factory: SessionFactory, control_settings: Settings
+) -> None:
+    """``releasable`` flips 60 s after a stop, with the worker alive (M22 T12b)."""
+    beat(control_settings)
+    asked_at = datetime.now(UTC) - timedelta(seconds=30)
+    young = await running_row(api_factory, QUICK, stop_requested_at=asked_at)
+    old = await running_row(
+        api_factory, QUICK, stop_requested_at=datetime.now(UTC) - timedelta(seconds=61)
+    )
+    unasked = await running_row(api_factory, QUICK)
+    waiting = await queued(api_factory, QUICK)
+
+    rows = (await admin.get("/api/jobs")).json()
+
+    assert _listed(rows, young)["releasable"] is False
+    opens = datetime.fromisoformat(_listed(rows, young)["release_opens_at"])
+    assert abs((opens - (asked_at + timedelta(seconds=60))).total_seconds()) < 0.01
+    assert _listed(rows, old)["releasable"] is True
+    assert _listed(rows, unasked)["releasable"] is False
+    assert _listed(rows, unasked)["release_opens_at"] is None
+    assert _listed(rows, waiting)["releasable"] is False
+    assert _listed(rows, waiting)["release_opens_at"] is None
+    # The route agrees with the row it was shown.
+    assert (
+        await admin.post(f"/api/jobs/{young}/release", json={"then": "requeue"})
+    ).status_code == 409
+    assert (
+        await admin.post(f"/api/jobs/{old}/release", json={"then": "requeue"})
+    ).status_code == 200
+
+    # The same row once its 60 s have passed.
+    async with api_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == young)
+            .values(stop_requested_at=datetime.now(UTC) - timedelta(seconds=61))
+        )
+        await session.commit()
+    detail = (await admin.get(f"/api/jobs/{young}")).json()
+    assert detail["releasable"] is True
+
+
+async def test_a_stale_heartbeat_makes_every_running_row_releasable(
+    admin: AsyncClient, api_factory: SessionFactory, control_settings: Settings
+) -> None:
+    beat(control_settings, age_seconds=HEARTBEAT_STALE_AFTER + 30)
+    running = await running_row(api_factory, SEARCH_RELEASE)
+    waiting = await queued(api_factory, QUICK)
+
+    rows = (await admin.get("/api/jobs")).json()
+
+    assert _listed(rows, running)["releasable"] is True
+    assert _listed(rows, running)["release_opens_at"] is None
+    assert _listed(rows, waiting)["releasable"] is False
+
+    beat(control_settings)
+    rows = (await admin.get("/api/jobs")).json()
+    assert _listed(rows, running)["releasable"] is False
+
+
+async def test_a_stopped_row_names_the_admin_who_asked(
+    admin: AsyncClient, api_factory: SessionFactory, control_settings: Settings
+) -> None:
+    beat(control_settings)
+    job_id = await running_row(api_factory, QUICK)
+    unasked = await running_row(api_factory, QUICK)
+
+    response = await admin.post(f"/api/jobs/{job_id}/stop")
+
+    assert response.status_code == 202, response.text
+    assert response.json()["stop_requested_by_email"] == ADMIN_EMAIL
+    assert response.json()["releasable"] is False
+    rows = (await admin.get("/api/jobs")).json()
+    assert _listed(rows, job_id)["stop_requested_by_email"] == ADMIN_EMAIL
+    assert _listed(rows, unasked)["stop_requested_by_email"] is None
+    assert (await admin.get(f"/api/jobs/{job_id}")).json()["stop_requested_by_email"] == (
+        ADMIN_EMAIL
+    )
+
+
+async def test_every_type_carries_a_release_warning(admin: AsyncClient) -> None:
+    rows = (await admin.get("/api/jobs/types")).json()
+
+    assert rows, "the policy table is empty"
+    for row in rows:
+        assert row["release_warning"], row["type"]
+        assert DUPLICATE_RUN_WARNING in row["release_warning"], row["type"]
+        if row["stop"] == NEVER:
+            assert row["release_warning"].startswith("The old run may still complete"), row["type"]
+        else:
+            assert row["release_warning"] == DUPLICATE_RUN_WARNING, row["type"]
+
+
 async def test_release_takes_only_requeue_or_cancel(
     admin: AsyncClient, api_factory: SessionFactory
 ) -> None:
@@ -993,7 +1093,9 @@ def test_the_policy_table_says_what_the_spec_says() -> None:
     assert POLICIES[REMUX_LIVE].stop_cleanup is not None
     assert POLICIES[REMUX_LIVE].stop_cleanup.endswith("until someone presses play again.")
     for policy in POLICIES.values():
-        assert (policy.release_warning is not None) == (policy.stop == NEVER), policy.type
+        assert policy.release_warning == (
+            NEVER_RELEASE_WARNING if policy.stop == NEVER else DUPLICATE_RUN_WARNING
+        ), policy.type
     assert POLICIES["mal_push"].pause_warning == "MyAnimeList writes wait"
     for job_type in ("transcode", "remux", "remux_live"):
         assert POLICIES[job_type].pause_warning == "nothing new becomes playable"
@@ -1465,9 +1567,14 @@ async def test_a_refused_stop_on_a_never_job_opens_release_after_60_seconds(
     assert (await reload(api_factory, job_id)).status is JobStatus.CANCELLED
     by_type = {row["type"]: row for row in (await admin.get("/api/jobs/types")).json()}
     assert by_type[SEARCH_RELEASE]["release_warning"] == (
-        "The old run may still complete its step outside Arc; Cancel is the safe choice."
+        "The old run may still complete its step outside Arc; Cancel is the safe choice. "
+        "If the worker is in fact still running it, the job may run twice "
+        "(its handler is safe to run again)."
     )
-    assert by_type["transcode"]["release_warning"] is None
+    assert by_type["transcode"]["release_warning"] == (
+        "If the worker is in fact still running it, the job may run twice "
+        "(its handler is safe to run again)."
+    )
 
 
 # --- Validator's two --------------------------------------------------------------------

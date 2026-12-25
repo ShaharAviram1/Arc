@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { ErrorState } from '@/components/ErrorState'
-import { Artwork, Chip, cx, EmptyState, Row, RowGroup, Skeleton } from '@/components/ui'
+import { Artwork, Chip, EmptyState, ProgressBar, Row, Skeleton, Stagger } from '@/components/ui'
 import {
   isListStatus,
   keyVisual,
@@ -10,6 +10,7 @@ import {
   type ListStatus,
   type MyListItem,
 } from '@/lib/anime'
+import { useEntrance } from '@/lib/entrance'
 
 /**
  * My List (spec §4.6 FR-W2, §5; design handoff "My List").
@@ -108,7 +109,7 @@ function seasonFraction(item: MyListItem): number | null {
   return Math.min(1, Math.max(0, item.entry.progress / total))
 }
 
-function ListRow({ item }: { item: MyListItem }) {
+function ListRow({ item, grow }: { item: MyListItem; grow: boolean }) {
   const fraction = seasonFraction(item)
   const percent = fraction === null ? null : Math.round(fraction * 100)
   const airing = airingState(item.anime)
@@ -119,10 +120,10 @@ function ListRow({ item }: { item: MyListItem }) {
       <Artwork url={keyVisual(item.anime)} shape="thumb" className="w-[46px] shrink-0" />
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[16px] font-medium text-[var(--arc-text)]">
+        <p className="truncate font-display text-[16px] font-semibold text-text">
           {item.anime.title.preferred}
         </p>
-        <p className="truncate text-[13px] text-[var(--arc-text-muted)]">{meta}</p>
+        <p className="mt-0.5 truncate text-[13px] text-muted">{meta}</p>
       </div>
 
       {/*
@@ -132,46 +133,29 @@ function ListRow({ item }: { item: MyListItem }) {
        * the "Fetch this show" button lives.
        */}
       {item.entry.dormant === true ? (
-        <span
-          className="hidden shrink-0 rounded-full border-[0.5px] border-[var(--arc-border)] px-2 py-0.5 text-[12px] text-[var(--arc-text-muted)] sm:inline"
-          title={IMPORTED_TITLE}
-        >
-          {IMPORTED_BADGE}
+        <span className="hidden shrink-0 sm:inline-flex" title={IMPORTED_TITLE}>
+          <Chip tone="soon">{IMPORTED_BADGE}</Chip>
         </span>
       ) : null}
 
-      <div className="hidden w-[160px] shrink-0 items-center gap-3 sm:flex">
-        <span
-          role="progressbar"
-          aria-label={`Season progress for ${item.anime.title.preferred}`}
-          aria-valuenow={percent ?? undefined}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuetext={meta}
-          className="block h-1 flex-1 overflow-hidden rounded-full bg-[rgba(255,255,255,0.16)]"
-        >
-          {/*
-           * The one place in Arc the arc gradient appears: progress through a
-           * season. Playback progress is plain white everywhere else.
-           */}
-          <span
-            className="progress-arc block h-full"
-            style={{ width: `${String((fraction ?? 0) * 100)}%` }}
-          />
-        </span>
-        <span className="w-[42px] shrink-0 text-right text-[13px] tabular-nums text-[var(--arc-text-muted)]">
+      <div className="hidden w-[168px] shrink-0 items-center gap-3 sm:flex">
+        {/* Season progress: teal, growing to its value as the row enters. */}
+        <ProgressBar
+          value={fraction}
+          label={`Season progress for ${item.anime.title.preferred}`}
+          valueText={meta}
+          size="md"
+          grow={grow}
+          className="flex-1"
+        />
+        <span className="w-[42px] shrink-0 text-right text-[13px] text-muted tabular-nums">
           {percent === null ? '—' : `${String(percent)}%`}
         </span>
       </div>
 
       {airing === null ? null : (
-        <span
-          className={cx(
-            'hidden w-[124px] shrink-0 text-right text-[14px] md:block',
-            airing.live ? 'text-[var(--arc-text)]' : 'text-[var(--arc-text-muted)]',
-          )}
-        >
-          {airing.label}
+        <span className="hidden w-[124px] shrink-0 justify-end md:flex">
+          <Chip tone={airing.live ? 'airing' : 'soon'}>{airing.label}</Chip>
         </span>
       )}
     </Row>
@@ -184,6 +168,9 @@ export function List() {
   const status: ListStatus = isListStatus(raw) ? raw : DEFAULT_STATUS
 
   const { data, isError, isFetching, refetch } = useMyList(status)
+  // Rows drawn from a cached answer on the first paint are there at once;
+  // rows that arrive later rise in a short wave (spec §5 "Motion").
+  const enter = useEntrance(data !== undefined, status)
 
   function select(next: ListStatus) {
     const params = new URLSearchParams(searchParams)
@@ -196,14 +183,12 @@ export function List() {
 
   return (
     <section>
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
+      <h1 className="font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
         My List
       </h1>
-      <p className="mt-2.5 max-w-[66ch] text-[16px] leading-[1.55] text-[var(--arc-text-muted)]">
-        {LEDE}
-      </p>
+      <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{LEDE}</p>
 
-      <div role="group" aria-label="List status" className="mt-6 flex flex-wrap gap-2.5">
+      <div role="group" aria-label="List status" className="mt-7 flex flex-wrap gap-2.5">
         {STATUS_ORDER.map((value) => (
           <Chip
             key={value}
@@ -217,7 +202,7 @@ export function List() {
         ))}
       </div>
 
-      <div className="mt-7 max-w-[1080px]">
+      <div className="mt-8 max-w-[1080px]">
         {isError ? (
           <ErrorState
             message={LIST_ERROR}
@@ -231,11 +216,11 @@ export function List() {
         ) : data.length === 0 ? (
           <EmptyState message={EMPTY_MESSAGES[status]} />
         ) : (
-          <RowGroup>
+          <Stagger appear={enter} className="flex flex-col gap-1">
             {data.map((item) => (
-              <ListRow key={item.anime.id} item={item} />
+              <ListRow key={item.anime.id} item={item} grow={enter} />
             ))}
-          </RowGroup>
+          </Stagger>
         )}
       </div>
     </section>

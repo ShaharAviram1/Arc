@@ -350,6 +350,7 @@ describe('Account sheet', () => {
       ['MyAnimeList', '/mal'],
       ['Recommendations', '/recs'],
       ['Review', '/review'],
+      ['Account', '/account'],
     ])
     expect(within(panel).getByText(TEST_USER.email)).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: 'Log out' })).toBeInTheDocument()
@@ -699,7 +700,7 @@ describe('Phone chrome (390px)', () => {
 
     const panel = sheet()
     expect(panel).toHaveAttribute('aria-modal', 'true')
-    for (const name of ['MyAnimeList', 'Recommendations', 'Admin']) {
+    for (const name of ['MyAnimeList', 'Recommendations', 'Admin', 'Account']) {
       expect(within(panel).getByRole('link', { name })).toBeInTheDocument()
     }
     expect(within(panel).getByLabelText('2 files need review')).toBeInTheDocument()

@@ -12,14 +12,17 @@ export function NotFound() {
 
   return (
     <section className="mx-auto flex min-h-[52vh] max-w-[46ch] flex-col items-center justify-center text-center">
-      <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-[var(--arc-text)]">
+      <h1 className="animate-rise font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
         Page not found
       </h1>
-      <p className="mt-3 text-[16px] leading-[1.6] text-[var(--arc-text-muted)]">
+      <p className="mt-3 text-[15px] leading-[1.6] text-soft">
         Nothing is routed at{' '}
-        <code className="font-mono text-[14px] text-[var(--arc-text)]">{pathname}</code>.
+        <code className="rounded-[8px] border-[0.5px] border-hairline bg-surface px-1.5 py-0.5 font-mono text-[13px] break-all text-text">
+          {pathname}
+        </code>
+        .
       </p>
-      <Link className={buttonClass('secondary', 'mt-7')} to="/">
+      <Link className={buttonClass('primary', 'mt-8')} to="/">
         Back to home
       </Link>
     </section>
