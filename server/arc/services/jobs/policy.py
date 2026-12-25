@@ -216,9 +216,7 @@ _POLICIES: tuple[JobPolicy, ...] = (
         acquisition.COMPUTE_WANTS,
         "Recompute wants",
         GROUP_ACQUISITION,
-        warning=(
-            "downloads nobody wants any more keep downloading, and nothing new is asked for"
-        ),
+        warning=("downloads nobody wants any more keep downloading, and nothing new is asked for"),
         recurring=Recurring(acquisition.COMPUTE_WANTS_PRIORITY, "every 15 minutes"),
     ),
     _never(
