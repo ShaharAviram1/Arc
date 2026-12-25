@@ -1383,3 +1383,85 @@ async def test_every_new_signed_in_or_admin_route_refuses_strangers_and_non_admi
     assert await resets(api_factory) == [] and await jobs(api_factory) == []
     await member.aclose()
     await stranger.aclose()
+
+
+# --- Fix round 2 ---------------------------------------------------------------------
+
+
+async def test_two_forgot_jobs_for_one_address_running_at_once_send_one_email(
+    api_factory: SessionFactory, mail_settings: Settings, outbox: Outbox
+) -> None:
+    """SF2: the account row is locked before the quiet-period check, so check,
+    revoke and insert of one job finish before the other looks."""
+    from arc.services.jobs import enqueue
+
+    await add_user(api_factory, USER_EMAIL, USER_PASSWORD)
+    async with api_factory() as session:
+        for _ in range(2):  # no dedupe: two workers, or a retry beside a request
+            await enqueue(session, names.PASSWORD_RESET_EMAIL, {"email": USER_EMAIL})
+        await session.commit()
+    claimed = []
+    for _ in range(2):
+        async with api_factory() as session:
+            job = await claim_one(session, WORKER)
+        assert job is not None
+        claimed.append(job)
+
+    outcomes = await asyncio.gather(*(run_job(j, api_factory, mail_settings) for j in claimed))
+
+    assert outcomes == [JobStatus.DONE, JobStatus.DONE]
+    assert len(outbox.messages) == 1
+    live = [r for r in await resets(api_factory) if r.revoked_at is None and r.used_at is None]
+    assert len(live) == 1 and live[0].created_by is None
+    assert live[0].token_hash == hash_token(outbox.tokens()[0])
+
+
+async def test_a_job_without_ttl_minutes_gives_the_link_the_settings_lifetime(
+    api_factory: SessionFactory, mail_settings: Settings, outbox: Outbox
+) -> None:
+    """N3: no other fallback; a row whose job names no lifetime gets
+    ``PASSWORD_RESET_TTL_MINUTES``."""
+    from arc.services.auth.reset import create_email_reset
+    from arc.services.jobs import enqueue
+
+    await add_user(api_factory, ADMIN_EMAIL, ADMIN_PASSWORD, role=UserRole.ADMIN)
+    uid = (await add_user(api_factory, USER_EMAIL, USER_PASSWORD)).id
+    admin_id = await user_id(api_factory, ADMIN_EMAIL)
+    async with api_factory() as session:
+        reset = await create_email_reset(
+            session, uid, lifetime=timedelta(hours=48), created_by=admin_id
+        )
+        await enqueue(session, names.PASSWORD_RESET_EMAIL, {"reset_id": reset.id})
+        await session.commit()
+
+    await run_due(api_factory, mail_settings)
+
+    (row,) = await resets(api_factory)
+    left = row.expires_at - datetime.now(UTC)
+    assert timedelta(minutes=59) < left <= timedelta(minutes=60)
+    assert "expires in 1 hour" in outbox.bodies()[0]
+
+
+async def test_a_link_still_on_its_way_counts_as_recently_emailed(
+    api_factory: SessionFactory,
+) -> None:
+    """SF2: an unsent self-service row made in the quiet period belongs to a
+    job that is minting or sending it (or will retry it); a second request
+    then must not supersede it and send beside it. One made before the quiet
+    period, or already revoked, does not count."""
+    from arc.services.auth.reset import create_email_reset, recently_emailed
+
+    uid = (await add_user(api_factory, USER_EMAIL, USER_PASSWORD)).id
+    async with api_factory() as session:
+        reset = await create_email_reset(session, uid, lifetime=timedelta(hours=1), created_by=None)
+        await session.commit()
+        assert await recently_emailed(session, uid)
+
+        reset.created_at = datetime.now(UTC) - timedelta(minutes=11)
+        await session.commit()
+        assert not await recently_emailed(session, uid)
+
+        reset.created_at = datetime.now(UTC)
+        reset.revoked_at = datetime.now(UTC)
+        await session.commit()
+        assert not await recently_emailed(session, uid)

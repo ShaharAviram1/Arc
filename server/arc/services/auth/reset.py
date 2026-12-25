@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import CursorResult, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from arc.core.security import MAX_PASSWORD_LENGTH, generate_token, hash_token, validate_password
@@ -129,8 +129,15 @@ async def expire_open_resets(
 
 
 async def recently_emailed(db: AsyncSession, user_id: int) -> bool:
-    """Whether ``user_id`` has a live emailed link sent in the quiet period."""
+    """Whether ``user_id`` has an emailed link sent, or on its way, in the quiet period.
+
+    Sent: unused, unrevoked, unexpired and ``sent_at`` within the period. On
+    its way: unused, unrevoked, unsent and made within the period — another
+    job is minting or sending it right now (or will retry it), and asking
+    again must not supersede it and send a second email beside it.
+    """
     now = datetime.now(UTC)
+    since = now - RESEND_QUIET_PERIOD
     found = await db.scalar(
         select(PasswordReset.id)
         .where(
@@ -138,8 +145,10 @@ async def recently_emailed(db: AsyncSession, user_id: int) -> bool:
             PasswordReset.delivery == ResetDelivery.EMAIL,
             PasswordReset.used_at.is_(None),
             PasswordReset.revoked_at.is_(None),
-            PasswordReset.expires_at > now,
-            PasswordReset.sent_at >= now - RESEND_QUIET_PERIOD,
+            or_(
+                and_(PasswordReset.sent_at >= since, PasswordReset.expires_at > now),
+                and_(PasswordReset.sent_at.is_(None), PasswordReset.created_at >= since),
+            ),
         )
         .limit(1)
     )

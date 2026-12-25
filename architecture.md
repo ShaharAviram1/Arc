@@ -5950,9 +5950,12 @@ Mutating requests must carry an allowed `Origin`.
   queue: the email job mints it.** Each email job (`password_reset_email`,
   `invite_email`) loads its row; does nothing if `sent_at` is set; otherwise
   mints a token, writes only its hash and commits; sends; stamps `sent_at`.
-  A self-service job (`{email}`) first looks up the active account (none,
-  or one emailed a live link in the last 10 minutes: ends quietly, the
-  address never logged), revokes its earlier self-service links, makes the
+  A self-service job (`{email}`) first looks up the active account and
+  locks its row (`FOR UPDATE`, so two jobs for one account check, revoke
+  and insert one after the other); none, or one emailed a live link in the
+  last 10 minutes or holding an unsent one made in that time (another job
+  is minting, sending or retrying it): ends quietly, the address never
+  logged. Otherwise it revokes its earlier self-service links, makes the
   row and, in the same transaction, swaps the address in its own payload
   for `{reset_id, ttl_minutes}` (`merge_payload` and `drop_payload_keys`;
   an id, never a token), so a retry sends for the same row and never needs
@@ -6048,9 +6051,12 @@ dump freshness; `depends_on` uses `service_healthy`):
   deletes the `Referer` header from every access line, and the site sends
   `Referrer-Policy: no-referrer` on `/invite/*` and `/reset-password/*`
   (two disjoint matchers, `strict-origin-when-cross-origin` everywhere
-  else). Known gap: Caddy's *error* logger (`http.log.error`, a 502 while
-  the api is down) prints the raw URI and headers; the access-log filter
-  does not reach it. `handle /api/*` carries
+  else). The pattern is case-insensitive (`(?i)`; the client's router
+  matches `/Invite/<t>` too, as does the app's own `SECRET_URL`). A global
+  options block applies the same two filters to Caddy's default logger
+  (`log default`, JSON on stderr as before), which is where its *error*
+  lines go (`http.log.error`, a 502 while the api restarts) with the
+  request's URI and headers. `handle /api/*` carries
   `request_body { max_size 1MB }` (2026-10-30): no API body comes near it,
   and the device report's own 256 KiB cap is the api's.
 - `backup` — `postgres:18` running `deploy/backup.sh`: gzipped `pg_dump`
@@ -8535,3 +8541,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (orchestrator, T4 fix round 1 on the Reviewer's findings) — **Job control hardening** (§2 "Job control", §4 `jobs`, §5b jobs rows). Stops, cleanups and log tails are keyed by run (`(job id, started_at)`), and the stop cleanup locks the row and runs only for its own run; cleanups merge the payload in SQL; a swallowed stop is logged and uncancelled, and `_stop` never swallows its caller's cancellation; a release with Cancel gets the type's cleanup from the worker's watcher (`clean_up_released`, every 30 s and at start-up); a stopped row is never requeued by a restart, the stale sweep or the drain; `poll_qbit` and `mal_import` are `never`; Stop on a `never` type is recorded (409) and opens Release after 60 s with a release warning; recurring runs answer 202 only for a new row; the log tail is kept only for runs that did not end `done` or warned, and is in the detail only; `ix_jobs_type_last_run` and `ix_jobs_stop_requested_by` added to the same (unreleased) revision.
 - 2026-12-25 (Writer, M22 T5) — **Account email and password reset as built** (§4 `password_resets`, `invites.sent_at`; §5b auth, users, invites, admin email rows; §7 reset tokens; §8 Caddy; §9 SMTP env). Revision `48d8ce63ddee` on `0996697f79a9`. Where it differs from or adds to the plan: `password_resets.created_by` is indexed; the 409s read `email is not configured` and `this account is deactivated` (sentences, like every other detail, not codes); the reset POST answers 200 `UserOut`; a wrong current password on a change is 400 (a 401 would log the client out); a change also expires the user's unused reset links, and any new link (either delivery) expires the earlier ones, so a user has at most one live link; the self-service job records its row id on its own payload so a retry reuses the row; the test message is its own job type `email_test` (one attempt); the four email types are `interrupt` and pausable (group Accounts); the reset-link routes and the change route have their own limiter instances, configured like the invite routes and like login. No new dependency, no client change.
 - 2026-12-25 (Writer, M22 T5 fix round 1, on the Reviewer's and Validator's findings) — **Forgot-password hardening and token hygiene** (§4 `password_resets.revoked_at`, `invites.emailed`, both in revision `48d8ce63ddee` amended in place before release; §5b forgot, admin reset and invites rows; §7 reset tokens; §8 Caddy; spec FR-E2). Caddy sends no Referer from the token pages and drops it from its access log; a self-service request kills only earlier self-service links, and sends nothing within 10 minutes of an emailed link; nothing is queued while email is not configured; the job removes the address from its payload once resolved; each mint restarts the link's lifetime; deactivation revokes links; an invite to be emailed is normalised and validated at the route; one shared redaction pattern. Reported, not fixed: Caddy's error logger is not filtered.
+- 2026-12-25 (Writer, M22 T5 fix round 2) — **Token redaction everywhere, one email per request** (§7 reset tokens, §8 Caddy). Caddy's default logger gets the access log's URI regexp and Referer delete in a global options block, so its error lines (a 502 while the api restarts) no longer print a token; checked live in `caddy:2` with an unreachable upstream. Both Caddy patterns and the app's `SECRET_URL` are case-insensitive. A self-service reset job locks the account row before its quiet-period check, and an unsent link made in the quiet period counts as one on its way, so two jobs for one address send one email and leave one live link. A job without `ttl_minutes` gives the link `PASSWORD_RESET_TTL_MINUTES` (the `expires_at - created_at` fallback is gone).

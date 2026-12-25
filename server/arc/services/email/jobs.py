@@ -56,19 +56,17 @@ _ADDRESS_KEYS = ("email",)
 _DEDUPE_KEYS = ("dedupe_key",)
 
 
-def _lifetime(ctx: JobContext, reset: PasswordReset) -> timedelta:
+def _lifetime(ctx: JobContext) -> timedelta:
     """The lifetime a freshly minted link gets: the one asked for.
 
     An admin's emailed reset carries it on the job (``ttl_minutes``); a
-    self-service one is ``PASSWORD_RESET_TTL_MINUTES``. A row from before the
-    field existed falls back to the span it was created with.
+    self-service one is ``PASSWORD_RESET_TTL_MINUTES``, which is also what a
+    row without the field gets.
     """
     minutes = ctx.payload.get("ttl_minutes")
     if isinstance(minutes, int) and minutes > 0:
         return timedelta(minutes=minutes)
-    if reset.created_by is None:
-        return timedelta(minutes=ctx.settings.password_reset_ttl_minutes)
-    return max(reset.expires_at - reset.created_at, timedelta(minutes=1))
+    return timedelta(minutes=ctx.settings.password_reset_ttl_minutes)
 
 
 async def _self_service_row(ctx: JobContext, email: str) -> int | None:
@@ -80,8 +78,15 @@ async def _self_service_row(ctx: JobContext, email: str) -> int | None:
     leaves the job's payload in the same transaction. It is never logged:
     whether it has an account is exactly what the public route refuses to say.
     """
+    # FOR UPDATE: two requests for one account (two jobs, two workers, or a
+    # retry beside a new request) are serialised here, so the quiet-period
+    # check, the revocation and the insert of one finish before the other
+    # looks — it then sees the first one's row and either waits out the quiet
+    # period or supersedes it, never both sending.
     user = await ctx.session.scalar(
-        select(User).where(func.lower(User.email) == email, User.is_active.is_(True))
+        select(User)
+        .where(func.lower(User.email) == email, User.is_active.is_(True))
+        .with_for_update()
     )
     if user is None or await recently_emailed(ctx.session, user.id):
         await drop_payload_keys(ctx, (*_ADDRESS_KEYS, *_DEDUPE_KEYS))
@@ -136,7 +141,7 @@ async def password_reset_email(ctx: JobContext) -> None:
         ctx.log.info("account is deactivated; nothing sent", extra={"job_id": ctx.job.id})
         return
 
-    lifetime = _lifetime(ctx, reset)
+    lifetime = _lifetime(ctx)
     token = await mint(ctx.session, reset, lifetime=lifetime)
     expires_at = reset.expires_at
     await ctx.session.commit()
