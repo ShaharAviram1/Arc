@@ -5,6 +5,15 @@ import { useState, type ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Avatar } from '@/components/ui/Avatar'
+import {
+  buttonClass,
+  chipClass,
+  chipToneClass,
+  GLASS_CIRCLE,
+  HOVER_SHEEN,
+  iconButtonClass,
+  PRESS,
+} from '@/components/ui/styles'
 import { Button } from '@/components/ui/Button'
 import { Chip, type ChipTone } from '@/components/ui/Chip'
 import { GlassBar } from '@/components/ui/GlassBar'
@@ -236,33 +245,81 @@ describe('Segmented — sliding pill and keyboard', () => {
     expect(indicator).toHaveAttribute('aria-hidden', 'true')
     expect(indicator?.style.transform).toBe('translateX(4px)')
     expect(indicator?.style.width).toBe('80px')
-    // The group says the pill is drawn, so the chosen segment drops its own fill.
-    expect(screen.getByRole('group', { name: 'Cour' })).toHaveAttribute('data-indicator-measured')
+    // The track says the pill is drawn, so the chosen segment drops its own fill.
+    expect(indicator?.parentElement).toHaveAttribute('data-indicator-measured')
 
     // `fireEvent`, not `user.click`: the awaited click would let Motion's
     // (microtask) frames run and land the pill before it could be seen leaving.
     fireEvent.click(screen.getByRole('button', { name: 'Cour 3' }))
 
-    // Sized for its new segment at once, starting where the old one was: the
-    // old width as a scale, from the left — transform only.
+    // In between: already its new segment's size (round ends, no squash), still
+    // at the old place — only `x` will move.
     const moving = pill(container)
+    expect(moving).toBe(indicator)
     expect(moving?.style.width).toBe('100px')
-    expect(moving?.style.transform).toBe('translateX(4px) scaleX(0.8)')
+    expect(moving?.style.transform).toBe('translateX(4px)')
 
     await flushMotion()
     expect(pill(container)?.style.transform).toBe('translateX(204px)')
+    expect(pill(container)?.style.transform).not.toContain('scale')
+  })
+
+  it('carries on from where the pill is when the choice changes mid-slide', async () => {
+    const { container } = withMotion(<Cours />)
+    await flushMotion()
+    const indicator = pill(container)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cour 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cour 2' }))
+
+    // The same element throughout, so Motion animates on from its current
+    // `x` rather than restarting from a remount's start.
+    expect(pill(container)).toBe(indicator)
+    expect(pill(container)?.style.width).toBe('90px')
+    await flushMotion()
+    expect(pill(container)).toBe(indicator)
+    expect(pill(container)?.style.transform).toBe('translateX(104px)')
   })
 
   it('jumps straight to the chosen segment for a viewer who asked for reduced motion', async () => {
     setReducedMotion(true)
-    const user = userEvent.setup()
     const { container } = withMotion(<Cours />)
+    await flushMotion()
 
-    await user.click(screen.getByRole('button', { name: 'Cour 2' }))
+    // The same synchronous click that leaves an animated pill at its old place
+    // (the test above) finds this one already there: no flush, no frame.
+    fireEvent.click(screen.getByRole('button', { name: 'Cour 2' }))
 
-    // No flush: nothing animates, so it is already there.
     expect(pill(container)?.style.transform).toBe('translateX(104px)')
     expect(pill(container)?.style.width).toBe('90px')
+  })
+
+  it('observes items added after mount', async () => {
+    const observed: Element[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(element: Element): void {
+          observed.push(element)
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    )
+    const props = { label: 'Cour', value: 'c1' as Cour, onChange: vi.fn() }
+    const { rerender } = withMotion(<Segmented {...props} options={COURS.slice(0, 2)} />)
+    await flushMotion()
+    expect(observed).not.toContain(screen.queryByRole('button', { name: 'Cour 3' }))
+
+    rerender(
+      <MotionProvider>
+        <Segmented {...props} options={COURS} />
+      </MotionProvider>,
+    )
+    await flushMotion()
+
+    expect(observed).toContain(screen.getByRole('button', { name: 'Cour 3' }))
+    vi.unstubAllGlobals()
   })
 
   it('is one tab stop, and the arrow keys choose and focus a neighbour', async () => {
@@ -309,7 +366,7 @@ describe('Segmented — nothing to measure', () => {
     await flushMotion()
 
     expect(pill(container)).toBeNull()
-    expect(screen.getByRole('group', { name: 'Cour' })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Cour 1' }).parentElement).not.toHaveAttribute(
       'data-indicator-measured',
     )
     expect(screen.getByRole('button', { name: 'Cour 1' })).toHaveClass('bg-text')
@@ -395,12 +452,17 @@ describe('PillTabBar', () => {
 
   it('slides the pill to the tab that becomes current', async () => {
     plantItemGeometry()
-    const user = userEvent.setup()
     const { container } = renderBar('/')
     await flushMotion()
     expect(pill(container)?.style.transform).toBe('translateX(4px)')
 
-    await user.click(screen.getByRole('link', { name: 'My list' }))
+    fireEvent.click(screen.getByRole('link', { name: 'My list' }))
+
+    // In between: the new tab's size, still at the old place.
+    expect(screen.getByTestId('where')).toHaveTextContent('/list')
+    expect(pill(container)?.style.width).toBe('100px')
+    expect(pill(container)?.style.transform).toBe('translateX(4px)')
+
     await flushMotion()
 
     expect(pill(container)?.style.transform).toBe('translateX(204px)')
@@ -726,6 +788,16 @@ describe('Avatar', () => {
     expect(container.querySelector('img')).toBeNull()
   })
 
+  it('tries a new picture after the last one failed', async () => {
+    const { container, rerender } = render(<Avatar name="ren" src="https://cdn.example/r.png" />)
+    ;(container.querySelector('img') as HTMLImageElement).dispatchEvent(new Event('error'))
+    await screen.findByText('R')
+
+    rerender(<Avatar name="ren" src="https://cdn.example/r2.png" />)
+
+    expect(container.querySelector('img')).toHaveAttribute('src', 'https://cdn.example/r2.png')
+  })
+
   it('copes with an empty name', () => {
     const { container } = render(<Avatar name="  " />)
 
@@ -744,5 +816,88 @@ describe('GlassBar', () => {
     const nav = screen.getByRole('navigation', { name: 'Player' })
     expect(nav).toHaveClass('rounded-full')
     expect(within(nav).getByRole('button', { name: 'Back' })).toBeInTheDocument()
+  })
+})
+
+describe('Positioning is always the caller’s', () => {
+  /** Classes that set `position` with no variant in front of them. */
+  const POSITION = new Set(['static', 'relative', 'absolute', 'fixed', 'sticky'])
+
+  function bareRelative(classes: string): string[] {
+    return classes.split(/\s+/).filter((name) => POSITION.has(name))
+  }
+
+  it.each([
+    ['buttonClass', buttonClass('primary')],
+    ['buttonClass (pressed, sm)', buttonClass('chip', undefined, { pressed: true, size: 'sm' })],
+    ['iconButtonClass', iconButtonClass('glass', 'xl')],
+    ['chipClass (on)', chipClass(true)],
+    ['chipClass (off)', chipClass(false)],
+    ['chipToneClass', chipToneClass('arriving', 'md')],
+    ['GLASS_CIRCLE', GLASS_CIRCLE],
+    ['HOVER_SHEEN', HOVER_SHEEN],
+    ['PRESS', PRESS],
+  ])('%s sets no position of its own', (_name, classes) => {
+    // A caller's `absolute`/`fixed`/`sticky` must never depend on Tailwind's
+    // class order (`.relative` is emitted after `.absolute`).
+    expect(bareRelative(classes)).toEqual([])
+  })
+
+  it('keeps a caller’s absolute placement as the only position on a control', () => {
+    render(
+      <>
+        <Button className="absolute top-0 right-0">Close</Button>
+        <IconButton label="Back" icon={<span>‹</span>} className="fixed top-4 left-4" />
+        <Chip tone="rewatch" className="absolute top-2 left-2">
+          Rewatch
+        </Chip>
+      </>,
+    )
+
+    expect(bareRelative(screen.getByRole('button', { name: 'Close' }).className)).toEqual([
+      'absolute',
+    ])
+    expect(bareRelative(screen.getByRole('button', { name: 'Back' }).className)).toEqual(['fixed'])
+    expect(bareRelative(screen.getByText('Rewatch').className)).toEqual(['absolute'])
+  })
+
+  it('keeps the rail’s edge arrows absolutely placed over the strip', () => {
+    for (const prop of ['scrollWidth', 'clientWidth', 'scrollLeft'] as const) {
+      Object.defineProperty(HTMLElement.prototype, prop, {
+        configurable: true,
+        writable: true,
+        value: { scrollWidth: 2000, clientWidth: 600, scrollLeft: 700 }[prop],
+      })
+    }
+    render(
+      <Rail title="Ready to watch">
+        <article>Frieren</article>
+      </Rail>,
+    )
+
+    for (const name of ['Scroll left', 'Scroll right']) {
+      expect(bareRelative(screen.getByRole('button', { name }).className)).toEqual(['absolute'])
+    }
+    for (const prop of ['scrollWidth', 'clientWidth', 'scrollLeft']) {
+      Reflect.deleteProperty(HTMLElement.prototype, prop)
+    }
+  })
+
+  it('lets a page place a progress bar or a segmented control itself', () => {
+    withMotion(
+      <>
+        <ProgressBar value={0.5} label="Watched" className="absolute inset-x-0 bottom-0" />
+        <Segmented
+          label="Cour"
+          value="c1"
+          onChange={vi.fn()}
+          options={COURS}
+          className="sticky top-0"
+        />
+      </>,
+    )
+
+    expect(bareRelative(screen.getByRole('progressbar').className)).toEqual(['absolute'])
+    expect(bareRelative(screen.getByRole('group', { name: 'Cour' }).className)).toEqual(['sticky'])
   })
 })
