@@ -13,6 +13,8 @@ import {
   inputClass,
   Skeleton,
   type ChipTone,
+  PAGE_TITLE,
+  SECTION_TITLE,
 } from '@/components/ui'
 import {
   formatMalDate,
@@ -60,8 +62,7 @@ const glassButtonClass = buttonClass('secondary', undefined, { size: 'md' })
 const connectButtonClass = buttonClass('primary')
 
 /** The page title, in the redesign's display type (as on My List and Browse). */
-const TITLE_CLASS =
-  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+const TITLE_CLASS = PAGE_TITLE
 
 /** The quiet surface the account panel and the log sit on. */
 const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'
@@ -420,9 +421,7 @@ function WriteLog() {
   return (
     <section className="mt-14">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
-          Write log
-        </h2>
+        <h2 className={SECTION_TITLE}>Write log</h2>
         <select
           aria-label="Filter writes"
           value={filter}

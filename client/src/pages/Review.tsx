@@ -16,6 +16,8 @@ import {
   rowClass,
   Skeleton,
   Stagger,
+  PAGE_TITLE,
+  SECTION_TITLE,
 } from '@/components/ui'
 import { useEntrance } from '@/lib/entrance'
 import { isSearchable, summaryLine, type AnimeSummary } from '@/lib/anime'
@@ -91,8 +93,7 @@ const SMALL_BUTTON = { variant: 'secondary', size: 'sm', className: 'shrink-0' }
 const cardClass = cx(CARD_CLASS, 'p-5 text-text sm:p-6')
 
 /** The page title, in the redesign's display type (as on My List and Browse). */
-const TITLE_CLASS =
-  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+const TITLE_CLASS = PAGE_TITLE
 
 /** The small uppercase label over a part of a card, as `Eyebrow` draws it. */
 const LABEL_EYEBROW = 'block text-[12px] font-semibold tracking-[0.1em] text-muted uppercase'
@@ -757,10 +758,7 @@ function SeasonPacks({ onDone }: { onDone: (message: string) => void }) {
       aria-labelledby="season-packs-heading"
       className="mt-8"
     >
-      <h2
-        id="season-packs-heading"
-        className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text"
-      >
+      <h2 id="season-packs-heading" className={SECTION_TITLE}>
         Season packs ({String(packs.length)})
       </h2>
       <p className="mt-2 max-w-[66ch] text-[14px] leading-[1.6] text-soft">{PACKS_EXPLANATION}</p>

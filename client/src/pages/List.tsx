@@ -1,6 +1,15 @@
 import { useSearchParams } from 'react-router-dom'
 import { ErrorState } from '@/components/ErrorState'
-import { Artwork, Chip, EmptyState, ProgressBar, Row, Skeleton, Stagger } from '@/components/ui'
+import {
+  Artwork,
+  Chip,
+  EmptyState,
+  ProgressBar,
+  Row,
+  Skeleton,
+  Stagger,
+  PAGE_TITLE,
+} from '@/components/ui'
 import {
   isListStatus,
   keyVisual,
@@ -183,9 +192,7 @@ export function List() {
 
   return (
     <section>
-      <h1 className="font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
-        My List
-      </h1>
+      <h1 className={PAGE_TITLE}>My List</h1>
       <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{LEDE}</p>
 
       <div role="group" aria-label="List status" className="mt-7 flex flex-wrap gap-2.5">

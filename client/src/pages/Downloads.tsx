@@ -12,6 +12,7 @@ import {
   ProgressBar,
   Stagger,
   type ChipTone,
+  PAGE_TITLE,
 } from '@/components/ui'
 import { useMe } from '@/lib/auth'
 import { formatSize } from '@/lib/review'
@@ -120,8 +121,7 @@ const STATE_TONE: Record<DownloadRecord['state'], ChipTone> = {
 }
 
 /** The page title, in the redesign's display type (as on My List and Browse). */
-const TITLE_CLASS =
-  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+const TITLE_CLASS = PAGE_TITLE
 
 /** The quiet surface every block on this page sits on. */
 const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'

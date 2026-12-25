@@ -11,6 +11,7 @@ import {
   POSTER_GRID,
   Skeleton,
   Stagger,
+  PAGE_TITLE,
 } from '@/components/ui'
 import { catalogErrorMessage, isSearchable, useAnimeSearch, type AnimeSummary } from '@/lib/anime'
 import { useEntrance } from '@/lib/entrance'
@@ -154,9 +155,7 @@ export function Search() {
 
   return (
     <section>
-      <h1 className="font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
-        Browse
-      </h1>
+      <h1 className={PAGE_TITLE}>Browse</h1>
       <p className="mt-3 max-w-[66ch] text-[15px] leading-[1.6] text-soft">{lede}</p>
 
       <div className="mt-7 flex flex-wrap items-center gap-2.5">

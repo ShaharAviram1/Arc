@@ -15,6 +15,8 @@ import {
   LABEL_CLASS,
   rowClass,
   Stagger,
+  PAGE_TITLE,
+  SECTION_TITLE,
 } from '@/components/ui'
 import { summaryLine } from '@/lib/anime'
 import { useMe } from '@/lib/auth'
@@ -57,12 +59,10 @@ const RUNNING_LABEL = 'Finding picks…'
 const textareaClass = inputClass('mt-2 h-auto w-full resize-y py-2.5 leading-relaxed')
 
 /** The page title, in the redesign's display type. */
-const TITLE_CLASS =
-  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+const TITLE_CLASS = PAGE_TITLE
 
 /** A section heading under the title (the rails' Sora 22px). */
-const SECTION_CLASS =
-  'font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text'
+const SECTION_CLASS = SECTION_TITLE
 
 /** The quiet surface a pick and the mood form sit on. */
 const PANEL_CLASS = 'rounded-card border-[0.5px] border-hairline bg-surface'

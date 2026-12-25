@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Field, FormError } from '@/components/AuthShell'
-import { buttonClass, CARD_CLASS, cx } from '@/components/ui'
+import { buttonClass, CARD_CLASS, cx, PAGE_TITLE } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import {
   asSentence,
@@ -126,10 +126,8 @@ export function Account() {
     problem?.field === field ? 'account-error' : null
 
   return (
-    <section className="mx-auto max-w-5xl">
-      <h1 className="font-display text-[40px] leading-[1.08] font-semibold tracking-[-0.028em] text-text">
-        Account
-      </h1>
+    <section>
+      <h1 className={PAGE_TITLE}>Account</h1>
       {me ? <p className="mt-2 text-[16px] text-soft">Signed in as {me.email}</p> : null}
 
       <div className={cx(CARD_CLASS, 'mt-8 max-w-[440px] p-7')}>

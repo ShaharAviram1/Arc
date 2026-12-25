@@ -1,6 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Artwork, CARD_CLASS, Chip, cx, FOCUS_RING, Stagger, type ChipTone } from '@/components/ui'
+import {
+  Artwork,
+  CARD_CLASS,
+  Chip,
+  cx,
+  FOCUS_RING,
+  Stagger,
+  type ChipTone,
+  SECTION_TITLE,
+} from '@/components/ui'
 import { keyVisual } from '@/lib/anime'
 import { WEEKDAY_LABELS } from '@/lib/schedule'
 import {
@@ -103,9 +112,7 @@ export function AiringList({ rows, held, enter, action }: AiringListProps) {
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text">
-          {AIRING_TITLE}
-        </h2>
+        <h2 className={SECTION_TITLE}>{AIRING_TITLE}</h2>
         {action}
       </div>
       <Stagger

@@ -1,6 +1,14 @@
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
-import { CARD_CLASS, Chip, cx, FOCUS_RING, ProgressBar, Stagger } from '@/components/ui'
+import {
+  CARD_CLASS,
+  Chip,
+  cx,
+  FOCUS_RING,
+  ProgressBar,
+  Stagger,
+  SECTION_TITLE,
+} from '@/components/ui'
 import { arrivingPhase, type ArrivingEntry, type OpenCount } from '@/lib/schedule'
 
 /** The panel's heading, and the region's name. */
@@ -121,10 +129,7 @@ export function ArrivingPanel({ entries, demand, keep, enter }: ArrivingPanelPro
 
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
-      <h2
-        id={headingId}
-        className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text"
-      >
+      <h2 id={headingId} className={SECTION_TITLE}>
         {ARRIVING_TITLE}
       </h2>
       <div className={cx('flex flex-col gap-[18px] p-5', CARD_CLASS)}>

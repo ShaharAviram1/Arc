@@ -12,6 +12,7 @@ import {
   FIELD_ERROR_CLASS,
   FOCUS_RING,
   GLASS_CIRCLE,
+  PAGE_TITLE,
 } from '@/components/ui'
 import { catalogErrorMessage } from '@/lib/anime'
 import { authErrorMessage, timezoneOptions, useUpdateTimezone } from '@/lib/auth'
@@ -671,9 +672,7 @@ export function Schedule() {
     <section className="mx-auto max-w-[110rem]">
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="min-w-0">
-          <h1 className="font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text">
-            Schedule
-          </h1>
+          <h1 className={PAGE_TITLE}>Schedule</h1>
           {data === undefined ? null : (
             <>
               <p className="mt-2.5 font-display text-[16px] font-semibold text-soft">

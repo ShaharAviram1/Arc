@@ -33,6 +33,16 @@ export const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 /**
+ * The one heading scale (Sora): a page's title, then a section's. A hero's
+ * title is the only larger type; dialogs and cards use their own smaller
+ * line. Callers add margins, never another size.
+ */
+export const PAGE_TITLE =
+  'font-display text-[clamp(30px,5vw,40px)] leading-[1.06] font-bold tracking-[-0.02em] text-text'
+export const SECTION_TITLE =
+  'font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-text'
+
+/**
  * The poster grid (Search's results, and `Skeleton`'s `grid` shape while they
  * load): as many 150px-or-wider columns as fit, 172px from `sm`.
  */

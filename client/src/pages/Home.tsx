@@ -16,6 +16,7 @@ import {
   PosterCard,
   Rail,
   Skeleton,
+  PAGE_TITLE,
 } from '@/components/ui'
 import {
   catalogErrorMessage,
@@ -1111,9 +1112,7 @@ export function Home() {
       ) : (
         // With no hero the page has to start with something, and a frame's
         // worth of blank space is not it.
-        <h1 className="font-display text-[clamp(26px,4.5vw,34px)] leading-tight font-bold tracking-[-0.02em] text-text">
-          Home
-        </h1>
+        <h1 className={PAGE_TITLE}>Home</h1>
       )}
 
       {blocks.length === 0 && !hasHero ? (

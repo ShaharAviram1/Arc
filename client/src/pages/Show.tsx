@@ -30,6 +30,8 @@ import {
   Stagger,
   useKnownAspect,
   type ChipTone,
+  PAGE_TITLE,
+  SECTION_TITLE,
 } from '@/components/ui'
 import {
   adminErrorMessage,
@@ -1562,7 +1564,7 @@ function Episodes({
   return (
     <section className={cx('flex flex-col gap-4', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-[22px] leading-tight font-semibold text-text">Episodes</h2>
+        <h2 className={SECTION_TITLE}>Episodes</h2>
         {/* The one control on this page a viewer never sees (FR-A3, M16). */}
         {isAdmin ? <OverrideControl anime={anime} /> : null}
       </div>
@@ -1883,7 +1885,7 @@ function MadeBy({ anime }: { anime: AnimeDetail }) {
 
   return (
     <section className="mt-14 max-w-[720px]">
-      <h2 className="font-display text-[22px] leading-tight font-semibold text-text">Made by</h2>
+      <h2 className={SECTION_TITLE}>Made by</h2>
       <div className={cx(CARD_CLASS, 'mt-4 flex flex-col px-5')}>
         {rows.map((credit) => (
           <div
@@ -2351,9 +2353,7 @@ export function Show() {
 function NotFoundState() {
   return (
     <section className="max-w-[74ch]">
-      <h1 className="font-display text-[40px] leading-[1.08] font-bold tracking-[-0.02em] text-text">
-        Show not found
-      </h1>
+      <h1 className={PAGE_TITLE}>Show not found</h1>
       <p className="mt-4 text-[16px] leading-[1.55] text-soft">Arc has no anime with that id.</p>
       <Link className={buttonClass('secondary', 'mt-7')} to="/search">
         Back to search
