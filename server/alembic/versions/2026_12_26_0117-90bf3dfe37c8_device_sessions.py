@@ -11,8 +11,9 @@ the native app.
   real sign-in time was never recorded.
 * ``ref`` — a random public handle, so the sessions list and the revoke routes
   never show or take the id (which is the token's hash). Existing rows are
-  backfilled with 128 random bits from ``gen_random_uuid()`` as 32 hex
-  characters, the same shape the application generates.
+  backfilled from ``gen_random_uuid()`` as 32 hex characters (122 random
+  bits: a version-4 UUID fixes 6 of its 128), the same shape the application
+  generates.
 * A unique index on ``(user_id, device_id)``: one device session per device
   (NULLs are distinct, so browser rows never collide), and the index every
   "this user's sessions" lookup uses.
