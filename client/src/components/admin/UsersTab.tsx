@@ -318,7 +318,7 @@ function InviteDelivery({ invite }: { invite: InviteRow }) {
     )
   }
   return (
-    <span className="flex max-w-[22rem] flex-col items-start gap-1">
+    <span className="flex max-w-[22rem] min-w-[15rem] flex-col items-start gap-1">
       <Pill tone="warn">not sent</Pill>
       <span className="text-[12px] leading-[1.45] text-soft">{INVITE_NOT_SENT_HINT}</span>
     </span>
