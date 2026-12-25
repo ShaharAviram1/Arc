@@ -128,9 +128,9 @@ LIVE_CLEANUP = (
 )
 
 EMAIL_CLEANUP = (
-    "The send is abandoned (a message already handed to the mail server may still "
-    "arrive); Retry sends it again, and a link it carries is minted afresh, so an "
-    "earlier one stops working."
+    "The send is abandoned. A message already handed to the mail server may still "
+    "arrive, and its link stays valid until the job runs again; Retry sends a fresh "
+    "link, which makes that earlier one stop working."
 )
 
 MAL_WRITE_REASON = (
