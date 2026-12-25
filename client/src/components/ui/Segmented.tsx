@@ -1,3 +1,5 @@
+import { useRef, type KeyboardEvent } from 'react'
+import { INDICATOR_ITEM, SlidingIndicator } from '@/components/ui/SlidingIndicator'
 import { cx } from '@/components/ui/styles'
 
 export interface SegmentedOption<T extends string> {
@@ -13,56 +15,118 @@ export interface SegmentedProps<T extends string> {
   options: readonly SegmentedOption<T>[]
   value: T
   onChange: (value: T) => void
+  /** `md` 44px segments (default); `sm` 36px, 44 under a finger (the Show page's season switch). */
+  size?: 'sm' | 'md'
   className?: string
 }
 
+/** A delayed, instant colour swap: `transition-duration: 0`, so nothing is interpolated. */
+const INK_SWAP = 'transition-[color] duration-0 delay-[120ms]'
+
+/** Arrow keys, Home and End: the index a key moves to, or `null` for any other key. */
+function nextIndex(key: string, current: number, count: number): number | null {
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return (current + 1) % count
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return (current - 1 + count) % count
+    case 'Home':
+      return 0
+    case 'End':
+      return count - 1
+    default:
+      return null
+  }
+}
+
 /**
- * A segmented control: the cour selector on Show, the tabs on Review and
- * Admin.
+ * A segmented control: the season selector on Show, the tabs on Review.
  *
  * Buttons with `aria-pressed` in a labelled group rather than a radio group,
  * because these are filters over content already on the page, not a value
- * being entered into a form. Every button is 44px tall — the design has no
- * exceptions to that anywhere.
+ * being entered into a form. One tab stop: the chosen segment is in the tab
+ * order, and the arrow keys (Home, End) choose and focus a neighbour.
+ *
+ * The chosen segment wears the light pill (light fill, ground ink), which
+ * slides from segment to segment (`SlidingIndicator`). Where nothing can be
+ * measured the chosen segment draws its own fill instead.
  */
 export function Segmented<T extends string>({
   label,
   options,
   value,
   onChange,
+  size = 'md',
   className,
 }: SegmentedProps<T>) {
+  const group = useRef<HTMLDivElement | null>(null)
+  const activeIndex = options.findIndex((option) => option.value === value)
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = nextIndex(event.key, index, options.length)
+    if (next === null) return
+    event.preventDefault()
+    const option = options[next]
+    if (option === undefined) return
+    group.current?.querySelectorAll<HTMLButtonElement>(`[${INDICATOR_ITEM}]`)[next]?.focus()
+    if (option.value !== value) onChange(option.value)
+  }
+
   return (
     <div
+      ref={group}
       role="group"
       aria-label={label}
       className={cx(
-        'inline-flex max-w-full gap-0.5 overflow-x-auto rounded-segmented bg-[var(--arc-nav-active)] p-0.5',
+        'group/segmented relative inline-flex max-w-full gap-1 overflow-x-auto rounded-full border-[0.5px] border-hairline-strong bg-surface p-1',
         'no-scrollbar',
         className,
       )}
     >
-      {options.map((option) => {
-        const active = option.value === value
+      <SlidingIndicator
+        container={group}
+        active={activeIndex}
+        className="rounded-full bg-text shadow-[0_2px_10px_rgba(0,0,0,0.25)]"
+      />
+      {options.map((option, index) => {
+        const active = index === activeIndex
         return (
           <button
             key={option.value}
             type="button"
             aria-pressed={active}
+            tabIndex={active || (activeIndex === -1 && index === 0) ? 0 : -1}
+            data-indicator-item=""
             onClick={() => {
               onChange(option.value)
             }}
+            onKeyDown={(event) => {
+              onKeyDown(event, index)
+            }}
             className={cx(
-              'inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-segment px-[18px] text-[15px] transition-colors duration-200',
+              'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full',
+              size === 'sm'
+                ? 'h-9 px-[14px] text-[14px] pointer-coarse:h-11'
+                : 'h-11 px-[18px] text-[15px]',
+              // The ink swaps (no interpolation) once the sliding pill is
+              // mostly under the label, so dark ink never sits on the ground.
+              INK_SWAP,
               active
-                ? 'bg-[rgba(255,255,255,0.18)] font-semibold text-[var(--arc-text)]'
-                : 'text-[var(--arc-text-muted)] hover:text-[var(--arc-text)]',
-              'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--arc-focus)]',
+                ? 'bg-text font-semibold text-ground group-data-[indicator-measured]/segmented:bg-transparent'
+                : 'font-medium text-soft hover:text-text',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--arc-focus)]',
             )}
           >
             {option.label}
             {option.hint === undefined ? null : (
-              <span className="text-[13px] tabular-nums text-[var(--arc-text-muted)]">
+              <span
+                className={cx(
+                  'text-[13px] tabular-nums',
+                  active ? 'text-[rgba(10,15,13,0.6)]' : 'text-muted',
+                )}
+              >
                 {option.hint}
               </span>
             )}
