@@ -282,7 +282,7 @@ def test_settings_are_seeded(pg_engine: AsyncEngine, test_database_url: str) -> 
     seeded = _fetch_settings(test_database_url)
 
     assert seeded == dict(DEFAULT_SETTINGS)
-    assert len(seeded) == 23
+    assert len(seeded) == 24
     # max_transcodes is env-only (arc.config), never a row here.
     assert "max_transcodes" not in seeded
     # The values the spec names explicitly (FR-A1, FR-A3, FR-T1, FR-T2).
@@ -327,6 +327,8 @@ def test_settings_are_seeded(pg_engine: AsyncEngine, test_database_url: str) -> 
     # leftover sweep starting dry.
     assert seeded["demand_max_open"] == 3
     assert seeded["batch_sweep_dry_run"] is True
+    # And M22's open-keep cap (FR-A17): five episodes kept for a device.
+    assert seeded["keep_max_open"] == 5
 
 
 def test_the_history_is_one_squashed_root_and_a_straight_chain(test_database_url: str) -> None:
@@ -966,10 +968,12 @@ def _m21_state(url: str) -> tuple[bool, ...]:
 
 
 def test_the_m21_revisions_are_the_head_and_a_straight_chain(test_database_url: str) -> None:
-    """M21's chain is straight, M22's job control (T4) sits directly on it, and
-    T5's password resets on that."""
+    """M21's chain is straight, M22's job control (T4) sits directly on it,
+    T5's password resets on that and T6's ``wants.kept_at`` on that."""
     script = ScriptDirectory.from_config(alembic_config(test_database_url))
-    assert script.get_current_head() == M22_PASSWORD_RESETS
+    assert script.get_current_head() == M22_KEPT_AT
+    kept = script.get_revision(M22_KEPT_AT)
+    assert kept is not None and kept.down_revision == M22_PASSWORD_RESETS
     resets = script.get_revision(M22_PASSWORD_RESETS)
     assert resets is not None and resets.down_revision == M22_JOB_CONTROL
     job_control = script.get_revision(M22_JOB_CONTROL)
@@ -1292,6 +1296,43 @@ def test_the_password_reset_revision_goes_up_and_down(
         assert _password_reset_state(test_database_url) == ({}, None, None, None, None, None)
         command.upgrade(config, M22_PASSWORD_RESETS)
         assert _password_reset_state(test_database_url) == up
+        # The models describe head, not this revision: diff once at head.
+        command.upgrade(config, "head")
         assert _diff(test_database_url) == []
     finally:
+        command.upgrade(config, "head")
+
+
+# --- M22 T6: wants.kept_at and keep_max_open (spec FR-A17) -------------------
+
+M22_KEPT_AT = "658851e3b349"
+
+
+def _kept_at_state(url: str) -> tuple[Any, ...]:
+    return (_column(url, "wants", "kept_at"), _fetch_settings(url).get("keep_max_open"))
+
+
+def test_the_kept_at_revision_goes_up_and_down(
+    pg_engine: AsyncEngine, test_database_url: str
+) -> None:
+    """``wants.kept_at`` (nullable timestamptz) and the ``keep_max_open`` seed;
+    reversible, a value set by hand survives a re-run of the seed, and the
+    models agree with the result."""
+    config = alembic_config(test_database_url)
+    up = (("timestamp with time zone", "YES"), 5)
+    assert _kept_at_state(test_database_url) == up
+    try:
+        command.downgrade(config, M22_PASSWORD_RESETS)
+        assert _kept_at_state(test_database_url) == (None, None)
+        _execute(
+            test_database_url,
+            "INSERT INTO settings (key, value) VALUES ('keep_max_open', '9'::jsonb)",
+        )
+        command.upgrade(config, M22_KEPT_AT)
+        assert _kept_at_state(test_database_url) == (("timestamp with time zone", "YES"), 9)
+        assert _diff(test_database_url) == []
+    finally:
+        _execute(
+            test_database_url, "UPDATE settings SET value = '5'::jsonb WHERE key = 'keep_max_open'"
+        )
         command.upgrade(config, "head")

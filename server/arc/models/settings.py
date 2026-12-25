@@ -51,6 +51,10 @@ DEFAULT_SETTINGS: Final[MappingProxyType[str, Any]] = MappingProxyType(
         # the cap, like K above; three lets a user line up a few without one
         # person's clicking taking every download slot.
         "demand_max_open": 3,
+        # How many episodes one user may have asked to keep on a device while
+        # the server lacked them (FR-A17, M22: Keep offline on an episode that
+        # is not ready). 0 removes the cap; counted apart from the demands.
+        "keep_max_open": 5,
         # G — grace days before files are deleted (FR-T1).
         "grace_days_g": 7,
         # D — days a ready episode may sit unwatched before the want is

@@ -43,6 +43,7 @@ from arc.models import (
 from arc.services.acquisition.demand import OpenDemand
 from arc.services.acquisition.demand_gate import DemandGate
 from arc.services.acquisition.dormancy import is_dormant
+from arc.services.acquisition.keep import KeepGate
 from arc.services.acquisition.wants import SlotView
 from arc.services.catalog import preferred_title
 from arc.services.catalog.airing import (
@@ -685,6 +686,11 @@ class EpisodeOut(BaseModel):
     #: and not finished since the last press. The row reads "Fetching on
     #: request" with a ✕ that withdraws it. Show page only.
     demanded: bool = False
+    #: The caller has an **open** keep on this episode (FR-A17, M22): Keep
+    #: offline pressed while it was not ready, and no device of theirs has
+    #: reported holding it since, nor have they finished it. The row's button
+    #: reads "Arc is fetching this episode". Show page only.
+    kept: bool = False
     #: The live torrent has fewer seeders than ``min_seeders_warn`` (FR-A16):
     #: the row says "Few seeders (2)" and offers the show pin (FR-T8), because
     #: a thin swarm is the one that will not be there for a re-fetch. Only the
@@ -726,6 +732,7 @@ class EpisodeOut(BaseModel):
         demanded: bool = False,
         live_playable: bool = False,
         awaiting_pick: bool = False,
+        kept: bool = False,
     ) -> EpisodeOut:
         """``boundary`` is the list's :func:`aired_through`; see that module.
 
@@ -789,6 +796,7 @@ class EpisodeOut(BaseModel):
             wanted_by_me=wanted_by_me,
             fetchable=fetchable and aired and episode.state is not EpisodeState.READY,
             demanded=demanded,
+            kept=kept,
             few_seeders=few_seeders(release, min_seeders_warn),
             seeders=release.live_seeders if release is not None else None,
             live_playable=live_playable and episode.state is not EpisodeState.READY,
@@ -900,6 +908,35 @@ class ShowDemandOut(BaseModel):
 
     @classmethod
     def build(cls, gate: DemandGate) -> ShowDemandOut:
+        refused = gate.refusal()
+        return cls(
+            open=[OpenDemandOut.build(found) for found in gate.open],
+            max=gate.max_open,
+            refusal=(
+                DemandRefusalOut(code=refused.code, message=refused.message)
+                if refused is not None
+                else None
+            ),
+        )
+
+
+class ShowKeepOut(BaseModel):
+    """``AnimeDetail.keep``: where the caller stands with Keep offline (FR-A17, M22).
+
+    ``open`` is every open keep of the caller's (any show, oldest press first),
+    ``max`` is ``keep_max_open`` (0 = no cap) and ``refusal`` the first refusal
+    a press on a not-ready row would get now, in the keep's order:
+    ``keep_cap`` (a row not already ``kept``), ``acquisition_paused``,
+    ``storage_held`` (each only for a row that still has to be fetched). The
+    client must still handle the ``POST``'s 409, as for the demand.
+    """
+
+    open: list[OpenDemandOut] = Field(default_factory=list)
+    max: int = 0
+    refusal: DemandRefusalOut | None = None
+
+    @classmethod
+    def build(cls, gate: KeepGate) -> ShowKeepOut:
         refused = gate.refusal()
         return cls(
             open=[OpenDemandOut.build(found) for found in gate.open],
@@ -1121,6 +1158,9 @@ class AnimeDetail(AnimeCore):
     #: The caller's open demands, ``demand_max_open`` and the refusal a click
     #: on this page would get now (FR-A14, M21; :class:`ShowDemandOut`).
     demand: ShowDemandOut = Field(default_factory=ShowDemandOut)
+    #: The caller's open keeps, ``keep_max_open`` and the refusal a Keep
+    #: offline press on a not-ready row would get now (FR-A17, M22).
+    keep: ShowKeepOut = Field(default_factory=ShowKeepOut)
     #: The caller's open rewatch pass on this show, or null (FR-W7, M21).
     #: While it is set the episodes' ``watched``/``watched_source`` are the
     #: pass's: finished since ``started_at``, and the list's progress counts
@@ -1169,6 +1209,7 @@ class AnimeDetail(AnimeCore):
         pinned: bool = False,
         min_seeders_warn: int = 0,
         demand: DemandGate | None = None,
+        keep: KeepGate | None = None,
         rewatch: RewatchSummary | None = None,
         live_playable: frozenset[int] = frozenset(),
         awaiting_pick: frozenset[int] = frozenset(),
@@ -1184,6 +1225,7 @@ class AnimeDetail(AnimeCore):
             else (list_entry.progress if list_entry is not None else 0)
         )
         demanded = demand.open_ids if demand is not None else frozenset[int]()
+        kept = keep.open_ids if keep is not None else frozenset[int]()
         raw_relations = [raw for raw in (anime.relations or []) if isinstance(raw, dict)]
         boundary = aired_through(
             episodes,
@@ -1230,6 +1272,7 @@ class AnimeDetail(AnimeCore):
             list_entry=_entry_out(list_entry, mal_sync, anime_status=anime.status, slots=slots),
             sample=None,
             demand=ShowDemandOut.build(demand) if demand is not None else ShowDemandOut(),
+            keep=ShowKeepOut.build(keep) if keep is not None else ShowKeepOut(),
             rewatch=RewatchOut.build(rewatch) if rewatch is not None else None,
             trip=trip,
             trip_limits=trip_limits
@@ -1262,6 +1305,7 @@ class AnimeDetail(AnimeCore):
                     # Aired ∧ not ready, which ``from_episode`` decides (M21).
                     fetchable=True,
                     demanded=episode.id in demanded,
+                    kept=episode.id in kept,
                     live_playable=episode.id in live_playable,
                     awaiting_pick=episode.id in awaiting_pick,
                 )
@@ -1302,6 +1346,7 @@ __all__ = [
     "SampleOut",
     "SearchPage",
     "ShowDemandOut",
+    "ShowKeepOut",
     "TitleOut",
     "WaitingReason",
     "aired_through",

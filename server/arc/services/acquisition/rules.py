@@ -87,6 +87,13 @@ DEMAND_MAX_OPEN_KEY: Final[str] = "demand_max_open"
 #: already a whole cour; past that the honest setting is 0.
 MAX_DEMAND_MAX_OPEN: Final[int] = 20
 
+#: How many episodes one user may have asked to keep on a device while the
+#: server lacked them (FR-A17, M22). 0 is no cap, like :data:`DEMAND_MAX_OPEN_KEY`.
+KEEP_MAX_OPEN_KEY: Final[str] = "keep_max_open"
+
+#: Ceiling on the open-keep cap, the same as the demand's.
+MAX_KEEP_MAX_OPEN: Final[int] = 20
+
 #: The kill switch. While it is true :func:`compute_wants` does nothing at all
 #: and every ``search_release`` requeues itself untouched, so nothing new is
 #: asked of Nyaa or qBittorrent and no episode changes state. Deliberately
@@ -273,6 +280,15 @@ async def demand_max_open(session: AsyncSession) -> int:
     """
     stored = (await _values(session, [DEMAND_MAX_OPEN_KEY])).get(DEMAND_MAX_OPEN_KEY)
     return _whole_number(stored, key=DEMAND_MAX_OPEN_KEY, ceiling=MAX_DEMAND_MAX_OPEN)
+
+
+async def keep_max_open(session: AsyncSession) -> int:
+    """How many open keeps one user may have at once (FR-A17, M22).
+
+    Lenient and clamped like :func:`demand_max_open`; 0 means *no cap*.
+    """
+    stored = (await _values(session, [KEEP_MAX_OPEN_KEY])).get(KEEP_MAX_OPEN_KEY)
+    return _whole_number(stored, key=KEEP_MAX_OPEN_KEY, ceiling=MAX_KEEP_MAX_OPEN)
 
 
 async def look_ahead_slow(session: AsyncSession) -> int:
@@ -562,10 +578,12 @@ __all__ = [
     "BATCH_PREFER_RATIO_KEY",
     "BYTES_PER_GB",
     "DEMAND_MAX_OPEN_KEY",
+    "KEEP_MAX_OPEN_KEY",
     "LOOK_AHEAD_KEY",
     "LOOK_AHEAD_SLOW_KEY",
     "MAX_BATCH_PREFER_RATIO",
     "MAX_DEMAND_MAX_OPEN",
+    "MAX_KEEP_MAX_OPEN",
     "MAX_LOOK_AHEAD",
     "MAX_MIN_FREE_GB",
     "MAX_MIN_SEEDERS_WARN",
@@ -583,6 +601,7 @@ __all__ = [
     "batch_fallback",
     "batch_prefer_ratio",
     "demand_max_open",
+    "keep_max_open",
     "is_paused",
     "is_storage_held",
     "load_rules",

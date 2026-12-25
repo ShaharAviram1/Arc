@@ -26,6 +26,7 @@ from arc.api import (
     home,
     invites,
     jobs,
+    keeps,
     mal,
     manual_release,
     media,
@@ -241,6 +242,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(retention.router)
     app.include_router(media.router)
     app.include_router(offline_copies.router)
+    app.include_router(keeps.router)
     app.include_router(pins.router)
     app.include_router(rewatch.router)
     app.include_router(trips.router)

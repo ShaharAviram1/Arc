@@ -62,6 +62,7 @@ from arc.services.acquisition.names import enqueue_compute_wants as queue_wants
 from arc.services.acquisition.rules import (
     MAX_BATCH_PREFER_RATIO,
     MAX_DEMAND_MAX_OPEN,
+    MAX_KEEP_MAX_OPEN,
     MAX_LOOK_AHEAD,
     MAX_MIN_FREE_GB,
     MAX_MIN_SEEDERS_WARN,
@@ -234,6 +235,9 @@ _VALIDATORS: Final[dict[str, Any]] = {
     # Episodes one user may have fetching on request at once (FR-A14, M21).
     # 0 is legal and means *no cap*, as for K; the ceiling is the reader's.
     "demand_max_open": lambda value: _bounded_int(value, low=0, high=MAX_DEMAND_MAX_OPEN),
+    # Episodes one user may have asked to keep on a device while the server
+    # lacked them (FR-A17, M22). 0 is legal and means *no cap*.
+    "keep_max_open": lambda value: _bounded_int(value, low=0, high=MAX_KEEP_MAX_OPEN),
     "grace_days_g": lambda value: _bounded_int(value, low=0, high=MAX_DAYS),
     "unwatched_days_d": lambda value: _bounded_int(value, low=0, high=MAX_DAYS),
     # Hours after the last completion before a watched episode's files go

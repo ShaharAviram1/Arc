@@ -104,6 +104,7 @@ from arc.services.acquisition.wants import (
     STARTABLE,
     cancel_if_unwanted,
     enqueue_cancel,
+    keep_is_open,
     lock_wants,
     release_if_unwanted,
     start_search,
@@ -210,7 +211,7 @@ async def open_demands(session: AsyncSession, user_id: int) -> list[OpenDemand]:
     ]
 
 
-async def _aired(session: AsyncSession, episode: Episode, *, now: datetime) -> bool:
+async def episode_aired(session: AsyncSession, episode: Episode, *, now: datetime) -> bool:
     """Whether ``episode`` has aired, by the catalogue's rule (an announced show never has)."""
     anime = await session.get(Anime, episode.anime_id)
     if anime is None:
@@ -271,7 +272,7 @@ async def demand(
     # One at a time with the reconciler (and with another demand): see
     # :func:`~arc.services.acquisition.wants.lock_wants`.
     await lock_wants(session)
-    if not await _aired(session, episode, now=now):
+    if not await episode_aired(session, episode, now=now):
         raise DemandRefused(NOT_AIRED, NOT_AIRED_MESSAGE)
     opened = await open_demands(session, user_id)
     if all(found.episode_id != episode.id for found in opened):
@@ -306,7 +307,7 @@ async def demand(
     started, _ = await start_search(
         session, episode, now=now, retry_now=True, priority=DEMAND_PRIORITY
     )
-    await _raise_queued_search(session, episode.id)
+    await raise_queued_search(session, episode.id)
 
     topped = False
     if episode.state is EpisodeState.DOWNLOADING:
@@ -357,9 +358,9 @@ async def withdraw(session: AsyncSession, *, user_id: int, episode_id: int, now:
     the user follows still want this episode now?**
 
     * Yes — an admitted window, walk or pass, a halfway prefetch, a pending
-      trip episode: the row stays live and becomes an ordinary want in place.
-      Nothing is released or cancelled, so a download the window wants runs
-      on.
+      trip episode, a keep of theirs on it (FR-A17): the row stays live and
+      becomes an ordinary want in place. Nothing is released or cancelled,
+      so a download the window wants runs on.
     * No — an unfollowed show, an episode outside every window, a show the
       slot cap holds: the row is **shelved** at once
       (:data:`~arc.services.acquisition.wants.REASON_WITHDRAWN`) and the
@@ -396,8 +397,15 @@ async def withdraw(session: AsyncSession, *, user_id: int, episode_id: int, now:
         )
         .limit(1)
     )
-    followed = on_trip is not None or (
-        (user_id, episode_id) in (await user_plan(session, user_id, now=now)).desired
+    # An open keep on the same row (FR-A17, M22) is the user still asking: the
+    # row stays live as that, and the reconciler ends the keep on its own terms.
+    # Open by the one shared definition: a satisfied, finished or stale keep
+    # still carrying ``kept_at`` is not one.
+    kept = await keep_is_open(session, user_id, episode_id, now=now)
+    followed = (
+        kept
+        or on_trip is not None
+        or (user_id, episode_id) in (await user_plan(session, user_id, now=now)).desired
     )
     want.demanded_at = None
     cancelled = False
@@ -473,7 +481,7 @@ async def _start_live(
     return True, None
 
 
-async def _raise_queued_search(session: AsyncSession, episode_id: int) -> None:
+async def raise_queued_search(session: AsyncSession, episode_id: int) -> None:
     """Move a search still waiting in the queue up to :data:`DEMAND_PRIORITY`.
 
     ``enqueue``'s dedupe hands back an existing row as it stands, so a search
@@ -500,6 +508,8 @@ __all__ = [
     "OpenDemand",
     "demand",
     "demand_cap_message",
+    "episode_aired",
     "open_demands",
+    "raise_queued_search",
     "withdraw",
 ]

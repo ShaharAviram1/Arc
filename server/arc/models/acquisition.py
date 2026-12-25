@@ -133,6 +133,15 @@ class Want(Base):
     #: (FR-A10), and it never occupies a slot. Null for every other want; it
     #: goes with the row when the user watches past the episode.
     demanded_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    #: When the user last pressed Keep offline on this episode while the server
+    #: lacked it (FR-A17, M22). Like a demand it is wanted unconditionally while
+    #: open and never occupies a slot; it ends when a device of the user reports
+    #: holding the episode after this moment (cleared, the row shelved
+    #: ``kept_on_device`` unless something else wants it), when the user
+    #: finishes it after this moment (the row deleted), after D days untouched
+    #: or on withdrawal. Written only by :mod:`arc.services.acquisition.keep`
+    #: and cleared by the reconciler.
+    kept_at: Mapped[datetime | None] = mapped_column(TZDateTime)
 
 
 class Torrent(Base):
