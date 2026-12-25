@@ -35,9 +35,17 @@ at start-up and which does not wait for a lock to age.
 :func:`_watch_stops` runs beside the claim loop and, every
 :data:`STOP_POLL_SECONDS` while anything is in flight, asks the table which of
 this worker's jobs have a stop requested; each new one is handed to the
-:class:`~arc.services.jobs.runner.StopRegistry`, which cancels its handler.
-The registry and the drain never share a set: a stopped job ends
-``cancelled``, a drained one goes back to ``pending``.
+:class:`~arc.services.jobs.runner.StopRegistry`, which cancels its handler —
+matched on the run (job id *and* claim time), so a stop meant for one run of a
+row never reaches an older or newer run of it. The registry and the drain
+never share a set: a stopped job ends ``cancelled``, a drained one goes back to
+``pending`` — unless an admin had asked to stop it, in which case the drain
+ends it ``cancelled`` too, and marks it for its cleanup.
+
+The same watcher runs, every :data:`RELEASED_CLEANUP_SECONDS` and once at
+start-up, :func:`~arc.services.jobs.runner.clean_up_released`: the stop
+cleanup for rows an admin released with ``cancel``, whose own run never got to
+clean up.
 """
 
 from __future__ import annotations
@@ -47,6 +55,7 @@ import logging
 from collections import Counter
 from contextlib import suppress
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Final
 
 from sqlalchemy import select, update
@@ -54,7 +63,13 @@ from sqlalchemy import select, update
 from arc.config import Settings
 from arc.db import SessionFactory
 from arc.models import Job, JobStatus
-from arc.services.jobs.runner import StopRegistry, claim_one, run_job
+from arc.services.jobs.queue import with_cleanup_pending
+from arc.services.jobs.runner import (
+    StopRegistry,
+    claim_one,
+    clean_up_released,
+    run_job,
+)
 from arc.services.media.names import ENCODE_TYPES, LIVE_TYPES, REMUX_TYPES
 
 log = logging.getLogger("arc.worker")
@@ -63,6 +78,15 @@ log = logging.getLogger("arc.worker")
 #: (FR-D6: "notices within a few seconds"). One indexed lookup by primary key,
 #: and only while something is running.
 STOP_POLL_SECONDS: Final[float] = 2.0
+
+#: How often the worker runs the stop cleanup for released rows. A released
+#: prepare job's episode stays ``preparing`` (Retry hidden) until it does.
+RELEASED_CLEANUP_SECONDS: Final[float] = 30.0
+
+#: What a drained job an admin had asked to stop is left saying.
+DRAINED_STOP_NOTE: Final[str] = (
+    "Stopped by an admin; the worker shut down before it could answer the stop"
+)
 
 
 def process_caps(settings: Settings) -> dict[frozenset[str], int]:
@@ -196,93 +220,116 @@ async def run_worker_loop(
     running: Counter[str] = Counter()
     at_cap: frozenset[str] = frozenset()
     stops = StopRegistry()
-    watcher = asyncio.create_task(_watch_stops(factory, stops), name="watch-stops")
-
-    while not stop.is_set():
-        if not await _acquire_unless_stopped(semaphore, stop, poll_interval):
-            continue
-
-        # Asked again with the slot in hand: SIGTERM may have arrived while
-        # this was waiting for one, and claiming a job after the signal means
-        # starting work the drain is about to requeue. The shutdown budget is
-        # small (``WORKER_DRAIN_TIMEOUT``, and Compose's `stop_grace_period`
-        # behind it), so every job not started is one the deploy need not
-        # interrupt.
-        if stop.is_set():
-            semaphore.release()
-            break
-
-        full = full_types(caps, running)
-        if full != at_cap:
-            _log_gate(full, caps)
-            at_cap = full
-
-        try:
-            async with factory() as session:
-                job = await claim_one(session, worker_id, exclude_types=full)
-        except Exception:  # pragma: no cover - transient database trouble
-            semaphore.release()
-            log.exception("claim failed", extra={"worker_id": worker_id})
-            await _sleep_unless_stopped(stop, poll_interval)
-            continue
-
-        if job is None:
-            semaphore.release()
-            await _sleep_unless_stopped(stop, poll_interval)
-            continue
-
-        log.info(
-            "job claimed",
-            extra={"job_id": job.id, "type": job.type, "attempt": job.attempts},
-        )
-
-        running[job.type] += 1
-        task = asyncio.create_task(
-            _run_one(job, factory, settings, semaphore, running, stops), name=f"job-{job.id}"
-        )
-        in_flight[task] = job.id
-        task.add_done_callback(lambda finished: in_flight.pop(finished, None))
-
+    watcher = asyncio.create_task(_watch_stops(factory, settings, stops), name="watch-stops")
     try:
+        while not stop.is_set():
+            if not await _acquire_unless_stopped(semaphore, stop, poll_interval):
+                continue
+
+            # Asked again with the slot in hand: SIGTERM may have arrived while
+            # this was waiting for one, and claiming a job after the signal
+            # means starting work the drain is about to requeue. The shutdown
+            # budget is small (``WORKER_DRAIN_TIMEOUT``, and Compose's
+            # `stop_grace_period` behind it), so every job not started is one
+            # the deploy need not interrupt.
+            if stop.is_set():
+                semaphore.release()
+                break
+
+            full = full_types(caps, running)
+            if full != at_cap:
+                _log_gate(full, caps)
+                at_cap = full
+
+            try:
+                async with factory() as session:
+                    job = await claim_one(session, worker_id, exclude_types=full)
+            except Exception:  # pragma: no cover - transient database trouble
+                semaphore.release()
+                log.exception("claim failed", extra={"worker_id": worker_id})
+                await _sleep_unless_stopped(stop, poll_interval)
+                continue
+
+            if job is None:
+                semaphore.release()
+                await _sleep_unless_stopped(stop, poll_interval)
+                continue
+
+            log.info(
+                "job claimed",
+                extra={"job_id": job.id, "type": job.type, "attempt": job.attempts},
+            )
+
+            running[job.type] += 1
+            task = asyncio.create_task(
+                _run_one(job, factory, settings, semaphore, running, stops),
+                name=f"job-{job.id}",
+            )
+            in_flight[task] = job.id
+            task.add_done_callback(lambda finished: in_flight.pop(finished, None))
+
         await _drain(in_flight, factory, settings.worker_drain_timeout)
     finally:
+        # Whatever ended the loop — the drain, or an error escaping it — the
+        # watcher ends with it rather than polling on behind a dead worker.
         watcher.cancel()
         with suppress(asyncio.CancelledError):
             await watcher
 
 
-async def _watch_stops(factory: SessionFactory, stops: StopRegistry) -> None:
+async def _watch_stops(factory: SessionFactory, settings: Settings, stops: StopRegistry) -> None:
     """Deliver admins' stops to this worker's running handlers (FR-D6).
 
     Runs until the worker loop ends (it keeps going through the drain, so a
-    stop asked while the worker shuts down still ends ``cancelled``). Asks
-    only about jobs whose handler is running here and interruptible — the
-    registry's ``handling`` — so a ``never`` type is never cancelled even if
-    its row somehow carries a request. Database trouble is logged and the
-    next poll tries again.
+    stop asked while the worker shuts down still ends ``cancelled``). Every
+    :data:`STOP_POLL_SECONDS` it delivers stops (:func:`deliver_stops`); every
+    :data:`RELEASED_CLEANUP_SECONDS`, and first thing, it runs the cleanup for
+    released rows (:func:`~arc.services.jobs.runner.clean_up_released`).
+    Database trouble is logged and the next poll tries again.
     """
+    next_cleanup = 0.0
     while True:
+        if monotonic() >= next_cleanup:
+            try:
+                await clean_up_released(factory, settings)
+            except Exception:  # pragma: no cover - transient database trouble
+                log.exception("could not clean up released jobs")
+            next_cleanup = monotonic() + RELEASED_CLEANUP_SECONDS
         await asyncio.sleep(STOP_POLL_SECONDS)
-        candidates = [job_id for job_id in stops.handling if job_id not in stops.stopping]
-        if not candidates:
-            continue
         try:
-            async with factory() as session:
-                asked = (
-                    await session.scalars(
-                        select(Job.id).where(
-                            Job.id.in_(candidates),
-                            Job.status == JobStatus.RUNNING,
-                            Job.stop_requested_at.is_not(None),
-                        )
-                    )
-                ).all()
+            await deliver_stops(factory, stops)
         except Exception:  # pragma: no cover - transient database trouble
             log.exception("could not check for stop requests")
-            continue
-        for job_id in asked:
-            if stops.request(job_id):
-                log.info("stopping a job at an admin's request", extra={"job_id": job_id})
+
+
+async def deliver_stops(factory: SessionFactory, stops: StopRegistry) -> int:
+    """One poll: cancel each handler here whose row has a stop. Returns how many.
+
+    Asks only about runs whose handler is running here and interruptible —
+    the registry's ``handling`` — so a ``never`` type is never cancelled even
+    though its row carries a request. The row's ``started_at`` must be the
+    run's own: a row that was released and claimed again is a different run,
+    and a stop asked of it is not delivered to the old one.
+    """
+    candidates = {key[0] for key in stops.handling if key not in stops.stopping}
+    if not candidates:
+        return 0
+    async with factory() as session:
+        asked = (
+            await session.execute(
+                select(Job.id, Job.started_at).where(
+                    Job.id.in_(candidates),
+                    Job.status == JobStatus.RUNNING,
+                    Job.stop_requested_at.is_not(None),
+                )
+            )
+        ).all()
+    delivered = 0
+    for job_id, started_at in asked:
+        if stops.request(job_id, started_at):
+            delivered += 1
+            log.info("stopping a job at an admin's request", extra={"job_id": job_id})
+    return delivered
 
 
 async def _drain(
@@ -323,11 +370,31 @@ async def _requeue_cancelled(factory: SessionFactory, job_ids: list[int]) -> Non
     same bargain :func:`~arc.services.jobs.runner.requeue_stale` makes, and it
     is what stops a job that kills its worker from cycling forever.
 
+    A row an admin had asked to stop is **not** requeued: it ends ``cancelled``
+    and is marked for its stop cleanup, so a stop is never silently undone by a
+    deploy.
+
     A short transaction of its own, and never fatal: the worker is on its way
     out, and the sweep remains the backstop if this cannot be written.
     """
     try:
         async with factory() as session:
+            await session.execute(
+                update(Job)
+                .where(
+                    Job.id.in_(job_ids),
+                    Job.status == JobStatus.RUNNING,
+                    Job.stop_requested_at.is_not(None),
+                )
+                .values(
+                    status=JobStatus.CANCELLED,
+                    locked_by=None,
+                    locked_at=None,
+                    finished_at=datetime.now(UTC),
+                    last_error=DRAINED_STOP_NOTE,
+                    payload=with_cleanup_pending(),
+                )
+            )
             await session.execute(
                 update(Job)
                 .where(Job.id.in_(job_ids), Job.status == JobStatus.RUNNING)
@@ -346,4 +413,12 @@ async def _requeue_cancelled(factory: SessionFactory, job_ids: list[int]) -> Non
     log.info("cancelled jobs returned to the queue", extra={"job_ids": job_ids})
 
 
-__all__ = ["STOP_POLL_SECONDS", "full_types", "process_caps", "run_worker_loop"]
+__all__ = [
+    "DRAINED_STOP_NOTE",
+    "RELEASED_CLEANUP_SECONDS",
+    "STOP_POLL_SECONDS",
+    "deliver_stops",
+    "full_types",
+    "process_caps",
+    "run_worker_loop",
+]

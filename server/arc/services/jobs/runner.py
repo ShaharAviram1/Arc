@@ -52,6 +52,7 @@ from arc.config import Settings
 from arc.db import SessionFactory
 from arc.models import Job, JobStatus, JobTypePause, User
 from arc.services.jobs import logtail
+from arc.services.jobs.queue import CLEANUP_PENDING, with_cleanup_pending
 from arc.services.jobs.registry import (
     JobContext,
     UnknownJobType,
@@ -96,39 +97,56 @@ def stopped_note(email: str | None, when: datetime) -> str:
     )
 
 
+#: One run of one job row: its id and the ``started_at`` its claim stamped.
+#: A row released and claimed again is a *second* run with the same id, and
+#: everything kept per run — the stop registry, the log tail — is keyed by
+#: this pair so the two never touch each other's entries.
+type RunKey = tuple[int, datetime | None]
+
+
+def run_key(job: Job) -> RunKey:
+    """The :data:`RunKey` of the run ``job`` was claimed for."""
+    return (job.id, job.started_at)
+
+
 @dataclass(slots=True)
 class StopRegistry:
-    """Which jobs this worker may interrupt right now, and which it is stopping.
+    """Which runs this worker may interrupt right now, and which it is stopping.
 
     One per worker loop (:func:`arc.services.jobs.loop.run_worker_loop`).
-    ``handling`` maps a job id to its task for exactly as long as the job's
-    handler is being awaited; ``stopping`` is every id a stop has been
-    delivered to and not yet finished. The drain never touches either, which
-    is what keeps "stopped by an admin" and "worker shutting down" apart.
+    ``handling`` maps a :data:`RunKey` to its task for exactly as long as the
+    run's handler is being awaited; ``stopping`` is every run a stop has been
+    delivered to and not yet finished. Keyed by run, not by job id: a run
+    whose row was released and claimed again must neither remove the new
+    run's entries nor be stopped by a request meant for it. The drain never
+    touches either, which is what keeps "stopped by an admin" and "worker
+    shutting down" apart.
     """
 
-    handling: dict[int, asyncio.Task[Any]] = field(default_factory=dict)
-    stopping: set[int] = field(default_factory=set)
+    handling: dict[RunKey, asyncio.Task[Any]] = field(default_factory=dict)
+    stopping: set[RunKey] = field(default_factory=set)
 
-    def enter(self, job_id: int) -> None:
+    def enter(self, key: RunKey) -> None:
         task = asyncio.current_task()
         if task is not None:
-            self.handling[job_id] = task
+            self.handling[key] = task
 
-    def leave(self, job_id: int) -> None:
-        self.handling.pop(job_id, None)
+    def leave(self, key: RunKey) -> None:
+        self.handling.pop(key, None)
 
-    def request(self, job_id: int) -> bool:
-        """Interrupt ``job_id``'s handler, once. True when a cancel was sent.
+    def request(self, job_id: int, started_at: datetime | None) -> bool:
+        """Interrupt the run of ``job_id`` claimed at ``started_at``, once.
 
-        Nothing happens for a job whose handler is not running here (finished,
-        not started, another worker's) or that is already being stopped: the
+        True when a cancel was sent. Nothing happens for a run whose handler is
+        not running here (finished, not started, another worker's, an older or
+        newer run of the same row) or that is already being stopped: the
         cancel is sent exactly once, so :func:`run_job` uncancels exactly once.
         """
-        task = self.handling.get(job_id)
-        if task is None or job_id in self.stopping or task.done():
+        key: RunKey = (job_id, started_at)
+        task = self.handling.get(key)
+        if task is None or key in self.stopping or task.done():
             return False
-        self.stopping.add(job_id)
+        self.stopping.add(key)
         task.cancel(STOP_MESSAGE)
         return True
 
@@ -247,13 +265,15 @@ async def run_job(
     a script) the job simply cannot be stopped.
     """
     registry = StopRegistry() if stops is None else stops
-    token = logtail.begin(job.id)
+    key = run_key(job)
+    token = logtail.begin(key)
     try:
         return await _run(job, factory, settings, registry)
     finally:
-        registry.leave(job.id)
-        registry.stopping.discard(job.id)
-        logtail.end(job.id, token)
+        # Only this run's entries: a later run of the same row is not ours.
+        registry.leave(key)
+        registry.stopping.discard(key)
+        logtail.end(key, token)
 
 
 async def _run(
@@ -272,6 +292,7 @@ async def _run(
     # module-level import would be a cycle.
     from arc.services.jobs.policy import interruptible
 
+    key = run_key(job)
     started = datetime.now(UTC)
     try:
         async with factory() as session:
@@ -280,17 +301,28 @@ async def _run(
             # commit below, not the status update after it. Only a type whose
             # policy allows it is ever registered.
             if interruptible(job.type):
-                stops.enter(job.id)
+                stops.enter(key)
             try:
                 await handler(context)
             except BaseException:
-                stops.leave(job.id)
+                stops.leave(key)
                 await session.rollback()
                 raise
-            stops.leave(job.id)
+            stops.leave(key)
+            if key in stops.stopping:
+                # The stop was delivered but the handler swallowed it and
+                # returned. Its work stands; say so, and take the cancel back
+                # so nothing later in this task is cancelled by it.
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    task.uncancel()
+                log.warning(
+                    "a stop reached the job but its handler finished anyway",
+                    extra={"job_id": job.id, "type": job.type},
+                )
             await session.commit()
     except asyncio.CancelledError:
-        if job.id not in stops.stopping:
+        if key not in stops.stopping:
             raise
         task = asyncio.current_task()
         if task is not None:
@@ -298,7 +330,7 @@ async def _run(
             task.uncancel()
         return await _stopped(job, factory, settings)
     except Exception as exc:
-        if job.id in stops.stopping:
+        if key in stops.stopping:
             # The handler turned the stop's cancellation into an error of its
             # own; it is still a stop, not a failure to retry.
             task = asyncio.current_task()
@@ -324,16 +356,36 @@ async def _stopped(job: Job, factory: SessionFactory, settings: Settings) -> Job
     """Clean up after an admin's stop and end the row ``cancelled`` (FR-D6).
 
     The cleanup (``register(..., on_stop=...)``) gets a fresh session — the
-    handler's was rolled back — and is committed here. A cleanup that fails is
-    logged and the row is still ended: the stop happened either way, and Retry
-    starts the work again from what is on disk and in the rows.
+    handler's was rolled back — and is committed here. It runs only while the
+    row is still **this run's**: the row is locked (``FOR UPDATE``) in the
+    cleanup's own session and must still be ``running`` with this run's
+    ``started_at``. A row an admin released meanwhile (and perhaps another run
+    claimed) is left alone — its episode is the new run's business now. A
+    cleanup that fails is logged and the row is still ended: the stop happened
+    either way, and Retry starts the work again from what is on disk and in
+    the rows.
     """
     cleanup = get_stop_handler(job.type)
     if cleanup is not None:
         try:
             async with factory() as session:
-                await cleanup(JobContext(job=job, session=session, settings=settings, log=log))
-                await session.commit()
+                claimed = (
+                    await session.execute(
+                        select(Job.status, Job.started_at).where(Job.id == job.id).with_for_update()
+                    )
+                ).first()
+                if (
+                    claimed is not None
+                    and claimed[0] is JobStatus.RUNNING
+                    and claimed[1] == job.started_at
+                ):
+                    await cleanup(JobContext(job=job, session=session, settings=settings, log=log))
+                    await session.commit()
+                else:
+                    log.warning(
+                        "stop cleanup skipped: the row is no longer this run's",
+                        extra={"job_id": job.id, "type": job.type},
+                    )
         except Exception:
             log.exception("cleanup after a stop failed", extra={"job_id": job.id, "type": job.type})
 
@@ -402,6 +454,16 @@ async def _handle_failure(job: Job, factory: SessionFactory, exc: Exception) -> 
     return JobStatus.FAILED
 
 
+def _tail_to_keep(job: Job, status: JobStatus) -> str | None:
+    """The run's log tail, if it is worth a row: kept for a run that did not
+    end ``done``, or that logged a warning or worse on the way; ``None`` for
+    an ordinary success, which is most of the queue and says nothing new."""
+    key = run_key(job)
+    if status is JobStatus.DONE and logtail.TAIL.max_level(key) < logging.WARNING:
+        return None
+    return logtail.TAIL.text(key)
+
+
 async def _finish(
     job: Job,
     factory: SessionFactory,
@@ -420,7 +482,8 @@ async def _finish(
     and, when the claim stamped one, the same ``started_at``. An admin who
     released the row (FR-D6) has already decided what became of it — back on
     the queue, perhaps claimed again by now — and this run's outcome must not
-    overwrite that. The run's log tail (≤ 4 KB) is written with the outcome.
+    overwrite that. The run's log tail (≤ 4 KB) is written with the outcome
+    when it is worth reading (:func:`_tail_to_keep`).
     """
     now = datetime.now(UTC)
     values: dict[str, Any] = {
@@ -429,7 +492,7 @@ async def _finish(
         "locked_at": None,
         "last_error": last_error,
         "finished_at": None if status is JobStatus.PENDING else now,
-        "log_tail": logtail.TAIL.text(job.id),
+        "log_tail": _tail_to_keep(job, status),
     }
     if run_after is not None:
         values["run_after"] = run_after
@@ -461,12 +524,20 @@ async def _finish(
 ORPHAN_NOTE = "worker restarted while the job was running"
 
 
+#: What a stopped row a restart or the stale sweep took off its worker is left
+#: saying: the stop stands, even though the worker never answered it.
+STOP_STANDS_NOTE = "Stopped by an admin; {note}"
+
+
 async def _reclaim(
     session: AsyncSession, predicate: tuple[Any, ...], note: str
-) -> tuple[list[int], list[int]]:
+) -> tuple[list[int], list[int], list[int]]:
     """Take ``running`` rows matching ``predicate`` off their lock.
 
-    Returns ``(requeued ids, failed ids)``. A job with attempts left goes back
+    Returns ``(requeued ids, failed ids, cancelled ids)``. A row an admin had
+    asked to stop ends ``cancelled`` — a stop is never silently undone by a
+    dead worker — and is marked for its type's stop cleanup
+    (:func:`clean_up_released`). Otherwise a job with attempts left goes back
     to ``pending`` and is due at once; one whose attempts are already spent is
     failed instead, so that a job which kills its worker every time cannot
     cycle for ever. The attempt the interrupted run burned is not given back —
@@ -477,6 +548,21 @@ async def _reclaim(
     after a deploy wondering what happened to an episode.
     """
     now = datetime.now(UTC)
+    stopped = await session.scalars(
+        update(Job)
+        .where(*predicate, Job.stop_requested_at.is_not(None))
+        .values(
+            status=JobStatus.CANCELLED,
+            locked_by=None,
+            locked_at=None,
+            finished_at=now,
+            last_error=STOP_STANDS_NOTE.format(note=note),
+            payload=with_cleanup_pending(),
+        )
+        .returning(Job.id)
+        .execution_options(synchronize_session=False)
+    )
+    cancelled_ids = sorted(stopped.all())
     failed = await session.scalars(
         update(Job)
         .where(*predicate, Job.attempts >= Job.max_attempts)
@@ -506,7 +592,7 @@ async def _reclaim(
     )
     requeued_ids = sorted(requeued.all())
     await session.commit()
-    return requeued_ids, failed_ids
+    return requeued_ids, failed_ids, cancelled_ids
 
 
 async def requeue_orphans(session: AsyncSession, identity: str) -> int:
@@ -535,8 +621,8 @@ async def requeue_orphans(session: AsyncSession, identity: str) -> int:
         or_(Job.locked_by.is_(None), Job.locked_by != mine),
     )
 
-    requeued, failed = await _reclaim(session, orphaned, ORPHAN_NOTE)
-    total = len(requeued) + len(failed)
+    requeued, failed, cancelled = await _reclaim(session, orphaned, ORPHAN_NOTE)
+    total = len(requeued) + len(failed) + len(cancelled)
     if total:
         log.warning(
             "reclaimed jobs orphaned by a previous worker",
@@ -545,6 +631,7 @@ async def requeue_orphans(session: AsyncSession, identity: str) -> int:
                 "worker_id": mine,
                 "requeued": requeued,
                 "failed": failed,
+                "stopped": cancelled,
             },
         )
     return total
@@ -574,14 +661,75 @@ async def requeue_stale(
     stale = (Job.status == JobStatus.RUNNING, Job.locked_at.is_not(None), Job.locked_at < cutoff)
     note = f"worker lock expired: no result within {older_than}"
 
-    requeued, failed = await _reclaim(session, stale, note)
-    total = len(requeued) + len(failed)
+    requeued, failed, cancelled = await _reclaim(session, stale, note)
+    total = len(requeued) + len(failed) + len(cancelled)
     if total:
         log.warning(
             "requeued stale jobs",
-            extra={"requeued": requeued, "failed": failed},
+            extra={"requeued": requeued, "failed": failed, "stopped": cancelled},
         )
     return total
+
+
+async def clean_up_released(factory: SessionFactory, settings: Settings) -> int:
+    """Run the stop cleanup for rows that ended ``cancelled`` without it.
+
+    A row released with ``cancel``, or a stopped row a drain or a restart took
+    off its worker, carries :data:`~arc.services.jobs.queue.CLEANUP_PENDING`:
+    its run never got to clean up, so an episode may still say ``preparing``
+    or a small copy ``queued``. The worker's stop watcher calls this every
+    ``loop.RELEASED_CLEANUP_SECONDS`` (and at start-up). Each row is locked
+    (``SKIP LOCKED``), still ``cancelled`` and still flagged, the type's cleanup
+    runs with ``ctx.job.status`` ``cancelled``, and the flag is cleared in the
+    same transaction — so it is idempotent, and two passes never run one
+    cleanup twice. A cleanup that fails is logged and the flag cleared anyway:
+    a broken cleanup retried every half-minute helps nobody, and the start-up
+    sweeps still repair what is left. Returns how many rows were handled.
+    """
+    flagged = cast(ColumnElement[bool], Job.payload.has_key(CLEANUP_PENDING))
+    async with factory() as session:
+        ids = (
+            await session.scalars(
+                select(Job.id).where(Job.status == JobStatus.CANCELLED, flagged).order_by(Job.id)
+            )
+        ).all()
+    clear = Job.payload.op("-", return_type=Job.payload.type)(CLEANUP_PENDING)
+    handled = 0
+    for job_id in ids:
+        try:
+            async with factory() as session:
+                job = await session.scalar(
+                    select(Job)
+                    .where(Job.id == job_id, Job.status == JobStatus.CANCELLED, flagged)
+                    .with_for_update(skip_locked=True)
+                )
+                if job is None:
+                    continue
+                # Detached, like every handler's ``ctx.job``; the row lock
+                # stays with the transaction.
+                session.expunge(job)
+                cleanup = get_stop_handler(job.type)
+                if cleanup is not None:
+                    try:
+                        async with session.begin_nested():
+                            await cleanup(
+                                JobContext(job=job, session=session, settings=settings, log=log)
+                            )
+                    except Exception:
+                        log.exception(
+                            "cleanup of a released job failed",
+                            extra={"job_id": job.id, "type": job.type},
+                        )
+                await session.execute(update(Job).where(Job.id == job_id).values(payload=clear))
+                await session.commit()
+                handled += 1
+                log.info(
+                    "cleaned up after a released job",
+                    extra={"job_id": job.id, "type": job.type},
+                )
+        except Exception:  # pragma: no cover - transient database trouble
+            log.exception("could not clean up a released job", extra={"job_id": job_id})
+    return handled
 
 
 __all__ = [
@@ -592,13 +740,17 @@ __all__ = [
     "ORPHAN_NOTE",
     "STOPPED_NOTE",
     "STOP_MESSAGE",
+    "STOP_STANDS_NOTE",
+    "RunKey",
     "StopRegistry",
     "backoff",
     "claim_one",
+    "clean_up_released",
     "claim_statement",
     "format_error",
     "requeue_orphans",
     "requeue_stale",
     "run_job",
+    "run_key",
     "stopped_note",
 ]
