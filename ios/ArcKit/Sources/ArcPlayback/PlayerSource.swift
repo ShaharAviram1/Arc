@@ -53,7 +53,9 @@ public struct PlayerStream: @unchecked Sendable {
 /// **The writes, and who may call them** (MAL and acquisition
 /// non-negotiables):
 /// - `report`: only `ProgressReporter`, from the user's own playback;
-/// - `demand`: only the waiting view's explicit Fetch press;
+/// - `demand`: only the waiting view's explicit Fetch press, or once on the
+///   opening `/play` answer of a player opened by an explicit Play press
+///   (`PlayerModel.Opening.playPress`) for an episode the server lacks;
 /// - `setWatched`: only the explicit mark-watched / un-mark button.
 public protocol PlayerSource: Sendable {
     /// `GET /api/episodes/{id}/play`.
