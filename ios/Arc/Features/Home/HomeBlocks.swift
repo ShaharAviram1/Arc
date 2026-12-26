@@ -79,13 +79,13 @@ struct NextHero: View {
     }
 
     private var playButton: some View {
-        NavigationLink(value: item.route) {
+        NavigationLink(value: item.player.route(.playPress)) {
             Label(HeroRules.playLabel(item), systemImage: "play.fill")
                 .fixedSize()
         }
         .buttonStyle(ArcPrimaryButtonStyle(fullWidth: false))
         .accessibilityLabel(HomeSpeech.card(item))
-        .accessibilityHint(EpisodeRules.needsDemand(item) ? "Opens the player; Arc fetches the episode when you press play there." : "Opens the player")
+        .accessibilityHint(EpisodeRules.needsDemand(item) ? "Opens the player and asks Arc to fetch the episode." : "Opens the player")
     }
 
     private var showButton: some View {

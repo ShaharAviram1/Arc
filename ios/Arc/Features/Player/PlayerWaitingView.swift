@@ -4,9 +4,11 @@ import SwiftUI
 /// Play on demand, waiting (FR-A14, FR-N3 item 5; the web's `PendingView`):
 /// the show and episode, where the episode stands, and — for an episode
 /// nobody of the viewer's has asked for yet — the explicit **Fetch it**
-/// button. That button is the only thing on this screen that sends a
-/// request other than a read; the model polls `/play` (reads) while the
-/// episode is on its way and becomes the player when it streams.
+/// button. That button is the only control on this screen that sends a
+/// request other than a read (a player opened by a Play press has already
+/// asked, once, on opening, and offers no button then); the model polls
+/// `/play` (reads) while the episode is on its way and becomes the player
+/// when it streams.
 struct PlayerWaitingView: View {
     let model: PlayerModel
     let waiting: WaitingView

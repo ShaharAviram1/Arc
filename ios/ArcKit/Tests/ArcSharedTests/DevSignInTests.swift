@@ -91,6 +91,32 @@ struct DevSignInTests {
         #expect(seconds([]) == nil)
     }
 
+    /// A dev launch that opens or times the player can only read: every
+    /// player it builds has inert writes (no progress, demand or mark).
+    @Test func theDevPlayerArgumentsMakeThePlayerReadOnly() {
+        func dev(_ extra: [String]) -> DevSignIn? {
+            DevSignIn(arguments: Self.arguments + extra, environment: Self.environment, baseURL: "http://localhost:8000")
+        }
+        #expect(dev(["-arcDevOpenPlayer", "1305"])?.playerIsReadOnly == true)
+        #expect(dev(["-arcDevAutoplaySeconds", "30"])?.playerIsReadOnly == true)
+        #expect(dev(["-arcDevOpenPlayer", "1305", "-arcDevAutoplaySeconds", "30"])?.playerIsReadOnly == true)
+        // A malformed value still asks for an automated player: read-only.
+        #expect(dev(["-arcDevOpenPlayer", "x"])?.playerIsReadOnly == true)
+        #expect(dev(["-arcDevAutoplaySeconds", "999"])?.playerIsReadOnly == true)
+        // A sign-in (or a Show) alone leaves taps fully working.
+        #expect(dev([])?.playerIsReadOnly == false)
+        #expect(dev(["-arcDevOpenShow", "13"])?.playerIsReadOnly == false)
+    }
+
+    /// The player a dev launch opens is never a Play press.
+    @Test func theDevPlayerRouteIsALink() {
+        let dev = DevSignIn(
+            arguments: Self.arguments + ["-arcDevOpenPlayer", "1305"], environment: Self.environment,
+            baseURL: "http://localhost:8000")
+        #expect(dev?.playerRoute == .player(episodeID: 1305, title: nil, number: nil, opened: .link))
+        #expect(DevSignIn(arguments: Self.arguments, environment: Self.environment, baseURL: "http://localhost:8000")?.playerRoute == nil)
+    }
+
     @Test func theDescriptionNeverCarriesTheCredentials() throws {
         let dev = try #require(DevSignIn(
             arguments: Self.arguments + ["-arcDevOpenShow", "7"], environment: Self.environment,

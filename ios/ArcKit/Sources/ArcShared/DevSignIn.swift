@@ -13,9 +13,16 @@ import Foundation
 /// may the app sign in (if it is signed out) and honour
 /// `-arcDevOpenShow <anime id>`, which opens that show's page on Home,
 /// `-arcDevOpenPlayer <episode id>`, which opens the player on that episode
-/// (opening never demands: a not-ready episode shows the waiting view), and
-/// `-arcDevAutoplaySeconds <n>` (1–120), which closes the player n seconds
-/// after playback first starts, so a simulator look needs no tap.
+/// as a `.link` (never a Play press: a not-ready episode shows the waiting
+/// view), and `-arcDevAutoplaySeconds <n>` (1–120), which closes the player
+/// n seconds after playback first starts, so a simulator look needs no tap.
+///
+/// **A dev player can only read.** The local server may hold a real
+/// MyAnimeList link, and an automated open plays and closes with no tap. So
+/// when either player argument is given (`playerIsReadOnly`), every player
+/// of that launch is built with inert writes: no progress report, demand,
+/// mark or un-mark is sent (`ReadOnlyPlayerSource`). A launch without them
+/// — the sign-in alone, or with `-arcDevOpenShow` — plays as any build does.
 public struct DevSignIn: Sendable, Hashable {
     public static let argument = "-arcDevSignIn"
     public static let openShowArgument = "-arcDevOpenShow"
@@ -32,6 +39,9 @@ public struct DevSignIn: Sendable, Hashable {
     public let openPlayerID: Int?
     /// `-arcDevAutoplaySeconds <n>`: 1–120, or nil.
     public let autoplaySeconds: Int?
+    /// Either player argument was given (even with an unusable value): the
+    /// launch's players send no write.
+    public let playerIsReadOnly: Bool
 
     public init?(arguments: [String], environment: [String: String], baseURL: String) {
         guard arguments.contains(Self.argument), Self.isLoopback(baseURL) else { return nil }
@@ -44,6 +54,12 @@ public struct DevSignIn: Sendable, Hashable {
         openPlayerID = Self.value(after: Self.openPlayerArgument, in: arguments).flatMap { $0 > 0 ? $0 : nil }
         autoplaySeconds = Self.value(after: Self.autoplaySecondsArgument, in: arguments)
             .flatMap { (1...120).contains($0) ? $0 : nil }
+        playerIsReadOnly = arguments.contains(Self.openPlayerArgument) || arguments.contains(Self.autoplaySecondsArgument)
+    }
+
+    /// The player route the launch opens: always a `.link`, never a press.
+    public var playerRoute: AppRoute? {
+        openPlayerID.map { .player(episodeID: $0, title: nil, number: nil, opened: .link) }
     }
 
     /// The integer after `flag`, if any.
@@ -66,7 +82,7 @@ public struct DevSignIn: Sendable, Hashable {
 extension DevSignIn: CustomStringConvertible {
     /// Never the credentials.
     public var description: String {
-        "DevSignIn(openShowID: \(openShowID.map(String.init) ?? "nil"), openPlayerID: \(openPlayerID.map(String.init) ?? "nil"), autoplaySeconds: \(autoplaySeconds.map(String.init) ?? "nil"))"
+        "DevSignIn(openShowID: \(openShowID.map(String.init) ?? "nil"), openPlayerID: \(openPlayerID.map(String.init) ?? "nil"), autoplaySeconds: \(autoplaySeconds.map(String.init) ?? "nil"), playerIsReadOnly: \(playerIsReadOnly))"
     }
 }
 #endif

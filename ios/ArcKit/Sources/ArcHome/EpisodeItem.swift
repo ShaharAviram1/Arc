@@ -34,10 +34,11 @@ public struct EpisodeItem: Sendable, Hashable, Identifiable {
 
     public var id: Int { episode.id }
 
-    /// Opens the player. Never a demand: the player asks for a missing episode
-    /// only when Play is pressed there (FR-A14, FR-N3).
-    public var route: AppRoute {
-        .player(episodeID: episode.id, title: anime.title.preferred, number: episode.number)
+    /// The episode the card's Play opens: the view's Play control makes it a
+    /// `.playPress` route, which may ask Arc to fetch an episode the server
+    /// lacks (FR-A14, FR-N3 item 5).
+    public var player: PlayerTarget {
+        PlayerTarget(episodeID: episode.id, title: anime.title.preferred, number: episode.number)
     }
 
     /// The show's page.

@@ -128,8 +128,8 @@ struct EpisodeRowView: View {
 
     private var actions: some View {
         HStack(spacing: ArcSpacing.xs) {
-            if let action = row.action, let route = row.route {
-                RowPlayButton(row: row, action: action, route: route, refused: refused)
+            if let action = row.action, let player = row.player {
+                RowPlayButton(row: row, action: action, player: player, refused: refused)
             }
             if row.aired {
                 DownloadPlaceholder(number: row.number)
@@ -142,7 +142,7 @@ struct EpisodeRowView: View {
 private struct RowPlayButton: View {
     let row: EpisodeRow
     let action: RowAction
-    let route: AppRoute
+    let player: PlayerTarget
     let refused: () -> Void
 
     private var name: String {
@@ -154,7 +154,7 @@ private struct RowPlayButton: View {
             if row.blocked {
                 Button(action: refused) { label }
             } else {
-                NavigationLink(value: route) { label }
+                NavigationLink(value: player.route(.playPress)) { label }
             }
         }
         .modifier(PlayStyle(primary: row.primary))

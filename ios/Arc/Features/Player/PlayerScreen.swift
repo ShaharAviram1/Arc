@@ -7,14 +7,16 @@ import SwiftUI
 /// of T6a (T6b replaces them).
 ///
 /// Every route that opens the player lands here, and the screen's only call
-/// on appearing is `PlayerModel.open()`, which reads `/play`: an episode the
-/// server lacks shows the waiting view, and only its Fetch button demands
-/// (FR-A14). Leaving the app pauses (FR-N3 item 6); closing sends the last
-/// unsaved position.
+/// on appearing is `PlayerModel.open()`, which reads `/play`. An episode the
+/// server lacks shows the waiting view; it is demanded once if the route was
+/// a Play press (`opened: .playPress`), and otherwise only by the waiting
+/// view's Fetch button (FR-A14, FR-N3 item 5). Leaving the app pauses
+/// (FR-N3 item 6); closing sends the last unsaved position.
 struct PlayerScreen: View {
     let episodeID: Int
     let title: String?
     let number: Int?
+    let opened: AppRoute.PlayerOrigin
 
     @Environment(\.services) private var services
     @Environment(\.dismiss) private var dismiss
@@ -43,22 +45,23 @@ struct PlayerScreen: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            guard bundle == nil, let made = services?.makePlayer(episodeID: episodeID, title: title, number: number)
+            guard bundle == nil,
+                  let made = services?.makePlayer(episodeID: episodeID, title: title, number: number, opened: opened)
             else { return }
             bundle = made
-            // Reads `/play` once (`open` ignores a second call): never a demand.
+            // Reads `/play` once (`open` ignores a second call); only a Play
+            // press's route may demand on its answer.
             Task { await made.model.open() }
         }
         .onDisappear {
             bundle?.model.close()
         }
+        // The model decides what a change means (the return passes through
+        // inactive, so it tracks the trip to the background itself).
         .onChange(of: scenePhase) { old, new in
             guard let model = bundle?.model else { return }
-            if new == .background {
-                model.enterBackground()
-            } else if new == .active, old == .background {
-                Task { await model.enterForeground() }
-            }
+            let from = Self.activity(old), to = Self.activity(new)
+            Task { await model.activityChanged(from: from, to: to) }
         }
         #if DEBUG
         .onChange(of: bundle?.model.isPlaying == true) { _, playing in
@@ -72,9 +75,19 @@ struct PlayerScreen: View {
         dismiss()
     }
 
+    private static func activity(_ phase: ScenePhase) -> PlayerModel.Activity {
+        switch phase {
+        case .active: .active
+        case .background: .background
+        default: .inactive
+        }
+    }
+
     #if DEBUG
     /// `-arcDevAutoplaySeconds <n>` (dev-gated): closes the player n seconds
-    /// after playback first starts, so a simulator look needs no tap.
+    /// after playback first starts, so a simulator look needs no tap. Such a
+    /// launch's players are read-only (`DevLaunch.playerIsReadOnly`), so the
+    /// automatic close sends nothing.
     private func armDevStop(playing: Bool) {
         guard playing, !devStopArmed, let seconds = DevLaunch.autoplaySeconds else { return }
         devStopArmed = true

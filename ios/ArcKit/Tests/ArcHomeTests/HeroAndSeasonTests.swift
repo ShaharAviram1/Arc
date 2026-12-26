@@ -111,7 +111,7 @@ struct NextHeroTests {
         #expect(EpisodeRules.lengthText(item) == "24 min")
         #expect(HeroRules.stateChip(item, arriving: false) == Chip(.ready, "Ready in 1080p"))
         #expect(HeroRules.playLabel(item) == "Resume episode 5")
-        #expect(item.route == .player(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
+        #expect(item.player == PlayerTarget(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
         #expect(item.showRoute == .show(animeID: FRIEREN.id, title: FRIEREN.title.preferred))
     }
 
@@ -124,7 +124,7 @@ struct NextHeroTests {
         ])
         #expect(HeroRules.kicker(strip[1]) == "Next up for you")
         #expect(HeroRules.playLabel(strip[1]) == "Play episode 2")
-        #expect(strip[1].route == .player(episodeID: 9302, title: APOTHECARY.title.preferred, number: 2))
+        #expect(strip[1].player == PlayerTarget(episodeID: 9302, title: APOTHECARY.title.preferred, number: 2))
     }
 
     @Test func takesEachEpisodeOnceAndAtMostFour() {
@@ -149,7 +149,7 @@ struct NextHeroTests {
         #expect(HeroRules.stateChip(item, arriving: true) == Chip(.arriving, "Arriving"))
         #expect(EpisodeRules.needsDemand(item))
         // The route is the same either way: the player, which only fetches on its own Play press.
-        #expect(item.route == .player(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
+        #expect(item.player == PlayerTarget(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
     }
 
     @Test func saysARewatchAndATripCopy() throws {

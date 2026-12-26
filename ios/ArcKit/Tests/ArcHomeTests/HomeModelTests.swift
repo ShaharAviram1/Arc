@@ -150,8 +150,8 @@ struct HomeModelTests {
         // the taps that stay on the device send nothing.
         let sections = try #require(model.sections)
         var routes: [AppRoute] = []
-        if case .next(let items) = sections.hero { routes += items.flatMap { [$0.route, $0.showRoute] } }
-        routes += sections.continueWatching.map(\.route) + sections.readyToWatch.map(\.route)
+        if case .next(let items) = sections.hero { routes += items.flatMap { [$0.player.route(.playPress), $0.showRoute] } }
+        routes += (sections.continueWatching + sections.readyToWatch).map { $0.player.route(.playPress) }
         routes += sections.week.map { .show(animeID: $0.anime.id, title: $0.anime.title.preferred) }
         routes += sections.arriving.map { .show(animeID: $0.anime.id, title: $0.anime.title.preferred) }
         routes += sections.behind.map { .show(animeID: $0.anime.id, title: $0.anime.title.preferred) }

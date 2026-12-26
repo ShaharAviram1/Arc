@@ -60,16 +60,70 @@ struct AppServices {
     }
 
     /// One player: its model over an AVPlayer engine. Each push of
-    /// `.player` gets its own; nil without a player source.
+    /// `.player` gets its own; nil without a player source. `opened` is the
+    /// route's origin: only a Play press may demand (FR-N3 item 5).
     @MainActor
-    func makePlayer(episodeID: Int, title: String?, number: Int?) -> PlayerBundle? {
-        guard let playerSource else { return nil }
+    func makePlayer(episodeID: Int, title: String?, number: Int?, opened: AppRoute.PlayerOrigin) -> PlayerBundle? {
+        guard let base = playerSource else { return nil }
+        let source = Self.devGated(base)
         let engine = AVPlayerEngine()
         let model = PlayerModel(
-            episodeID: episodeID, title: title, number: number,
-            source: playerSource, engine: engine, clock: SystemPlaybackClock()
+            episodeID: episodeID, title: title, number: number, opened: Self.opening(opened),
+            source: source, engine: engine, clock: SystemPlaybackClock(),
+            backgroundTime: AppBackgroundTime.shared
         )
         return PlayerBundle(model: model, engine: engine)
+    }
+
+    /// The player's source: in a DEBUG dev launch that opens or times the
+    /// player, a read-only one (`DevSignIn.playerIsReadOnly`).
+    @MainActor
+    private static func devGated(_ base: any PlayerSource) -> any PlayerSource {
+        #if DEBUG
+        if DevLaunch.playerIsReadOnly { return ReadOnlyPlayerSource(base: base) }
+        #endif
+        return base
+    }
+
+    /// The route's origin, as the player takes it (one to one).
+    private static func opening(_ origin: AppRoute.PlayerOrigin) -> PlayerModel.Opening {
+        switch origin {
+        case .playPress: .playPress
+        case .link: .link
+        }
+    }
+}
+
+/// `UIApplication.beginBackgroundTask` for the player's last report when the
+/// app leaves the screen (FR-N3 items 3 and 6). Each grant is ended once:
+/// by the player when its report chain has drained, or by iOS's expiry
+/// handler, whichever comes first.
+@MainActor
+final class AppBackgroundTime: BackgroundTime {
+    static let shared = AppBackgroundTime()
+
+    private var open: [Int: UIBackgroundTaskIdentifier] = [:]
+    private var next = 0
+
+    func begin(name: String) -> BackgroundTimeToken? {
+        next += 1
+        let key = next
+        let id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            // Out of time: give it back now (the report may still land).
+            self?.finish(key)
+        }
+        guard id != .invalid else { return nil }
+        open[key] = id
+        return BackgroundTimeToken(key)
+    }
+
+    func end(_ token: BackgroundTimeToken) {
+        finish(token.raw)
+    }
+
+    private func finish(_ key: Int) {
+        guard let id = open.removeValue(forKey: key) else { return }
+        UIApplication.shared.endBackgroundTask(id)
     }
 }
 
@@ -157,8 +211,9 @@ final class AppEnvironment {
             return
         }
         DevLaunch.showRoute = dev.openShowID.map { .show(animeID: $0) }
-        DevLaunch.playerRoute = dev.openPlayerID.map { .player(episodeID: $0) }
+        DevLaunch.playerRoute = dev.playerRoute
         DevLaunch.autoplaySeconds = dev.autoplaySeconds
+        DevLaunch.playerIsReadOnly = dev.playerIsReadOnly
         devSignInTask = Task {
             for await state in Observations({ session.state }) {
                 guard state != .launching else { continue }
@@ -182,11 +237,14 @@ enum DevLaunch {
     /// `-arcDevOpenShow <anime id>`: the Show route Home opens on.
     static var showRoute: AppRoute?
     /// `-arcDevOpenPlayer <episode id>`: the Player route Home opens on (on
-    /// top of the show, if one is named too). Opening never demands.
+    /// top of the show, if one is named too), a `.link`: never a demand.
     static var playerRoute: AppRoute?
     /// `-arcDevAutoplaySeconds <n>`: the player closes n seconds after
     /// playback first starts.
     static var autoplaySeconds: Int?
+    /// Either player argument was given: every player of this launch is
+    /// read-only (`ReadOnlyPlayerSource`).
+    static var playerIsReadOnly = false
 }
 #endif
 
