@@ -98,17 +98,22 @@ struct SignInTests {
 
     private func refusal(_ reply: StubServer.Reply) async -> SignInError? {
         let h = Harness { _, _ in reply }
-        do throws(SignInError) {
+        // The catch only records the error and the checks run after it: Swift
+        // 6.3.3 (Xcode 26.6, the CI image) crashed compiling this file in
+        // MandatoryAllocBoxToStack while the checks sat inside typed catches.
+        var refused: SignInError?
+        do {
             _ = try await h.auth.signIn(email: email, password: password, deviceName: "iPad")
-            return nil
         } catch {
-            #expect(await h.store.credential() == nil)
-            for text in [email, password] {
-                #expect(!String(describing: error).contains(text))
-                #expect(!String(reflecting: error).contains(text))
-            }
-            return error
+            refused = error
         }
+        guard let refused else { return nil }
+        #expect(await h.store.credential() == nil)
+        for text in [email, password] {
+            #expect(!String(describing: refused).contains(text))
+            #expect(!String(reflecting: refused).contains(text))
+        }
+        return refused
     }
 
     @Test func refusals() async {
@@ -473,15 +478,20 @@ struct KeychainTests {
     @Test func roundTrip() throws {
         let service = "dev.atomworks.arc.tests.\(UUID().uuidString)"
         let keychain = KeychainStore(service: service, accessGroup: nil)
+        var firstWrite: SecretStoreError?
         do {
             try keychain.write(Data("one".utf8), for: .credential)
-        } catch where error.status == errSecMissingEntitlement {
+        } catch {
+            firstWrite = error
+        }
+        if let firstWrite {
+            guard firstWrite.status == errSecMissingEntitlement else { throw firstWrite }
             withKnownIssue("""
                 the test runner has no Keychain entitlement on this platform: this run proved \
                 nothing about the Keychain (round trip, accessibility, iCloud sync); the \
                 simulator run under make ios-test is the one that counts
                 """) {
-                throw error
+                throw firstWrite
             }
             return
         }
