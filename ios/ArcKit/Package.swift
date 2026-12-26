@@ -57,7 +57,10 @@ let package = Package(
             name: "ArcShow",
             dependencies: ["ArcAPI", "ArcHome", "ArcShared"]
         ),
-        .target(name: "ArcPlayback"),
+        // Player (M23 T6a): the player's model, its progress reporting and
+        // demand, the rules ported from the web player, and the AVPlayer
+        // engine behind a protocol so the model is tested with a fake.
+        .target(name: "ArcPlayback", dependencies: ["ArcAPI", "ArcAuth"]),
         .target(name: "ArcOffline"),
         .target(name: "ArcShared"),
 
@@ -76,7 +79,10 @@ let package = Package(
             name: "ArcShowTests",
             dependencies: ["ArcShow", "ArcHome", "ArcAPI", "ArcAuth", "ArcShared", "ArcTestSupport"]
         ),
-        .testTarget(name: "ArcPlaybackTests", dependencies: ["ArcPlayback"]),
+        .testTarget(
+            name: "ArcPlaybackTests",
+            dependencies: ["ArcPlayback", "ArcAPI", "ArcAuth", "ArcTestSupport"]
+        ),
         .testTarget(name: "ArcOfflineTests", dependencies: ["ArcOffline"]),
         .testTarget(name: "ArcSharedTests", dependencies: ["ArcShared"]),
     ],

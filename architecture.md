@@ -1249,7 +1249,7 @@ GET, and a tap only pushes an `AppRoute` (`.show`, `.player`) through the
 one `navigationDestination` in `Features/Navigation/AppRoutes.swift`, switches
 tab, or opens a web-only page (sync log, Recommendations) in Safari. A
 not-ready episode opens the player without a demand; the season hero has no
-"Add to list". The Player is a placeholder screen until T6a.
+"Add to list". `.player` opens the T6a player (below).
 `ArcArtwork.ArtworkLoader` fetches artwork on its own `URLSession` (200 MB
 disk `URLCache` in Caches/Artwork, cookies off), resolves `/path` URLs
 under the server, sends the bearer only to the Arc origin (scheme, host and
@@ -1297,7 +1297,11 @@ answered locally), `-arcPreviewShowMenu status|score` and
 server on this machine through the ordinary `Session.signIn`, with
 `ARC_DEV_EMAIL`/`ARC_DEV_PASSWORD` passed only as `SIMCTL_CHILD_…`
 variables on `xcrun simctl launch`; `-arcDevOpenShow <anime id>` then opens
-that Show over Home. `ArcShared.DevSignIn` is the gate: the base URL's host
+that Show over Home, and `-arcDevOpenPlayer <episode id>` opens that
+episode's player over it (only a `/play` read, never a demand);
+`-arcDevAutoplaySeconds <n>` (1–120) closes the player that many seconds
+after playback starts, so a look cannot run on to the completion threshold.
+`ArcShared.DevSignIn` is the gate: the base URL's host
 must be exactly `localhost`, `127.0.0.1` or `::1` and both variables set,
 else nothing happens. Compiled out of Release. The build must be ad-hoc
 signed (`CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-`): an unsigned
@@ -1323,6 +1327,35 @@ post `/demand`. AirPlay: `AVRoutePickerView` and `allowsExternalPlayback`;
 while external the local overlay hides, the legible option stays selected
 so the receiver draws WebVTT, and `ProgressReporter` runs unchanged. No Now
 Playing info, no remote commands, no PiP.
+
+**Player as built (T6a; core only).** `ArcPlayback.PlayerModel`
+(`@MainActor @Observable`) runs `loading → waiting | refused | playing |
+notFound | offlineOnly | failed | closed` over a `PlayerSource` protocol
+(`APIPlayerSource`: `GET /api/episodes/{id}/play`, `POST /api/progress`,
+`POST /api/episodes/{id}/demand`, `POST|DELETE /api/episodes/{id}/watched`)
+and a `PlaybackEngine` protocol (`AVPlayerEngine`: `AVURLAsset` with the
+token as an `arc_session` cookie in `AVURLAssetHTTPCookiesKey`, never the
+shared jar; the media URL must start `/media/`; tests use a fake engine and a
+manual clock). Its only writes: progress reports, sent only by the ported
+`ProgressReporter` (10 s tick, pause, debounced seek, background, close; one
+at a time, in order, so a pause report is never overtaken by the tick before
+it), a demand only from the waiting view's "Fetch it" press (once per press,
+refused while one is in flight or already accepted), and mark/un-mark only
+from the Watched button (one request per press). Opening from any route,
+`retry`, polls and returning to the foreground only read `/play`; a
+foreground return re-reads only while waiting. A 409 refusal shows the
+server's message and is not retried. Resume is the server's
+`resume_position` alone until the outbox (T7) keeps device positions
+(`DevicePositions`, no-op `NoDevicePositions`); a report that fails offline,
+5xx, 401, 408 or 429 goes to `OutboxHandoff` (no-op `NoOutbox` until T7,
+so it is dropped and, after three in a row, the web's "Progress isn’t
+being saved" notice shows). In T6a `DurationRule` returns the server's
+duration, the measured one, or 0 like the web (a report is withheld at 0),
+external playback is off, the system draws the default legible option, and
+the transport is temporary (close, title, ±10 s, play/pause, scrubber,
+Watched); `CueLayout`, `PictureFit`, the countdown, AirPlay and the outbox
+come with T6b/T7. `PlayerTripwireTests` reads the sources to keep those
+writes where they are.
 
 **Persistence** (replacing IndexedDB and OPFS). Codable JSON documents,
 each owned by one actor, written atomically, with a `schemaVersion`:
@@ -9504,3 +9537,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T5c review fixes, Writer) — **Show pick drawn over the latest answer; preview arguments gated** (§3 "iOS client (M23)": Show, Session and shell). `ShowModel.show` is built on every read from the current page plus the pick in flight (`writing`, observed), so progress and MAL sync follow reads during a write and a rollback alone redraws; no stored overlay. DEBUG screenshot arguments are parsed once by `ArcShared.PreviewLaunchOptions`: the screen options (`-arcPreviewShow…`, `-arcPreviewHome…`, `-arcPreviewAccountSheet`) do nothing unless `-arcPreviewSignedIn` puts the app on its fixture session, so they never act against a real server. A source tripwire test checks the Show views call `pickStatus`/`pickScore` only from a choice's Button.
 - 2026-12-26 (M23 real look, Writer) — **DEBUG dev sign-in for a local server** (§3 "iOS client (M23)": Show). `-arcDevSignIn` / `-arcDevOpenShow`, gated by `ArcShared.DevSignIn` to loopback hosts and env credentials, Release-free; used for the first look at Sign in, Home and Show against the local dev API (read-only).
 - 2026-12-26 (M23 real-look fixes, Writer) — **Home loads once at launch; Show's synopsis folds** (§3 "iOS client (M23)": Home, Show). The iPad's first real run loaded Home twice: the scene became active only ~7 s after the first load, and the view's "became active" refresh fired. `HomeModel` now owns the first load (`loadIfNeeded`) and the activation rule (`activityChanged`, `refreshesOnActivation`: after a real background since the last load began, or a page 60 s old). Show puts the actions and notes above the synopsis on every width and clamps it to four lines with More / Less; DEBUG preview `long`.
+- 2026-12-26 (M23 T6a, Writer) — **The player core is built** (§3 "iOS client (M23)": Player as built, Dev sign-in). New ArcKit target `ArcPlayback` (`PlayerModel`, `ProgressReporter`, `DurationRule`, `LiveWindow`, `ResumeRule`, `PendingRules`, `NextEpisodeRule`, `AVPlayerEngine`) and `Features/Player` in the app. Differs from the web on purpose: opening a not-ready episode never demands; only the "Fetch it" press does (FR-N3). Resume is server-only until the outbox exists; failed reports are handed to a no-op outbox; `DurationRule` may return 0 (web behaviour, report withheld) rather than "never 0"; external playback off until AirPlay. DEBUG `-arcDevOpenPlayer` / `-arcDevAutoplaySeconds` added under the dev sign-in gate.

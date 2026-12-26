@@ -2,6 +2,7 @@ import ArcAPI
 import ArcArtwork
 import ArcAuth
 import ArcHome
+import ArcPlayback
 import ArcShow
 import Foundation
 import ArcShared
@@ -17,6 +18,9 @@ struct AppServices {
     let homeSource: any HomeSource
     let showSource: any ShowSource
     let artwork: any ArtworkSource
+    /// The player's reads and writes; nil in the DEBUG screenshot launch,
+    /// which has no server to stream from.
+    var playerSource: (any PlayerSource)?
     /// The DEBUG screenshot launch: fixture data, a fixed clock, no network.
     var preview = false
 
@@ -53,6 +57,32 @@ struct AppServices {
         }
         #endif
         return ShowModel(animeID: animeID, title: title, source: showSource)
+    }
+
+    /// One player: its model over an AVPlayer engine. Each push of
+    /// `.player` gets its own; nil without a player source.
+    @MainActor
+    func makePlayer(episodeID: Int, title: String?, number: Int?) -> PlayerBundle? {
+        guard let playerSource else { return nil }
+        let engine = AVPlayerEngine()
+        let model = PlayerModel(
+            episodeID: episodeID, title: title, number: number,
+            source: playerSource, engine: engine, clock: SystemPlaybackClock()
+        )
+        return PlayerBundle(model: model, engine: engine)
+    }
+}
+
+/// A player's model and the AVPlayer engine it drives (the view needs the
+/// engine's `AVPlayer` for the picture).
+@MainActor
+final class PlayerBundle {
+    let model: PlayerModel
+    let engine: AVPlayerEngine
+
+    init(model: PlayerModel, engine: AVPlayerEngine) {
+        self.model = model
+        self.engine = engine
     }
 }
 
@@ -103,7 +133,8 @@ final class AppEnvironment {
             address: address,
             homeSource: APIHomeSource(client: client),
             showSource: APIShowSource(client: client),
-            artwork: ArtworkLoader(address: address, credentials: store)
+            artwork: ArtworkLoader(address: address, credentials: store),
+            playerSource: APIPlayerSource(client: client, credentials: store)
         )
         setup = .ready(session, address, services)
         sessionTask = Task { await session.run() }
@@ -126,6 +157,8 @@ final class AppEnvironment {
             return
         }
         DevLaunch.showRoute = dev.openShowID.map { .show(animeID: $0) }
+        DevLaunch.playerRoute = dev.openPlayerID.map { .player(episodeID: $0) }
+        DevLaunch.autoplaySeconds = dev.autoplaySeconds
         devSignInTask = Task {
             for await state in Observations({ session.state }) {
                 guard state != .launching else { continue }
@@ -148,6 +181,12 @@ final class AppEnvironment {
 enum DevLaunch {
     /// `-arcDevOpenShow <anime id>`: the Show route Home opens on.
     static var showRoute: AppRoute?
+    /// `-arcDevOpenPlayer <episode id>`: the Player route Home opens on (on
+    /// top of the show, if one is named too). Opening never demands.
+    static var playerRoute: AppRoute?
+    /// `-arcDevAutoplaySeconds <n>`: the player closes n seconds after
+    /// playback first starts.
+    static var autoplaySeconds: Int?
 }
 #endif
 

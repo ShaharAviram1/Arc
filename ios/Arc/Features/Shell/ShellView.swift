@@ -61,7 +61,7 @@ struct ShellView: View {
         self.services = services
         _home = State(initialValue: services.makeHomeModel(userID: account.userID))
         #if DEBUG
-        _homePath = State(initialValue: (PreviewLaunch.showRoute ?? DevLaunch.showRoute).map { [$0] } ?? [])
+        _homePath = State(initialValue: [PreviewLaunch.showRoute ?? DevLaunch.showRoute, DevLaunch.playerRoute].compactMap { $0 })
         #endif
     }
 
