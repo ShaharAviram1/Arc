@@ -268,3 +268,53 @@ struct ServerAddressTests {
         #expect(!dumpedArray.contains(secret))
     }
 }
+
+@Suite("APIClient redirects")
+struct APIClientRedirectTests {
+    /// Every request the session sent, on the Arc server and on `elsewhere`.
+    private func redirected(_ status: Int, crossHost: Bool) async throws -> (APIError?, StubServer, StubServer, FakeCredentials) {
+        let elsewhere = StubServer { _, _ in .json(401, #"{"detail": "not authenticated"}"#) }
+        let server = StubServer { request, _ in
+            if request.url?.path() == "/api/next" { return .json(401, #"{"detail": "not authenticated"}"#) }
+            let target = crossHost
+                ? URL(string: "https://\(elsewhere.host)/steal")!
+                : URL(string: "https://\(request.url!.host()!)/api/next")!
+            return .redirect(status, to: target)
+        }
+        let credentials = FakeCredentials(token: token)
+        // The production session configuration, routed to the stubs.
+        let configuration = server.configuration()
+        let api = APIClient(address: server.address, credentials: credentials, configuration: configuration)
+        do throws(APIError) {
+            _ = try await api.send(Endpoint<Echo>(.get, "/api/home"))
+            return (nil, server, elsewhere, credentials)
+        } catch {
+            return (error, server, elsewhere, credentials)
+        }
+    }
+
+    @Test(arguments: [(302, true), (307, false), (301, true), (308, false), (303, false)])
+    func redirectsAreRefused(status: Int, crossHost: Bool) async throws {
+        let (error, server, elsewhere, credentials) = try await redirected(status, crossHost: crossHost)
+        #expect(error == .redirected(status: status))
+        // The second request is never made, on either host.
+        #expect(server.requests.count == 1)
+        #expect(elsewhere.requests.isEmpty)
+        // A redirect is not a sign-out.
+        #expect(await credentials.rejections.isEmpty)
+        #expect(await credentials.token == token)
+    }
+
+    @Test func theEventStreamRefusesRedirectsToo() async throws {
+        let elsewhere = StubServer { _, _ in .json(401, "{}") }
+        let server = StubServer { _, _ in .redirect(302, to: URL(string: "https://\(elsewhere.host)/events")!) }
+        let credentials = FakeCredentials(token: token)
+        let api = APIClient(address: server.address, credentials: credentials, configuration: server.configuration())
+        await #expect(throws: APIError.redirected(status: 302)) {
+            for try await _ in api.events() {}
+        }
+        #expect(server.requests.count == 1)
+        #expect(elsewhere.requests.isEmpty)
+        #expect(await credentials.token == token)
+    }
+}

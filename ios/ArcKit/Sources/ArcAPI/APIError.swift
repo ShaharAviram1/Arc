@@ -19,6 +19,11 @@ public enum APIError: Error, Sendable, Equatable {
     case rateLimited(retryAfter: TimeInterval?, detail: ErrorDetail?)
     /// 5xx.
     case server(status: Int, detail: ErrorDetail?)
+    /// A 3xx. The client refuses every redirect (the API never sends one), so
+    /// the bearer never follows one to another host and a hop that dropped
+    /// the header cannot answer 401 and end the session. Never clears the
+    /// credential.
+    case redirected(status: Int)
     /// Any other non-2xx status.
     case http(status: Int, detail: ErrorDetail?)
     /// The request never got an HTTP answer.
@@ -40,6 +45,7 @@ public enum APIError: Error, Sendable, Equatable {
         case 409: return .conflict(detail)
         case 422: return .unprocessable(detail)
         case 429: return .rateLimited(retryAfter: retryAfterHeader.flatMap(parseRetryAfter), detail: detail)
+        case 300...399: return .redirected(status: status)
         case 500...599: return .server(status: status, detail: detail)
         default: return .http(status: status, detail: detail)
         }

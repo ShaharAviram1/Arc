@@ -93,7 +93,7 @@ public struct DeviceAuth: Sendable {
         case .forbidden: .server(status: 403)
         case .notFound: .server(status: 404)
         case .conflict: .server(status: 409)
-        case .server(let status, _), .http(let status, _): .server(status: status)
+        case .server(let status, _), .http(let status, _), .redirected(let status): .server(status: status)
         }
     }
 
@@ -114,7 +114,7 @@ public struct DeviceAuth: Sendable {
         case .forbidden: "403"
         case .notFound: "404"
         case .conflict: "409"
-        case .server(let status, _), .http(let status, _): "\(status)"
+        case .server(let status, _), .http(let status, _), .redirected(let status): "\(status)"
         case .decoding: "decoding"
         case .invalidRequest: "invalid request"
         case .cancelled: "cancelled"

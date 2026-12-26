@@ -21,6 +21,9 @@ public protocol CredentialProvider: Sendable {
 ///   otherwise reach the server, which ignores it under a bearer anyway).
 /// - A 401 to a request sent with the stored token clears it through
 ///   `CredentialProvider.tokenRejected`.
+/// - Redirects are never followed (`RedirectRefuser`): a 3xx ends the
+///   request as `APIError.redirected`, so the bearer never travels to another
+///   host and a hop that dropped it cannot end the session with a 401.
 ///
 /// Stateless beyond its immutable configuration, hence a `Sendable` final
 /// class rather than an actor.
@@ -38,7 +41,8 @@ public final class APIClient: Sendable {
     ) {
         self.address = address
         self.credentials = credentials
-        self.session = URLSession(configuration: configuration)
+        // The delegate is retained by the session for the client's lifetime.
+        self.session = URLSession(configuration: configuration, delegate: RedirectRefuser(), delegateQueue: nil)
     }
 
     /// Ephemeral, with cookie handling and the response cache off: the API
@@ -215,5 +219,19 @@ public final class APIClient: Sendable {
             if let message = parser.push(byte) { yield(message) }
         }
         Log.events.debug("event stream closed by the server")
+    }
+}
+
+/// Refuses every HTTP redirect, for requests and the event stream alike: the
+/// session then completes with the 3xx itself. Arc's API never redirects.
+final class RedirectRefuser: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        Log.api.notice("refused a \(response.statusCode, privacy: .public) redirect")
+        return nil
     }
 }
