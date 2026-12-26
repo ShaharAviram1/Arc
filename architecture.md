@@ -1132,6 +1132,7 @@ ios/
       ArcAuth/             # KeychainStore, CredentialStore (token + user id; device id), DeviceIdentity, DeviceAuth (sign-in/out), PlayerCookie (T4); Session (T5a)
       ArcArtwork/          # ArtworkLoader: own URLSession + disk URLCache, bearer only to the Arc origin, ImageIO downsampling, in-memory decode cache (T5b)
       ArcHome/             # HomeModel, HomeSource (GET only), the web Home rules ported (episodes, hero, airing, season picks, arriving, failures), DEBUG fixtures (T5b)
+      ArcShow/             # ShowModel, ShowSource (GET the show; PUT/DELETE /api/list only from a pick), ListChange (hand-encoded body), the web Show rules ported, DEBUG fixtures (T5c)
       ArcPlayback/         # ProgressReporter, DurationRule, NextEpisodeRule, LiveWindow, CueLayout, PictureFit
       ArcOffline/          # DownloadStore, DownloadEngine (background URLSession), Outbox, SyncReplayer,
                            #   Holdings, WatchedSweeper, TripAutoKeep, KeepClient, FileVault, SHA-256 check
@@ -1245,7 +1246,7 @@ GET, and a tap only pushes an `AppRoute` (`.show`, `.player`) through the
 one `navigationDestination` in `Features/Navigation/AppRoutes.swift`, switches
 tab, or opens a web-only page (sync log, Recommendations) in Safari. A
 not-ready episode opens the player without a demand; the season hero has no
-"Add to list". Show and Player are placeholder screens until T5c and T6a.
+"Add to list". The Player is a placeholder screen until T6a.
 `ArcArtwork.ArtworkLoader` fetches artwork on its own `URLSession` (200 MB
 disk `URLCache` in Caches/Artwork, cookies off), resolves `/path` URLs
 under the server, sends the bearer only to the Arc origin (scheme, host and
@@ -1257,6 +1258,34 @@ draw a placeholder coloured from the title meanwhile. DEBUG adds
 `-arcPreviewHomeAnchor continue|week|picks` (with `-arcPreviewSignedIn`):
 fixture JSON produced by the server's own response models, a fixed clock of
 Saturday 26 Dec 2026, placeholder artwork and no network.
+
+**Show (built in T5c).** `ArcShow.ShowModel` (`@MainActor`, `@Observable`,
+one per push of `.show`, made by `AppServices.makeShowModel`) loads
+`GET /api/anime/{id}` and derives the page with pure ports of Show.tsx: the
+header (eyebrow, alt titles, meta line, rewatch badge and note, watched
+line, MAL sync line, dormant and waiting notes, fallback notice, next
+airing, AniList/MAL links), the header Play and the episode rows (state
+label and tone, progress, problem, demanded chip, est. dates, Play or
+Fetch-and-play, the demand-cap and other refusals said in place). It keeps
+the last good page when a refresh fails, refreshes on pull, on return to the
+foreground and every 15 s while an episode is moving, and uses the device's
+time zone (the profile has none). **The only writes are the list status and
+score**, each from a pick in its menu: one `PUT /api/list/{id}` with a
+hand-encoded body holding exactly the changed field (`{"status":…}`,
+`{"score":N}` or `{"score":null}`), or `DELETE /api/list/{id}` for "Not on
+list" when an entry exists; picking the value already set sends nothing,
+opening a menu sends nothing, a pick in flight disables both controls, and a
+failure rolls the optimistic value back with the web's message and is never
+retried by itself. A successful write is followed by a GET (for MAL sync and
+the notes). Play pushes `.player` and sends nothing; Download is a disabled
+placeholder ("Downloads arrive in a later build"). Not ported: the dormant
+note's "Fetch this show" (a write that starts acquisition), franchise, Made
+by, admin override, retry transcode, few-seeders pin, change release,
+withdraw demand, keep offline, trips, the watched control and the rewatch
+toggles (later tasks). DEBUG adds `-arcPreviewShow airing|rewatch|error`
+(opens that fixture Show over Home, at the fixture clock in UTC; a pick is
+answered locally), `-arcPreviewShowMenu status|score` and
+`-arcPreviewShowAnchor episodes`.
 
 **Player.** `AVPlayer` + `AVPlayerLayer` in a `UIViewRepresentable` with
 Arc's own SwiftUI controls (no `AVPlayerViewController`, whose controls
@@ -9454,3 +9483,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T5a) — **The app's session, Sign in, shell and design system are built** (§3 "iOS client (M23)", Session and shell). `Session` in ArcAuth consumes `signOuts`; an offline or 5xx launch stays signed in with the profile unknown; the Keychain group comes from two new Info.plist keys (no team id written anywhere). Differs from the earlier text: the Sora and Inter fonts are not bundled yet (system face behind `ArcFont`); the account sheet's devices list, notifications and Safari links stay for T13.
 - 2026-12-26 (M23 T5b prep, Writer) — **Nullable fields come through in the generated Swift types** (§3 "iOS client (M23)", OpenAPI flow and layout). `export_openapi.py` folds `anyOf: [X, null]` into `X`'s `type` (OpenAPIKit's own encoding of a nullable schema; an `enum` keeps its values without `null`), so the build no longer prints `Schema "null" is not supported` (68 before, 0 after) and properties it used to drop are optionals. The generator filter adds the Home and Show paths. Found: the generated `ListEntryPatch` omits a nil `score`, so it cannot send the `"score": null` that clears a score.
 - 2026-12-26 (M23 T5b, Writer) — **The Home screen is built, read-only** (§3 "iOS client (M23)": Home, layout, Networking). New ArcKit targets `ArcHome` and `ArcArtwork` and `AppRoute` in `ArcShared`; Show and Player are placeholders. Differs from the web: a failed refresh keeps the last good page; the season hero has no "Add to list" and a not-ready card does not demand (both would write from Home); the outbox's problem rows and the banner-shape probe are not ported (no outbox until T10; a banner of unknown shape is framed as a poster). The `/api/events` stream is owned by the Home view until an app-wide owner is decided. No server or pbxproj change; the generator filter already had the paths.
+- 2026-12-26 (M23 T5c, Writer) — **The Show screen is built** (§3 "iOS client (M23)": Show, layout). New ArcKit target `ArcShow`; `.show` now opens it (the Player stays a placeholder). Its only writes are list status and score, one PUT (exactly the changed field, `"score": null` to clear) or DELETE per explicit pick, none for the value already set. Differs from the web: the pick is shown optimistically and rolled back on failure, a successful write is followed by a GET, dates use the device time zone, and the dormant note has no "Fetch this show" button. No server or pbxproj change; the generator filter already had the paths.
+- 2026-12-26 (M23 T5c review fixes, Writer) — **Show pick drawn over the latest answer; preview arguments gated** (§3 "iOS client (M23)": Show, Session and shell). `ShowModel.show` is built on every read from the current page plus the pick in flight (`writing`, observed), so progress and MAL sync follow reads during a write and a rollback alone redraws; no stored overlay. DEBUG screenshot arguments are parsed once by `ArcShared.PreviewLaunchOptions`: the screen options (`-arcPreviewShow…`, `-arcPreviewHome…`, `-arcPreviewAccountSheet`) do nothing unless `-arcPreviewSignedIn` puts the app on its fixture session, so they never act against a real server. A source tripwire test checks the Show views call `pickStatus`/`pickScore` only from a choice's Button.

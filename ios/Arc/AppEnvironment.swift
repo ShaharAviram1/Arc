@@ -2,7 +2,9 @@ import ArcAPI
 import ArcArtwork
 import ArcAuth
 import ArcHome
+import ArcShow
 import Foundation
+import ArcShared
 import UIKit
 import os
 
@@ -12,6 +14,7 @@ import os
 struct AppServices {
     let address: ServerAddress
     let homeSource: any HomeSource
+    let showSource: any ShowSource
     let artwork: any ArtworkSource
     /// The DEBUG screenshot launch: fixture data, a fixed clock, no network.
     var preview = false
@@ -35,6 +38,21 @@ struct AppServices {
         #endif
         return HomeModel(source: homeSource, dismissals: FailureDismissals(userID: userID))
     }
+
+    /// One show page's state; each push of `.show` gets its own.
+    @MainActor
+    func makeShowModel(animeID: Int, title: String?) -> ShowModel {
+        #if DEBUG
+        if preview {
+            // Fixture time and zone, so "Airs tonight" reads as on the day.
+            return ShowModel(
+                animeID: animeID, title: title, source: showSource,
+                now: { ShowFixtures.today }, timeZone: TimeZone(identifier: "UTC") ?? .current
+            )
+        }
+        #endif
+        return ShowModel(animeID: animeID, title: title, source: showSource)
+    }
 }
 
 @MainActor
@@ -55,7 +73,9 @@ final class AppEnvironment {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         #if DEBUG
         if let preview = PreviewLaunch(arguments: arguments) {
-            // Screenshots and design checks: no Keychain, no network.
+            // Screenshots and design checks: no Keychain, no network. Only
+            // now do the screen options take effect.
+            PreviewLaunch.active = preview.options
             let address = ServerAddress(string: AppConfig.baseURL) ?? PreviewLaunch.address
             setup = .ready(preview.session, address, preview.services(address: address))
             return
@@ -78,6 +98,7 @@ final class AppEnvironment {
         let services = AppServices(
             address: address,
             homeSource: APIHomeSource(client: client),
+            showSource: APIShowSource(client: client),
             artwork: ArtworkLoader(address: address, credentials: store)
         )
         setup = .ready(session, address, services)
@@ -88,7 +109,9 @@ final class AppEnvironment {
 #if DEBUG
 /// DEBUG-only launch arguments that start the app in a fixed state with a
 /// fake user, for screenshots: never compiled into Release, never touching
-/// the Keychain or the network.
+/// the Keychain or the network. Parsed by `PreviewLaunchOptions` (ArcShared),
+/// which is the gate: the screen options below do nothing unless a fixture
+/// session is named too, so they cannot act on a real signed-in server.
 ///
 /// - `-arcPreviewSignedIn`: the shell, signed in as a fake admin.
 /// - `-arcPreviewSignedOut`: Sign in, empty.
@@ -101,32 +124,49 @@ final class AppEnvironment {
 ///   (default `populated`), dated as on Saturday 26 Dec 2026; artwork is
 ///   drawn as placeholders and nothing is fetched.
 ///   `-arcPreviewHomeAnchor <continue|week|picks>` opens it scrolled there.
+/// - `-arcPreviewShow <airing|rewatch|error>` (with `-arcPreviewSignedIn`):
+///   opens a Show page from the fixtures in `ShowFixtures` on top of Home,
+///   dated as on Saturday 26 Dec 2026 in UTC; a list pick is answered
+///   locally. `-arcPreviewShowMenu <status|score>` opens that list menu;
+///   `-arcPreviewShowAnchor episodes` opens it scrolled to the episodes.
 @MainActor
 struct PreviewLaunch {
     let session: Session
+    let options: PreviewLaunchOptions
 
-    static var opensAccountSheet: Bool {
-        ProcessInfo.processInfo.arguments.contains("-arcPreviewAccountSheet")
-    }
+    /// The options of a launch that entered fixture preview mode; nil on
+    /// every other launch. Set by `AppEnvironment` only.
+    static var active: PreviewLaunchOptions?
+
+    static var opensAccountSheet: Bool { active?.opensAccountSheet == true }
 
     /// Where Home opens scrolled to (`-arcPreviewHomeAnchor continue|week|picks`).
-    static var homeAnchor: String? {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "-arcPreviewHomeAnchor"), index + 1 < arguments.count else { return nil }
-        return arguments[index + 1]
+    static var homeAnchor: String? { active?.homeAnchor }
+
+    /// `-arcPreviewShow <variant>`: the fixture Show to open, if any.
+    static var showVariant: PreviewShowSource.Variant? {
+        active?.show.flatMap(PreviewShowSource.Variant.init(rawValue:))
     }
 
-    /// The fixture Home to show (`-arcPreviewHome <variant>`).
-    static var homeVariant: PreviewHomeSource.Variant {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "-arcPreviewHome"), index + 1 < arguments.count else { return .populated }
-        return PreviewHomeSource.Variant(rawValue: arguments[index + 1]) ?? .populated
+    /// `-arcPreviewShowMenu status|score`: the list menu to open.
+    static var showMenu: String? { active?.showMenu }
+
+    /// `-arcPreviewShowAnchor episodes`: open the Show scrolled there.
+    static var showAnchor: String? { active?.showAnchor }
+
+    /// The Show route the Home tab opens on, for `-arcPreviewShow`.
+    static var showRoute: AppRoute? {
+        showVariant.map { variant in
+            let source = PreviewShowSource(variant)
+            return .show(animeID: source.animeID, title: variant == .rewatch ? "Frieren: Beyond Journey's End" : "Dandadan")
+        }
     }
 
     func services(address: ServerAddress) -> AppServices {
         AppServices(
             address: address,
-            homeSource: PreviewHomeSource(Self.homeVariant),
+            homeSource: PreviewHomeSource(options.home.flatMap(PreviewHomeSource.Variant.init(rawValue:)) ?? .populated),
+            showSource: PreviewShowSource(options.show.flatMap(PreviewShowSource.Variant.init(rawValue:)) ?? .airing),
             artwork: PlaceholderArtwork(),
             preview: true
         )
@@ -137,17 +177,18 @@ struct PreviewLaunch {
         userID: 1, profile: Account.Profile(email: "viewer@example.com", role: .admin))
 
     init?(arguments: [String]) {
+        guard let options = PreviewLaunchOptions(arguments: arguments) else { return nil }
+        self.options = options
         let name = "Preview iPad"
-        if arguments.contains("-arcPreviewSignedIn") {
+        switch options.mode {
+        case .signedIn:
             session = .preview(.signedIn(Self.account), deviceName: name)
-        } else if arguments.contains("-arcPreviewSignInError") {
+        case .signInError:
             session = .preview(.signedOut(nil), signInError: "Wrong email or password.", deviceName: name)
-        } else if arguments.contains("-arcPreviewSessionEnded") {
+        case .sessionEnded:
             session = .preview(.signedOut(.sessionEnded), deviceName: name)
-        } else if arguments.contains("-arcPreviewSignedOut") {
+        case .signedOut:
             session = .preview(.signedOut(nil), deviceName: name)
-        } else {
-            return nil
         }
     }
 }
