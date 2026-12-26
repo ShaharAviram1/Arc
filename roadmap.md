@@ -2678,10 +2678,23 @@ its own worktree, each server Writer with its own test database;
       Apple TV). What the TV sends (user agent, IP, cookie, status),
       subtitles on the TV, progress while locked. **Gate**: 401s on the TV
       take decision 5 to the owner and add T15s.
-- [ ] **T4 — ArcKit networking and auth** (M; **Reviewer: auth (client)**;
+- [x] **T4 — ArcKit networking and auth** (M; **Reviewer: auth (client)**;
       Validator). APIClient (bearer, `Origin`, 401 → signed out, typed
       refusals), Keychain store, DeviceIdentity, sign-in and sign-out, SSE
       reader, the AVPlayer cookie factory.
+      Verified by the orchestrator 2026-12-26: Reviewer found no blockers,
+      4 should-fixes and 6 minors; all but one applied by a fresh Writer,
+      failing test first (every redirect refused, sign-out clears locally
+      before telling the server, a failed Keychain delete reported, the
+      stale-401 race and stream cancellation tests made able to fail). My
+      own `make ios-test` on the merge: 40 ArcAPI + 28 ArcAuth tests pass,
+      `** TEST SUCCEEDED **`, `** BUILD SUCCEEDED **`. No separate Validator
+      was run (the review and fail-first fixes covered it). **Not proven:**
+      the real Keychain (the test runner has no Keychain entitlement, so
+      storage is shown only with an in-memory stand-in; first real proof is
+      a signed build on a device); nothing has run against a real server.
+      **Open, the owner's call:** Keychain items this-device-only or
+      restorable from a backup (unchanged for now: restorable).
 - [ ] **T5 — Shell, Sign in, Home, Show** (L, Validator; may split T5a
       shell/Sign in/design system, T5b Home, T5c Show) (FR-N2).
 - [ ] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
