@@ -21,7 +21,7 @@ let package = Package(
     products: [
         .library(
             name: "ArcKit",
-            targets: ["ArcAPI", "ArcAuth", "ArcPlayback", "ArcOffline", "ArcShared"]
+            targets: ["ArcAPI", "ArcAuth", "ArcArtwork", "ArcHome", "ArcPlayback", "ArcOffline", "ArcShared"]
         ),
     ],
     dependencies: [
@@ -41,6 +41,16 @@ let package = Package(
             ]
         ),
         .target(name: "ArcAuth", dependencies: ["ArcAPI"]),
+        // Artwork: its own disk-cached URLSession, separate from the API's.
+        .target(name: "ArcArtwork", dependencies: ["ArcAPI"]),
+        // Home (M23 T5b): the page's model and the rules ported from the web.
+        .target(
+            name: "ArcHome",
+            dependencies: [
+                "ArcAPI", "ArcShared",
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+            ]
+        ),
         .target(name: "ArcPlayback"),
         .target(name: "ArcOffline"),
         .target(name: "ArcShared"),
@@ -51,6 +61,11 @@ let package = Package(
 
         .testTarget(name: "ArcAPITests", dependencies: ["ArcAPI", "ArcTestSupport"]),
         .testTarget(name: "ArcAuthTests", dependencies: ["ArcAuth", "ArcAPI", "ArcTestSupport"]),
+        .testTarget(name: "ArcArtworkTests", dependencies: ["ArcArtwork", "ArcAPI", "ArcTestSupport"]),
+        .testTarget(
+            name: "ArcHomeTests",
+            dependencies: ["ArcHome", "ArcAPI", "ArcAuth", "ArcShared", "ArcTestSupport"]
+        ),
         .testTarget(name: "ArcPlaybackTests", dependencies: ["ArcPlayback"]),
         .testTarget(name: "ArcOfflineTests", dependencies: ["ArcOffline"]),
         .testTarget(name: "ArcSharedTests", dependencies: ["ArcShared"]),
