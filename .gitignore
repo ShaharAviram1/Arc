@@ -48,3 +48,6 @@ DerivedData/
 .build/
 .swiftpm/
 ios/Config/Local.xcconfig
+ios/build/
+# TestFlight API-key values (ios/scripts/testflight.sh); the .p8 itself lives outside the repo
+ios/.testflight.env
