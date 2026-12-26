@@ -26,7 +26,7 @@ extension Harness {
 @MainActor
 func drain(_ session: Session, _ store: CredentialStore) async throws {
     await store.finishSignOuts()
-    try await withTimeout(5) { await session.listen() }
+    try await withTimeout(60) { await session.listen() }
 }
 
 func path(_ request: URLRequest) -> String { request.url?.path() ?? "" }
@@ -124,7 +124,7 @@ struct SessionLaunchTests {
         let first = Task { await session.run() }
         let second = Task { await session.run() }
         await h.store.finishSignOuts()
-        try await withTimeout(5) {
+        try await withTimeout(60) {
             await first.value
             await second.value
         }

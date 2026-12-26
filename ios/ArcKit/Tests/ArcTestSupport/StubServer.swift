@@ -15,7 +15,8 @@ public final class StubServer: Sendable {
         public var redirect: URL?
         /// When set, after `body` this chunk is sent again every few
         /// milliseconds until the request is stopped (a stream that never
-        /// ends; capped at 30 s so a failing test cannot spin forever).
+        /// ends; capped at 300 s so a failing test cannot spin forever; well past the
+        /// 60 s hang bound tests wait with, so a broken reader times out).
         public var endless: Data?
 
         public init(status: Int = 200, headers: [String: String] = [:], body: Data = Data(), redirect: URL? = nil, endless: Data? = nil) {
@@ -145,7 +146,7 @@ public final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     private func sendForever(_ chunk: Data) {
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(300)
         Thread.detachNewThread { [self] in
             while !isStopped.withLock({ $0 }), Date() < deadline {
                 client?.urlProtocol(self, didLoad: chunk)
@@ -223,6 +224,8 @@ public final class Gate: Sendable {
 public struct TimedOut: Error {}
 
 /// Runs `body`, failing with `TimedOut` (and cancelling it) after `seconds`.
+/// A hang guard, not a speed check: use 60, since a busy CI runner has taken
+/// 16 s over work that takes 20 ms here (a 5 s bound failed there).
 @discardableResult
 public func withTimeout<T: Sendable>(_ seconds: Double, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in

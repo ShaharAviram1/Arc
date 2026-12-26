@@ -233,7 +233,7 @@ struct HomeModelTests {
 
         #expect(model.state == .failed("Could not load your home page."))
         #expect(await store.credential() == nil)
-        let reason: SignOutReason? = try await withTimeout(5) {
+        let reason: SignOutReason? = try await withTimeout(60) {
             for await reason in store.signOuts { return reason }
             return nil
         }
