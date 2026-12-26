@@ -5,7 +5,10 @@ import SwiftUI
 /// client/src/pages/Player.tsx): glass over the picture, no panel behind it.
 ///
 /// - The **top bar**: close, the show and the episode.
-/// - The **centre transport**: back 10 s, play/pause, forward 10 s.
+/// - The **centre transport**: back 10 s, play/pause, forward 10 s, where
+///   `TransportLayout` puts it (centred on the picture, clear of the
+///   burned-in subtitle band and the cue stacks' reserved bands, shrunk to
+///   no less than 44 pt where the room is short) — never over a subtitle.
 /// - The **bottom block**: the scrubber (played, buffered, and for a stream
 ///   still downloading the reachable front as its limit) between elapsed and
 ///   remaining time; then Skip 1:25 and the watched toggle on the left, CC
@@ -35,11 +38,23 @@ struct PlayerControls: View {
     let close: () -> Void
     /// The bottom block's top edge, in the player's coordinate space.
     let barTop: (CGFloat) -> Void
+    /// The top bar's bottom edge, in the player's coordinate space.
+    let topBarBottom: (CGFloat) -> Void
+    /// The close button's frame, in the player's coordinate space: a sign
+    /// at the top steps aside from it.
+    let closeFrame: (CGRect) -> Void
+    /// Where the centre transport goes and how big its buttons are.
+    let transportFrame: TransportLayout.Frame
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var regular: Bool { sizeClass == .regular && width >= 768 }
+    private var regular: Bool { Self.regular(sizeClass, width: width) }
+
+    /// The iPad's sizes (and a large phone's held sideways).
+    static func regular(_ sizeClass: UserInterfaceSizeClass?, width: CGFloat) -> Bool {
+        sizeClass == .regular && width >= 768
+    }
     private var edge: CGFloat { regular ? 28 : 16 }
     private var slide: CGFloat { reduceMotion ? 0 : 8 }
 
@@ -55,6 +70,7 @@ struct PlayerControls: View {
                 .opacity(shown ? 1 : 0)
                 .offset(y: shown ? 0 : -slide)
             transport
+                .position(x: transportFrame.rect.midX, y: transportFrame.rect.midY)
                 .opacity(shown ? 1 : 0)
             bottomBlock
                 .padding(.bottom, edge + insets.bottom)
@@ -100,6 +116,11 @@ struct PlayerControls: View {
                     .glassCircle()
                     .contentShape(Circle())
             }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(PlayerSpace.name))
+            } action: { frame in
+                closeFrame(frame)
+            }
             .accessibilityLabel("Close player")
             .accessibilityIdentifier("player-close")
             VStack(alignment: .leading, spacing: 2) {
@@ -117,6 +138,11 @@ struct PlayerControls: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(ArcColor.text)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .named(PlayerSpace.name)).maxY
+        } action: { bottom in
+            topBarBottom(bottom)
+        }
     }
 
     private var episodeLine: String {
@@ -128,16 +154,17 @@ struct PlayerControls: View {
     // MARK: Centre transport
 
     private var transport: some View {
-        HStack(spacing: regular ? 44 : 16) {
+        let metrics = transportFrame.metrics
+        return HStack(spacing: metrics.spacing) {
             roundButton("gobackward.10", label: "Back 10 seconds") { model.skip(by: -SkipRule.stepSeconds) }
             Button {
                 poke()
                 model.togglePlay()
             } label: {
                 Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: regular ? 34 : 28, weight: .bold))
+                    .font(.system(size: metrics.play * 0.39, weight: .bold))
                     .foregroundStyle(ArcColor.onAccent)
-                    .frame(width: regular ? 88 : 72, height: regular ? 88 : 72)
+                    .frame(width: metrics.play, height: metrics.play)
                     .background(Circle().fill(ArcColor.accent))
                     .shadow(color: ArcColor.accent.opacity(0.45), radius: 18)
                     .contentShape(Circle())
@@ -146,6 +173,7 @@ struct PlayerControls: View {
             .accessibilityIdentifier("player-play")
             roundButton("goforward.10", label: "Forward 10 seconds") { model.skip(by: SkipRule.stepSeconds) }
         }
+        .fixedSize()
     }
 
     private func roundButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -154,9 +182,9 @@ struct PlayerControls: View {
             action()
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: regular ? 24 : 21, weight: .semibold))
+                .font(.system(size: transportFrame.metrics.round * 0.4, weight: .semibold))
                 .foregroundStyle(ArcColor.text)
-                .frame(width: regular ? 60 : 52, height: regular ? 60 : 52)
+                .frame(width: transportFrame.metrics.round, height: transportFrame.metrics.round)
                 .glassCircle()
                 .contentShape(Circle())
         }

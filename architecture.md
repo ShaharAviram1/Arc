@@ -1417,6 +1417,16 @@ the top bar; bottom stack resting at 6 % plus the safe area and lifted to
 the bar's measured top plus 12 pt while the chrome shows), laid out by a
 SwiftUI `Layout` over measured cue heights so stacked cues never overlap;
 text is 4.5 % of the screen's shorter side, no Dynamic Type (as the web).
+No control covers a subtitle (the owner's rule): `CueLayout.frames` keeps
+the cue stacks out of the end card, the centre transport and the close
+button (the bottom stack beside the control when the room there is at least
+half its column, else lifted above it while it stays under the top stack;
+a sign stays at its height and steps aside), inside the side safe areas;
+`TransportLayout` centres the transport on the picture in the room between
+the top bar (and a one-line sign band) and the nearest of the bar, the
+bottom stack's reserved two-line band and, for a burned-in picture, the
+fitted picture's bottom 22 %, 8 pt clear of each, shrinking it to no less
+than 44 pt buttons where that room is short.
 `PictureFit` (a port of `fitAbove`) scales and lifts a burned-in picture
 above the bar. The CC choice is remembered per account in `UserDefaults`
 under the web's key (`arc:subtitles-off:<id>`); the speed is not stored.

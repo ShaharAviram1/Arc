@@ -8,7 +8,9 @@ import SwiftUI
 /// `CueLayout`: a sign placed at the top stays at the top, the bottom lines
 /// rest near the bottom and are lifted above the control bar while it shows,
 /// with a short slide (a jump under Reduce Motion), and cues on screen
-/// together stack without overlapping.
+/// together stack without overlapping. No cue is drawn under a control in
+/// `obstacles` (the end card, the centre transport while the chrome shows):
+/// `CueLayout.frames` moves the stack beside or above it.
 ///
 /// The look is the web's (FR-S10): white, medium weight, on a 60 % black box
 /// with a soft shadow, sized to the screen (`CueLayout.fontSize`). **Dynamic
@@ -24,13 +26,15 @@ struct SubtitleOverlay: View {
     let container: CueLayout.Container
     /// What the lowest line must clear (`CueLayout.reservedBottom`).
     let reservedBottom: Double
+    /// Controls drawn over the picture, in the player's coordinates.
+    let obstacles: [CGRect]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let (top, bottom) = CueLayout.split(cues)
         let font = CueLayout.fontSize(container)
-        CueStackLayout(container: container, reservedBottom: reservedBottom) {
+        CueStackLayout(container: container, reservedBottom: reservedBottom, obstacles: obstacles) {
             ForEach(Array(top.enumerated()), id: \.offset) { _, cue in
                 CueView(cue: cue, fontSize: font).layoutValue(key: CueIsTop.self, value: true)
             }
@@ -40,6 +44,7 @@ struct SubtitleOverlay: View {
         }
         .frame(width: container.width, height: container.height)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: reservedBottom)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: obstacles)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -49,24 +54,29 @@ private struct CueIsTop: LayoutValueKey {
     static let defaultValue = false
 }
 
-/// Places each cue where `CueLayout.place` says, centred, at most 90 % of
-/// the width wide (the web's 5 % side margins).
+/// Places each cue where `CueLayout.frames` says: centred in its column,
+/// at most the column's width (the web's 5 % side margins, or the safe
+/// area), measured again in a narrower column beside a control.
 private struct CueStackLayout: Layout {
     let container: CueLayout.Container
     let reservedBottom: Double
+    let obstacles: [CGRect]
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: container.width, height: container.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let width = container.width * (1 - 2 * CueLayout.sideFraction)
-        let offer = ProposedViewSize(width: width, height: nil)
-        let heights = subviews.map { Double($0.sizeThatFits(offer).height) }
-        let items = zip(subviews, heights).map { (top: $0[CueIsTop.self], height: $1) }
-        let ys = CueLayout.place(items, in: container, reservedBottom: reservedBottom)
-        for (subview, y) in zip(subviews, ys) {
-            subview.place(at: CGPoint(x: bounds.midX, y: bounds.minY + y), anchor: .top, proposal: offer)
+        let frames = CueLayout.frames(
+            tops: subviews.map { $0[CueIsTop.self] },
+            measure: { index, width in
+                Double(subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+            },
+            in: container, reservedBottom: reservedBottom, obstacles: obstacles)
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.midX, y: bounds.minY + frame.minY), anchor: .top,
+                proposal: ProposedViewSize(width: frame.width, height: nil))
         }
     }
 }

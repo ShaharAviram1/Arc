@@ -11,7 +11,13 @@ import SwiftUI
 ///   bottom stack lifted over the bar's measured top while the chrome shows;
 /// - a burned-in picture is fitted into the area above the bar
 ///   (`PictureFit`) while the chrome shows, and returns to full size when it
-///   hides — an animated change, a jump under Reduce Motion.
+///   hides — an animated change, a jump under Reduce Motion;
+/// - the centre transport is placed by `TransportLayout`: on the picture,
+///   clear of a burned-in picture's subtitle band (its bottom 22 %) and of
+///   the cue stacks' reserved bands;
+/// - the cue stacks keep out of the end card, the transport and the close
+///   button (`CueLayout.frames`): the bottom stack goes beside or above
+///   them, a sign stays at the top and steps aside.
 ///
 /// **The chrome** (the web's rules, `ChromeRule`): a tap on the picture
 /// shows or hides it; it hides itself 1.5 s after the last thing the viewer
@@ -33,12 +39,19 @@ struct PlayerPlayingView: View {
     @State private var speedMenuOpen = false
     /// The bar's top edge in the player's space (0 until measured).
     @State private var barTop: CGFloat = 0
+    /// The top bar's bottom edge in the player's space (0 until measured).
+    @State private var topBarBottom: CGFloat = 0
+    /// The close button's frame in the player's space (empty until measured).
+    @State private var closeFrame: CGRect = .zero
+    /// The end card's frame in the player's space (empty while it is away).
+    @State private var cardFrame: CGRect = .zero
     /// Bumped by everything the viewer does: the hide timer starts over.
     @State private var activity = 0
     @State private var frozen = false
 
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(model: PlayerModel, player: AVPlayer?, close: @escaping () -> Void) {
         self.model = model
@@ -72,8 +85,27 @@ struct PlayerPlayingView: View {
                 height: proxy.size.height + insets.top + insets.bottom)
             let clearance = barTop > 0 ? Double(full.height - barTop) : 0
             let reserved = CueLayout.reservedBottom(chromeShown: chromeShown, barClearance: clearance)
+            let container = CueLayout.Container(
+                width: full.width, height: full.height, safeTop: insets.top, safeBottom: insets.bottom,
+                safeLeading: insets.leading, safeTrailing: insets.trailing)
+            let fit = model.burnedIn
+                ? PictureFit.fitAbove(
+                    width: Double(full.width), height: Double(full.height), videoAspect: pictureAspect,
+                    reservedBottom: reserved)
+                : .identity
+            let regular = PlayerControls.regular(sizeClass, width: full.width)
+            let cardObstacles = model.endCard != nil && !cardFrame.isEmpty ? [cardFrame] : []
+            let transportFrame = TransportLayout.place(TransportLayout.scene(
+                container: container,
+                topBarBottom: topBarBottom > 0
+                    ? Double(topBarBottom) : Double(insets.top) + (regular ? 28 + 48 : 16 + 44),
+                barTop: Double(barTop), regular: regular,
+                picture: TransportLayout.pictureRect(
+                    width: Double(full.width), height: Double(full.height), videoAspect: pictureAspect, fit: fit),
+                burnedIn: model.burnedIn, drawsCues: model.drawsCues, reservedBottom: reserved,
+                obstacles: cardObstacles))
             ZStack {
-                picture(full: full, reserved: reserved)
+                picture(full: full, fit: fit)
                     .contentShape(Rectangle())
                     .onTapGesture { tapPicture() }
 
@@ -85,18 +117,17 @@ struct PlayerPlayingView: View {
                 PlayerControls(
                     model: model, shown: chromeShown, scrubbing: $scrubbing, scrubValue: $scrubValue,
                     speedMenuOpen: $speedMenuOpen, insets: insets, width: full.width,
-                    poke: poke, close: close, barTop: { barTop = $0 })
+                    poke: poke, close: close, barTop: { barTop = $0 }, topBarBottom: { topBarBottom = $0 },
+                    closeFrame: { closeFrame = $0 }, transportFrame: transportFrame)
 
-                // Above the controls (they take no touches): a line lifted
-                // over the bar is never hidden behind the centre transport
-                // on a short screen.
+                // Above the controls (they take no touches), and laid out
+                // clear of the transport and the end card, so no line is
+                // under either.
                 if model.drawsCues {
                     SubtitleOverlay(
-                        cues: model.cues,
-                        container: CueLayout.Container(
-                            width: full.width, height: full.height,
-                            safeTop: insets.top, safeBottom: insets.bottom),
-                        reservedBottom: reserved)
+                        cues: model.cues, container: container, reservedBottom: reserved,
+                        obstacles: cardObstacles
+                            + (chromeShown ? [transportFrame.rect, closeFrame].filter { !$0.isEmpty } : []))
                 }
 
                 if let card = model.endCard {
@@ -123,12 +154,7 @@ struct PlayerPlayingView: View {
     // MARK: The picture
 
     @ViewBuilder
-    private func picture(full: CGSize, reserved: Double) -> some View {
-        let fit = model.burnedIn
-            ? PictureFit.fitAbove(
-                width: Double(full.width), height: Double(full.height), videoAspect: pictureAspect,
-                reservedBottom: reserved)
-            : .identity
+    private func picture(full: CGSize, fit: PictureFit) -> some View {
         Group {
             if let player {
                 PlayerSurface(player: player)
@@ -166,6 +192,12 @@ struct PlayerPlayingView: View {
             .frame(maxWidth: wide ? 416 : .infinity)
             .padding(.leading, wide ? 0 : max(12, insets.leading))
             .padding(.trailing, max(wide ? 28 : 12, insets.trailing))
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(PlayerSpace.name))
+            } action: { frame in
+                cardFrame = frame
+            }
+            .onDisappear { cardFrame = .zero }
             .padding(.bottom, above)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .transition(.opacity)
