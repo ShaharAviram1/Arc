@@ -61,7 +61,9 @@ struct ShellView: View {
         self.services = services
         _home = State(initialValue: services.makeHomeModel(userID: account.userID))
         #if DEBUG
-        _homePath = State(initialValue: [PreviewLaunch.showRoute ?? DevLaunch.showRoute, DevLaunch.playerRoute].compactMap { $0 })
+        _homePath = State(initialValue: [
+            PreviewLaunch.showRoute ?? DevLaunch.showRoute, PreviewLaunch.playerRoute ?? DevLaunch.playerRoute,
+        ].compactMap { $0 })
         #endif
     }
 
@@ -89,6 +91,7 @@ struct ShellView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .environment(\.services, services)
+        .environment(\.accountID, account.userID)
         .sheet(isPresented: $showsAccount) {
             AccountSheet(session: session, account: account, address: address)
         }

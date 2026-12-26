@@ -2,67 +2,194 @@ import AVFoundation
 import ArcPlayback
 import SwiftUI
 
-/// The picture and a TEMPORARY transport (T6a, so the core can be used):
-/// close, the title, play/pause, back and forward 10 s (the web's round skip
-/// buttons), a scrubber with the two clocks, and the mark-watched toggle.
-/// T6b replaces this chrome with the designed controls and draws the
-/// subtitles above them; until then AVPlayer draws the default text track.
+/// A playing episode (spec FR-N3, FR-S11; M23 T6b): the picture, Arc's own
+/// subtitles, the chrome, the notices and the end card, layered so that
+/// **no subtitle is ever behind the control bar** while it shows:
 ///
-/// None of these controls writes anything except the watched toggle, an
-/// explicit press: playing, pausing and seeking are reported by the model's
-/// `ProgressReporter`.
+/// - text cues are drawn by `SubtitleOverlay` above the picture and the
+///   chrome, their
+///   bottom stack lifted over the bar's measured top while the chrome shows;
+/// - a burned-in picture is fitted into the area above the bar
+///   (`PictureFit`) while the chrome shows, and returns to full size when it
+///   hides — an animated change, a jump under Reduce Motion.
+///
+/// **The chrome** (the web's rules, `ChromeRule`): a tap on the picture
+/// shows or hides it; it hides itself 1.5 s after the last thing the viewer
+/// did, playing or paused alike (a pause brings it back, owner 2026-09-12),
+/// unless a scrub, the end card, the progress warning, the speed menu or
+/// VoiceOver holds it.
+///
+/// None of this writes anything; see `PlayerControls` for the one control
+/// that does.
 struct PlayerPlayingView: View {
     let model: PlayerModel
-    let player: AVPlayer
+    /// The picture's player; nil in the DEBUG screenshot launch.
+    let player: AVPlayer?
     let close: () -> Void
 
     @State private var chromeShown = true
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
+    @State private var speedMenuOpen = false
+    /// The bar's top edge in the player's space (0 until measured).
+    @State private var barTop: CGFloat = 0
+    /// Bumped by everything the viewer does: the hide timer starts over.
+    @State private var activity = 0
+    @State private var frozen = false
 
-    private var total: Double { max(model.duration.isFinite ? model.duration : 0, 0) }
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(model: PlayerModel, player: AVPlayer?, close: @escaping () -> Void) {
+        self.model = model
+        self.player = player
+        self.close = close
+        #if DEBUG
+        if let variant = PreviewLaunch.playerVariant {
+            _chromeShown = State(initialValue: !variant.chromeHidden)
+            _speedMenuOpen = State(initialValue: variant.speedMenuOpen)
+            _frozen = State(initialValue: true)
+        }
+        // A dev launch (`-arcDevAutoplaySeconds`) keeps the chrome up, so a
+        // screenshot without a tap shows the picture fitted above the bar.
+        if DevLaunch.autoplaySeconds != nil { _frozen = State(initialValue: true) }
+        #endif
+    }
+
+    private var held: Bool {
+        ChromeRule.held(
+            scrubbing: scrubbing, endCard: model.endCardShown, progressWarning: model.progressWarning != nil,
+            menuOpen: speedMenuOpen, voiceOver: voiceOver)
+    }
+
+    private var motion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.2) }
 
     var body: some View {
-        ZStack {
-            PlayerSurface(player: player)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { chromeShown.toggle() }
-                .accessibilityLabel("\(model.title ?? "Episode") — \(model.episodeLabel ?? "")")
+        GeometryReader { proxy in
+            let insets = proxy.safeAreaInsets
+            let full = CGSize(
+                width: proxy.size.width + insets.leading + insets.trailing,
+                height: proxy.size.height + insets.top + insets.bottom)
+            let clearance = barTop > 0 ? Double(full.height - barTop) : 0
+            let reserved = CueLayout.reservedBottom(chromeShown: chromeShown, barClearance: clearance)
+            ZStack {
+                picture(full: full, reserved: reserved)
+                    .contentShape(Rectangle())
+                    .onTapGesture { tapPicture() }
 
-            VStack(spacing: ArcSpacing.xs) {
                 notices
-                Spacer(minLength: 0)
-            }
-            .padding(.top, chromeShown ? 76 : ArcSpacing.m)
-            .padding(.horizontal, ArcSpacing.m)
-            .allowsHitTesting(true)
+                    .padding(.top, insets.top + (chromeShown ? 76 : 16))
+                    .padding(.horizontal, max(16, insets.leading))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-            if chromeShown {
-                chrome
-                    .transition(.opacity)
+                PlayerControls(
+                    model: model, shown: chromeShown, scrubbing: $scrubbing, scrubValue: $scrubValue,
+                    speedMenuOpen: $speedMenuOpen, insets: insets, width: full.width,
+                    poke: poke, close: close, barTop: { barTop = $0 })
+
+                // Above the controls (they take no touches): a line lifted
+                // over the bar is never hidden behind the centre transport
+                // on a short screen.
+                if model.drawsCues {
+                    SubtitleOverlay(
+                        cues: model.cues,
+                        container: CueLayout.Container(
+                            width: full.width, height: full.height,
+                            safeTop: insets.top, safeBottom: insets.bottom),
+                        reservedBottom: reserved)
+                }
+
+                if let card = model.endCard {
+                    endCard(card, full: full, insets: insets, clearance: clearance)
+                }
+            }
+            .frame(width: full.width, height: full.height)
+            .coordinateSpace(.named(PlayerSpace.name))
+            .animation(motion, value: chromeShown)
+            .animation(motion, value: model.endCardShown)
+            .animation(motion, value: speedMenuOpen)
+            .ignoresSafeArea()
+        }
+        .task(id: HideKey(shown: chromeShown, held: held, playing: model.isPlaying, activity: activity)) {
+            await hideLater()
+        }
+        .onChange(of: model.isPlaying) { was, now in
+            // A pause is a sign of a person: the chrome comes back (and the
+            // timer takes it away again if nothing else happens).
+            if was, !now { chromeShown = true }
+        }
+    }
+
+    // MARK: The picture
+
+    @ViewBuilder
+    private func picture(full: CGSize, reserved: Double) -> some View {
+        let fit = model.burnedIn
+            ? PictureFit.fitAbove(
+                width: Double(full.width), height: Double(full.height), videoAspect: pictureAspect,
+                reservedBottom: reserved)
+            : .identity
+        Group {
+            if let player {
+                PlayerSurface(player: player)
+            } else {
+                #if DEBUG
+                PreviewPicture(burnedIn: model.burnedIn)
+                #else
+                Color.black
+                #endif
             }
         }
-        .animation(.easeOut(duration: 0.2), value: chromeShown)
+        .frame(width: full.width, height: full.height)
+        .scaleEffect(fit.scale)
+        .offset(y: fit.translateY)
+        .animation(motion, value: fit)
+        .background(Color.black)
+        .accessibilityElement()
+        .accessibilityLabel("\(model.title ?? "Episode"), \(model.episodeLabel ?? "")")
+        .accessibilityHint(chromeShown ? "Hides the controls" : "Shows the controls")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// The picture's aspect, or 16:9 until the engine says.
+    private var pictureAspect: Double {
+        model.videoAspect.isFinite && model.videoAspect > 0 ? model.videoAspect : 16.0 / 9.0
+    }
+
+    // MARK: The end card
+
+    @ViewBuilder
+    private func endCard(_ card: EndCard, full: CGSize, insets: EdgeInsets, clearance: Double) -> some View {
+        let wide = full.width >= 768
+        let above = (clearance > 0 ? clearance : 116) + 16
+        CountdownCard(card: card, playNext: model.playNext, keepWatching: model.keepWatching, close: close)
+            .frame(maxWidth: wide ? 416 : .infinity)
+            .padding(.leading, wide ? 0 : max(12, insets.leading))
+            .padding(.trailing, max(wide ? 28 : 12, insets.trailing))
+            .padding(.bottom, above)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .transition(.opacity)
     }
 
     // MARK: Notices
 
     @ViewBuilder private var notices: some View {
-        if let resumedAt = model.resumedAt {
-            notice(ResumeRule.label(resumedAt), dismiss: model.dismissResume)
-        }
-        if let receipt = model.receipt {
-            notice(receipt, dismiss: model.dismissReceipt)
-        }
-        if let line = model.liveLine {
-            notice(line, dismiss: nil)
-        }
-        if let few = model.fewSeedersNote {
-            notice(few, dismiss: model.dismissFewSeeders)
-        }
-        if let warning = model.progressWarning {
-            notice(warning, dismiss: model.dismissProgressWarning)
+        VStack(spacing: ArcSpacing.xs) {
+            if let resumedAt = model.resumedAt {
+                notice(ResumeRule.label(resumedAt), dismiss: model.dismissResume)
+            }
+            if let receipt = model.receipt {
+                notice(receipt, dismiss: model.dismissReceipt)
+            }
+            if let line = model.liveLine {
+                notice(line, dismiss: nil)
+            }
+            if let few = model.fewSeedersNote {
+                notice(few, dismiss: model.dismissFewSeeders)
+            }
+            if let warning = model.progressWarning {
+                notice(warning, dismiss: model.dismissProgressWarning)
+            }
         }
     }
 
@@ -70,115 +197,50 @@ struct PlayerPlayingView: View {
         HStack(spacing: ArcSpacing.s) {
             Text(text)
                 .font(ArcFont.ui(.subheadline))
-                .foregroundStyle(ArcColor.text)
+                .foregroundStyle(ArcColor.soft)
             if let dismiss {
                 Button("Dismiss", action: dismiss)
                     .font(ArcFont.ui(.subheadline, weight: .semibold))
                     .foregroundStyle(ArcColor.accentBright)
+                    .frame(minHeight: ArcMetrics.minTouch)
             }
         }
         .padding(.horizontal, ArcSpacing.m)
-        .padding(.vertical, ArcSpacing.xs)
-        .background(Capsule().fill(Color.black.opacity(0.6)))
+        .padding(.vertical, ArcSpacing.xxs)
+        .background(Capsule().fill(Color(hex: 0x111916, opacity: 0.78)))
+        .overlay(Capsule().strokeBorder(ArcColor.hairlineStrong, lineWidth: ArcMetrics.hairline))
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Chrome
+    // MARK: The chrome's timer
 
-    private var chrome: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: ArcSpacing.s) {
-                PlayerCloseButton(action: close)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(model.title ?? "")
-                        .font(ArcFont.ui(.headline))
-                        .foregroundStyle(ArcColor.text)
-                    Text(model.episodeLabel ?? "")
-                        .font(ArcFont.ui(.subheadline))
-                        .foregroundStyle(ArcColor.soft)
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(ArcSpacing.m)
-            .background(LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom))
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: ArcSpacing.xl) {
-                roundButton("gobackward.10", label: "Back 10 seconds") { model.skip(by: -10) }
-                roundButton(model.isPlaying ? "pause.fill" : "play.fill", label: model.isPlaying ? "Pause" : "Play", size: 30) {
-                    model.togglePlay()
-                }
-                roundButton("goforward.10", label: "Forward 10 seconds") { model.skip(by: 10) }
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(spacing: ArcSpacing.xs) {
-                Slider(value: scrubBinding, in: 0...max(total, 1)) { editing in
-                    if editing {
-                        scrubValue = model.position
-                    } else {
-                        model.seek(to: scrubValue)
-                    }
-                    scrubbing = editing
-                }
-                .tint(ArcColor.accent)
-                .accessibilityLabel("Position")
-                .accessibilityValue("\(ClockText.format(shownPosition)) of \(ClockText.format(total))")
-                HStack {
-                    Text(ClockText.format(shownPosition))
-                    Spacer()
-                    watchedToggle
-                    Spacer()
-                    Text(ClockText.format(total))
-                }
-                .font(ArcFont.ui(.footnote).monospacedDigit())
-                .foregroundStyle(ArcColor.soft)
-                if let error = model.watchedError {
-                    Text(error)
-                        .font(ArcFont.ui(.footnote))
-                        .foregroundStyle(ArcColor.error)
-                }
-            }
-            .padding(ArcSpacing.m)
-            .background(LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom))
-        }
+    private struct HideKey: Hashable {
+        let shown: Bool
+        let held: Bool
+        let playing: Bool
+        let activity: Int
     }
 
-    private var shownPosition: Double { scrubbing ? scrubValue : model.position }
-
-    private var scrubBinding: Binding<Double> {
-        Binding(get: { shownPosition }, set: { scrubValue = $0 })
+    private func poke() {
+        activity &+= 1
+        if !chromeShown { chromeShown = true }
     }
 
-    @ViewBuilder private var watchedToggle: some View {
-        if model.watchedByList {
-            Label(PlayerModel.watchedLabel, systemImage: "checkmark.circle.fill")
-                .help(PlayerModel.watchedByProgressHint)
-                .accessibilityHint(PlayerModel.watchedByProgressHint)
-        } else {
-            Button {
-                Task { await model.toggleWatched() }
-            } label: {
-                Label(model.watchedButtonLabel, systemImage: model.watched ? "xmark.circle" : "checkmark.circle")
-            }
-            .disabled(model.watchedPending)
-            .foregroundStyle(ArcColor.text)
-            .accessibilityIdentifier("player-watched")
+    private func tapPicture() {
+        if speedMenuOpen {
+            speedMenuOpen = false
+            poke()
+            return
         }
+        chromeShown.toggle()
+        if chromeShown { activity &+= 1 }
     }
 
-    private func roundButton(_ symbol: String, label: String, size: CGFloat = 22, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(ArcColor.text)
-                .frame(width: 64, height: 64)
-                .background(Circle().fill(Color.black.opacity(0.45)))
-                .contentShape(Circle())
-        }
-        .accessibilityLabel(label)
+    /// 1.5 s after the last thing that happened, unless something holds it.
+    private func hideLater() async {
+        guard chromeShown, !held, !frozen else { return }
+        try? await Task.sleep(for: .seconds(ChromeRule.hideDelay))
+        guard !Task.isCancelled, !held else { return }
+        chromeShown = false
     }
 }
