@@ -55,7 +55,12 @@ public struct WaitingView: Sendable, Equatable {
 ///
 /// Opening from a link (`.link`: a widget or notification, a DEBUG launch,
 /// anything that is not a Play press), polling, retrying and returning to
-/// the foreground only ever read `/play`. The model never decides completion
+/// the foreground only ever read `/play`. The chrome (T6b) adds no request:
+/// subtitles on or off, the speed, the end card and Skip 1:25 are local; a
+/// skip is an ordinary seek; and moving to the next episode — the countdown
+/// reaching zero or the card's button — closes this player and hands the
+/// screen a `NextPlayer`, which is always opened as a link (`GET /play`
+/// only, never a demand; FR-N3 items 4 and 5). The model never decides completion
 /// and never changes a list entry: completion and rewatch are the server's
 /// answers, shown as the web shows them.
 ///
@@ -115,6 +120,20 @@ public final class PlayerModel {
         case active, inactive, background
     }
 
+    /// The episode to open next, handed to the screen when this player
+    /// moves on (the countdown, or the end card's button). Always a link:
+    /// it reads `/play` and never demands (FR-N3 items 4 and 5); an episode
+    /// that is not ready shows the waiting view with its own Fetch button.
+    public struct NextPlayer: Sendable, Equatable {
+        public let episodeID: Int
+        public let number: Int?
+        public let title: String?
+
+        /// Never a Play press: nothing automatic, and no button but an
+        /// episode's own Play control, may demand.
+        public var opened: Opening { .link }
+    }
+
     public let episodeID: Int
     public let routeTitle: String?
     public let routeNumber: Int?
@@ -146,6 +165,28 @@ public final class PlayerModel {
     public private(set) var progressWarningDismissed = false
     public private(set) var fewSeedersDismissed = false
 
+    // Subtitles (FR-S10, FR-S11): drawn by the app, above the controls.
+    /// The text cues showing now; empty while subtitles are off.
+    public private(set) var cues: [SubtitleCue] = []
+    /// The viewer's CC choice (remembered per account on this device).
+    public private(set) var subtitlesOn: Bool
+    /// The picture's width over its height; NaN until known.
+    public private(set) var videoAspect = Double.nan
+    /// How far the media is loaded (the scrubber's buffered range).
+    public private(set) var bufferedTo: Double = 0
+    /// The speed (M22: on this device and this playback only).
+    public private(set) var rate: Double = 1
+
+    // The end of the episode (FR-S5 items 2 and 3).
+    /// "Keep watching": the card stays away for the rest of this playback.
+    public private(set) var endDismissed = false
+    /// Played again after the end: no countdown for the rest of it.
+    public private(set) var countdownCancelled = false
+    /// Seconds left while the countdown runs.
+    public private(set) var countdownLeft: Int?
+    /// Set once when this player moves on; the screen opens it.
+    public private(set) var nextPlayer: NextPlayer?
+
     // The watched toggle.
     public private(set) var watchedOverride: Bool?
     public private(set) var watchedPending = false
@@ -158,6 +199,8 @@ public final class PlayerModel {
     @ObservationIgnored private let devicePositions: any DevicePositions
 
     @ObservationIgnored private let background: any BackgroundTime
+    @ObservationIgnored private let subtitlePreference: any SubtitlePreference
+    @ObservationIgnored private var countdownTimer: (any ScheduledAction)?
 
     /// One stream loaded into the engine: whether it became ready, its
     /// opening seek, and whether its playback started. Each load is a new
@@ -216,7 +259,8 @@ public final class PlayerModel {
         clock: any PlaybackClock,
         outbox: any OutboxHandoff = NoOutbox(),
         devicePositions: any DevicePositions = NoDevicePositions(),
-        backgroundTime: any BackgroundTime = NoBackgroundTime()
+        backgroundTime: any BackgroundTime = NoBackgroundTime(),
+        subtitlePreference: any SubtitlePreference = UnrememberedSubtitles()
     ) {
         self.episodeID = episodeID
         self.routeTitle = title
@@ -228,6 +272,8 @@ public final class PlayerModel {
         self.outbox = outbox
         self.devicePositions = devicePositions
         self.background = backgroundTime
+        self.subtitlePreference = subtitlePreference
+        subtitlesOn = subtitlePreference.isOn()
     }
 
     // MARK: Reading
@@ -267,6 +313,55 @@ public final class PlayerModel {
     }
 
     public var watched: Bool { watchedOverride ?? (info?.episode.watched ?? false) }
+
+    // MARK: Reading the chrome (T6b)
+
+    /// The stream has a text track (FR-S10): the CC control exists.
+    public var hasTextTrack: Bool { info?.subtitles != nil }
+
+    /// The text track's language code ("en"), if the server named one.
+    public var subtitlesLanguage: String? {
+        guard let lang = info?.subtitles?.lang, !lang.isEmpty else { return nil }
+        return lang
+    }
+
+    /// The subtitles are in the picture (FR-S11 item 2, the web's
+    /// `burnedIn`): no text track, a subtitle language on the rendition,
+    /// and not a remux. The picture is then fitted above the bar while the
+    /// controls show (`PictureFit`).
+    public var burnedIn: Bool {
+        guard !hasTextTrack, let rendition = info?.episode.rendition,
+              let lang = rendition.subtitle_lang, !lang.isEmpty
+        else { return false }
+        return rendition.kind != "remux"
+    }
+
+    /// Arc draws text cues now.
+    public var drawsCues: Bool { phase == .playing && hasTextTrack && subtitlesOn }
+
+    /// Skip 1:25 is offered (`SkipRule`).
+    public var skipAheadOffered: Bool {
+        phase == .playing && isOpen && SkipRule.offered(position: position, total: duration)
+    }
+
+    /// While the download is going, how far a seek can reach now (the
+    /// scrubber draws it as the limit, FR-P8).
+    public var playableFront: Double? {
+        guard liveActive, let live else { return nil }
+        return LiveWindow.playableEdge(max(engineFront, live.front_seconds))
+    }
+
+    /// The end card is up (FR-S5 item 2).
+    public var endCardShown: Bool {
+        phase == .playing && isOpen
+            && EndCardRule.shown(ended: hasEnded, dismissed: endDismissed, position: position, duration: duration)
+    }
+
+    /// What the end card says and offers, while it is up.
+    public var endCard: EndCard? {
+        guard endCardShown, let info else { return nil }
+        return EndCardRule.card(next: info.next, season: info.next == nil ? info.next_season : nil, secondsLeft: countdownLeft)
+    }
 
     /// Watched by the list's progress below the latest watched episode: the
     /// tick has no undo there (FR-W5), so the control says a fact.
@@ -384,16 +479,22 @@ public final class PlayerModel {
     private func requestDemand() async {
         isFetching = true
         fetchError = nil
-        let accepted: Bool
+        let failure: APIError?
         do {
             _ = try await source.demand(episodeID)
-            accepted = true
+            failure = nil
         } catch {
-            accepted = false
-            demandFailed(error)
+            failure = error
         }
         isFetching = false
-        guard accepted, phase != .closed else { return }
+        // Answered once the player is no longer waiting (a poll already
+        // started the stream, or it closed): the answer changes nothing,
+        // and neither the phase nor a running poll is touched.
+        guard phase == .waiting else { return }
+        if let failure {
+            demandFailed(failure)
+            return
+        }
         demandAccepted = true
         cancelPoll()
         await load()
@@ -420,6 +521,43 @@ public final class PlayerModel {
     public func seek(to seconds: Double) {
         guard phase == .playing, isOpen else { return }
         seekTo(seconds, fromResume: false)
+    }
+
+    /// Skip 1:25: 85 s ahead, an ordinary seek (reported once it settles).
+    public func skipAhead() {
+        guard skipAheadOffered else { return }
+        skip(by: SkipRule.aheadSeconds)
+    }
+
+    /// The CC control (FR-S10): the overlay and the engine's text track
+    /// together, and the choice remembered for this account on this device.
+    public func setSubtitles(_ on: Bool) {
+        subtitlesOn = on
+        subtitlePreference.remember(on)
+        engine.setSubtitles(on && hasTextTrack)
+        if !on { cues = [] }
+    }
+
+    /// The speed menu (M22). Media time is still what the reporter reports.
+    public func setRate(_ rate: Double) {
+        guard SpeedRule.rates.contains(rate) else { return }
+        self.rate = rate
+        engine.setRate(rate)
+    }
+
+    /// "Keep watching": the card goes away for the rest of this playback,
+    /// and with it any countdown.
+    public func keepWatching() {
+        endDismissed = true
+        stopCountdown()
+    }
+
+    /// The end card's primary button (a press by the viewer): opens its
+    /// episode as a link — never a demand, even for one the server would
+    /// have to fetch; that player's waiting view has its own Fetch button.
+    public func playNext() {
+        guard let primary = endCard?.primary else { return }
+        moveOn(to: primary.episodeID, number: primary.number)
     }
 
     public func dismissReceipt() {
@@ -465,6 +603,7 @@ public final class PlayerModel {
     public func close() {
         guard phase != .closed else { return }
         cancelPoll()
+        stopCountdown()
         receiptTimer?.cancel()
         resumeTimer?.cancel()
         if phase == .playing, let item, item.started, isOpen {
@@ -474,7 +613,15 @@ public final class PlayerModel {
         engine.onEvent = nil
         engine.unload()
         isPlaying = false
+        cues = []
         phase = .closed
+    }
+
+    /// Waits until every report this player started has been answered (or
+    /// failed): the screen waits on it before the next episode's player
+    /// starts, so the last report of this one is on the wire first.
+    public func drained() async {
+        await lastReport?.value
     }
 
     // MARK: The explicit mark watched / un-mark press
@@ -667,6 +814,8 @@ public final class PlayerModel {
         setPending(nil, resume: false)
         phase = .playing
         engine.onEvent = { [weak self] event in self?.handle(event) }
+        engine.setSubtitles(subtitlesOn && hasTextTrack)
+        engine.setRate(rate)
         engine.load(stream)
         scheduleLivePoll()
     }
@@ -686,6 +835,7 @@ public final class PlayerModel {
             guard isOpen else { return }
             position = seconds
             mediaDuration = engine.duration
+            bufferedTo = engine.bufferedEnd
             if current.started { reporter?.update(reported(seconds), duration) }
             settleLive()
         case .playing:
@@ -696,6 +846,11 @@ public final class PlayerModel {
             }
             guard !isPlaying else { return }
             isPlaying = true
+            if hasEnded {
+                // Watching again after the end: no countdown pulls them away.
+                countdownCancelled = true
+                stopCountdown()
+            }
             hasEnded = false
             current.started = true
             item = current
@@ -714,8 +869,13 @@ public final class PlayerModel {
             isPlaying = false
             hasEnded = true
             if current.started { reporter?.end(reported(engine.currentTime), duration) }
+            startCountdown()
         case .failed:
             streamFailed()
+        case .cues(let list):
+            cues = drawsCues ? list : []
+        case .presentationSize(let width, let height):
+            videoAspect = width > 0 && height > 0 ? width / height : .nan
         }
     }
 
@@ -870,6 +1030,61 @@ public final class PlayerModel {
         return DurationRule.measure(media: media, fallback: server, live: live != nil, seenExpected: seenExpected)
     }
 
+    // MARK: The next episode (FR-S5 item 2, FR-N3 item 4)
+
+    /// The media ended: with the card up, nothing ruling it out and a
+    /// **ready** next episode (`NextEpisodeRule.autoAdvance`), ten seconds
+    /// and then it opens. Not at a season's end (no `next`), not after the
+    /// last episode of a rewatch pass, never to an episode that would have
+    /// to be fetched: the countdown is not a press.
+    private func startCountdown() {
+        guard countdownLeft == nil, !countdownCancelled, endCardShown,
+              NextEpisodeRule.autoAdvance(info?.next, passEnded: passEnded) != nil
+        else { return }
+        countdownLeft = EndCardRule.countdownSeconds
+        scheduleCountdownTick()
+    }
+
+    private func scheduleCountdownTick() {
+        countdownTimer?.cancel()
+        countdownTimer = clock.schedule(after: 1) { [weak self] in self?.countdownTick() }
+    }
+
+    private func countdownTick() {
+        countdownTimer = nil
+        guard let left = countdownLeft else { return }
+        // Read again at every second: the end report's answer may say the
+        // pass ended, and the card may have gone.
+        guard endCardShown, !countdownCancelled,
+              let id = NextEpisodeRule.autoAdvance(info?.next, passEnded: passEnded)
+        else {
+            stopCountdown()
+            return
+        }
+        if left > 1 {
+            countdownLeft = left - 1
+            scheduleCountdownTick()
+        } else {
+            countdownLeft = 0
+            moveOn(to: id, number: info?.next?.number)
+        }
+    }
+
+    private func stopCountdown() {
+        countdownTimer?.cancel()
+        countdownTimer = nil
+        countdownLeft = nil
+    }
+
+    /// Closes this player — its last unsaved position goes out once, as on
+    /// any close — and hands the screen the next one, a link.
+    private func moveOn(to episodeID: Int, number: Int?) {
+        guard nextPlayer == nil, phase == .playing else { return }
+        let title = info?.anime.title.preferred
+        close()
+        nextPlayer = NextPlayer(episodeID: episodeID, number: number, title: title)
+    }
+
     // MARK: Reports
 
     /// One report, from the reporter only.
@@ -907,7 +1122,11 @@ public final class PlayerModel {
         if answer.newly_completed, answer.rewatching != true { watchedOverride = true }
         // A receipt only; the list is the server's business (FR-S4, FR-W7).
         if let said = Self.receipt(for: answer) { showReceipt(said) }
-        if answer.rewatch_ended == true { passEnded = true }
+        if answer.rewatch_ended == true {
+            passEnded = true
+            // The pass's last episode: nothing counts down (FR-S5, FR-W7).
+            stopCountdown()
+        }
     }
 
     private func reportFailed(_ error: APIError, _ report: ProgressReport) {

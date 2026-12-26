@@ -78,6 +78,10 @@ final class FakeEngine: PlaybackEngine {
     var refusesPlay = false
     /// Where `load` puts the playhead (a live playlist: its edge).
     var loadsAt: Double = 0
+    var bufferedEnd: Double = 0
+    /// What `setSubtitles` last said (nil: never called).
+    private(set) var subtitles: Bool?
+    private(set) var rate: Double = 1
 
     private struct PendingSeek {
         let target: Double
@@ -119,6 +123,20 @@ final class FakeEngine: PlaybackEngine {
         seeks = []
         for seek in interrupted { seek.done?(false) }
         seeks.append(PendingSeek(target: seconds, done: done))
+    }
+
+    func setSubtitles(_ on: Bool) {
+        // Not in `calls`, which follow the transport only.
+        subtitles = on
+    }
+
+    func setRate(_ rate: Double) {
+        self.rate = rate
+    }
+
+    /// The legible output's cues changed.
+    func show(_ cues: [SubtitleCue]) {
+        onEvent?(.cues(cues))
     }
 
     func unload() {
@@ -171,7 +189,8 @@ final class FakeEngine: PlaybackEngine {
         var left = seconds
         while left > 0 {
             let step = min(0.5, left)
-            if playing { currentTime += step }
+            // Media time moves at the rate; the clock is wall time.
+            if playing { currentTime += step * rate }
             onEvent?(.time(currentTime))
             clock.advance(by: step)
             left -= step
@@ -261,6 +280,7 @@ func makePlayer(
     outbox: any OutboxHandoff = NoOutbox(),
     devicePositions: any DevicePositions = NoDevicePositions(),
     backgroundTime: any BackgroundTime = NoBackgroundTime(),
+    subtitlePreference: any SubtitlePreference = UnrememberedSubtitles(),
     source: ((APIPlayerSource) -> any PlayerSource)? = nil
 ) -> Harness {
     let server = PlayerServer(answers, hold: hold)
@@ -273,7 +293,7 @@ func makePlayer(
         episodeID: episodeID, title: "Dandadan", number: nil, opened: opened,
         source: source?(api) ?? api,
         engine: engine, clock: clock, outbox: outbox, devicePositions: devicePositions,
-        backgroundTime: backgroundTime
+        backgroundTime: backgroundTime, subtitlePreference: subtitlePreference
     )
     return Harness(model: model, engine: engine, clock: clock, server: server, credentials: credentials)
 }

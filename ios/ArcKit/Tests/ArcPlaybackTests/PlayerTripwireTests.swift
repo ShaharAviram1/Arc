@@ -19,6 +19,11 @@ import Testing
 //   the type itself; every other player route (and the DEBUG dev launch's)
 //   is a `.link`; the dev launch's code calls nothing that writes but the
 //   sign-in.
+// - (T6b) moving to the next episode — the countdown or the end card —
+//   builds a `NextPlayer` only in the model's `moveOn`, whose origin is the
+//   constant `.link`; the screen builds a player with the route's own origin
+//   once (the first open) and every other player (the next episode, a
+//   rebuild after a disappearance) with `opened: .link`.
 // It catches a call added somewhere automatic by someone not thinking about
 // it; a determined rename or indirection gets past it. Review still has to
 // look.
@@ -240,5 +245,29 @@ struct PlayerTripwireTests {
         #expect(all.contains("let source = Self.devGated(base)"))
         #expect(all.contains("if DevLaunch.playerIsReadOnly { return ReadOnlyPlayerSource(base: base) }"))
         #expect(all.filter { $0.contains("PlayerModel(") }.count == 1)
+    }
+
+    /// The countdown and the end card hand over a `NextPlayer`, built only in
+    /// `moveOn`, whose origin is always a link.
+    @Test func theAdvanceBuildsOnlyALink() throws {
+        #expect(try callers(of: "NextPlayer(") == ["moveOn"])
+        #expect(try callers(of: "moveOn(") == ["playNext", "countdownTick", "moveOn"])
+        let lines = try PlayerSources.code(PlayerSources.model).map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(lines.contains("public var opened: Opening { .link }"))
+    }
+
+    /// The screen builds a player with the route's origin once (its first
+    /// open); the next episode and a rebuild are links.
+    @Test func theScreenBuildsEveryOtherPlayerAsALink() throws {
+        let screen = try PlayerSources.code(PlayerSources.app.appending(path: "Features/Player/PlayerScreen.swift"))
+        let builds = screen.filter { $0.contains("opened:") && $0.contains("episodeID:") }
+        #expect(builds.count == 3)
+        #expect(builds.filter { $0.contains("opened: opened,") }.count == 1)
+        #expect(builds.filter { $0.contains("opened: .link,") }.count == 2)
+        var calls = 0
+        for file in try PlayerSources.appFiles() {
+            calls += file.lines.filter { $0.contains("makePlayer(") && !$0.contains("func makePlayer(") }.count
+        }
+        #expect(calls == 3)
     }
 }
