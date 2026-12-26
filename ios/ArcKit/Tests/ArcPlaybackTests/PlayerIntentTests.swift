@@ -246,3 +246,179 @@ struct FailedDemandReturnTests {
         await s.drained()
     }
 }
+
+// MARK: S2 (d): every start state, view events and late engine events
+
+/// A small deterministic generator (SplitMix64) for the sampled orders.
+struct SplitMix64: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+@MainActor
+@Suite("S2: from every start state, view events and late engine events in any order")
+struct IntentEveryOrderTests {
+    enum Start: CaseIterable {
+        case playing, userPaused, pausePending, midOpening, notReady, endCard
+    }
+
+    /// `inactive` is left out: the session ignores it (the B1 every-order
+    /// test covers it). `engine` lets the engine take its next step: a
+    /// queued `.playing` / `.paused`, else a pending seek lands, else a
+    /// loaded item becomes ready.
+    enum Event: CaseIterable {
+        case appear, disappear, active, background, engine
+    }
+
+    static func sequences(upTo length: Int) -> [[Event]] {
+        var all: [[Event]] = []
+        var level: [[Event]] = [[]]
+        for _ in 0..<length {
+            level = level.flatMap { prefix in Event.allCases.map { prefix + [$0] } }
+            all += level
+        }
+        return all
+    }
+
+    /// Every order up to four events from each start state, the S1 order,
+    /// and a fixed-seed sample of orders five to eight long (the full
+    /// product up to five takes over 5 s).
+    static func orders(for start: Start) -> [[Event]] {
+        var random = SplitMix64(seed: 0x4152_4332_3354_3662 &+ UInt64(Start.allCases.firstIndex(of: start)!))
+        let sampled = (0..<700).map { _ in
+            (0..<Int.random(in: 5...8, using: &random)).map { _ in Event.allCases.randomElement(using: &random)! }
+        }
+        return sequences(upTo: 4) + [[.disappear, .appear, .engine, .disappear, .appear]] + sampled
+    }
+
+    @Test func theUsersIntentDecidesAndAHiddenPlayerIsSilent() async {
+        #expect(Self.sequences(upTo: 4).count == 780)  // 5 + 25 + 125 + 625
+        var failures: [String] = []
+        for start in Start.allCases {
+            for events in Self.orders(for: start) {
+                if let failure = await Self.run(start, events) { failures.append(failure) }
+                if failures.count >= 5 { break }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures)")
+    }
+
+    /// One session from `start`, then `events` with no task let run between
+    /// them, then everything drained. nil if every invariant held.
+    static func run(_ start: Start, _ events: [Event]) async -> String? {
+        let source = MemorySource(PlaybackFixtures.playReady)
+        let clock = ManualClock()
+        let engine = FakeEngine()
+        let model = PlayerModel(episodeID: 1305, opened: .link, source: source, engine: engine, clock: clock)
+        let session = PlayerSession<TestPlayer>(activity: .active) { _ in TestPlayer(model: model, engine: engine) }
+        func tasks() async {
+            await session.settled()
+            await model.settled()
+            await session.settled()
+        }
+        func drain() async {
+            for _ in 0..<4 {
+                await tasks()
+                if !engine.loaded.isEmpty, engine.duration.isNaN { engine.ready(duration: 1420) }
+                engine.settle()
+            }
+            await tasks()
+        }
+
+        session.appear()
+        await tasks()
+        switch start {
+        case .notReady:
+            guard engine.loaded.count == 1, engine.duration.isNaN else { return "\(start): not loaded" }
+        case .midOpening:
+            engine.ready(duration: 1420)
+            guard engine.pendingSeeks.count == 1 else { return "\(start): no opening seek" }
+        case .playing, .userPaused, .pausePending, .endCard:
+            engine.ready(duration: 1420)
+            engine.settle()
+            await tasks()
+            guard engine.playing, model.isPlaying else { return "\(start): never started" }
+            switch start {
+            case .userPaused:
+                model.togglePlay()
+                engine.deliver()
+            case .pausePending:
+                model.togglePlay()
+                guard model.isPlaying, engine.queuedEvents == 1 else { return "\(start): pause not pending" }
+            case .endCard:
+                engine.currentTime = 1419
+                engine.tick(1, clock: clock)
+                engine.end()
+                await tasks()
+                guard model.endCardShown else { return "\(start): no end card" }
+            default:
+                break
+            }
+        }
+
+        var said: [String] = []
+        // What the user wants, by the rule: the opening's intent until a
+        // pause tap or the end; the app's background clears it once
+        // playback has started.
+        var wants = start == .playing || start == .midOpening || start == .notReady
+        var started = start != .midOpening && start != .notReady
+        var activity = PlayerModel.Activity.active
+        for event in events {
+            let was = session.onScreen
+            let sent = model.reportsSent
+            switch event {
+            case .appear: session.appear()
+            case .disappear: session.disappear()
+            case .active, .background:
+                let new: PlayerModel.Activity = event == .active ? .active : .background
+                session.activityChanged(from: activity, to: new)
+                activity = new
+            case .engine:
+                if engine.queuedEvents > 0 {
+                    engine.deliverOne()
+                } else if !engine.pendingSeeks.isEmpty {
+                    engine.completeSeek()
+                } else if !engine.loaded.isEmpty, engine.duration.isNaN {
+                    engine.ready(duration: 1420)
+                }
+            }
+            let now = session.onScreen
+            if model.isPlaying { started = true }
+            if was, !now, event == .background, started { wants = false }
+            if engine.playing, !now { said.append("plays off the screen after \(event)") }
+            if !model.wantsPlay, engine.playing { said.append("plays unwanted after \(event)") }
+            let more = model.reportsSent - sent
+            if was, !now, more > 1 { said.append("\(more) reports at the hide") }
+            if !was, more > 0 { said.append("reported off the screen at \(event)") }
+            if !said.isEmpty { break }
+        }
+
+        let offAtEnd = !session.onScreen
+        let sentAtEnd = model.reportsSent
+        await drain()
+        let onScreen = session.onScreen
+        if offAtEnd, model.reportsSent != sentAtEnd { said.append("reported off the screen while draining") }
+        if engine.playing, !onScreen { said.append("plays off the screen") }
+        if model.wantsPlay != wants { said.append("intent \(model.wantsPlay), expected \(wants)") }
+        if onScreen, wants, !engine.playing || !model.isPlaying { said.append("stuck paused on the screen") }
+        if !model.wantsPlay, engine.playing { said.append("plays unwanted") }
+        if !onScreen {
+            let reports = model.reportsSent
+            engine.tick(30, clock: clock)
+            clock.advance(by: 60)
+            await drain()
+            if model.reportsSent != reports { said.append("reported off the screen") }
+            if engine.playing { said.append("plays off the screen later") }
+        }
+        session.end()
+        await drain()
+        return said.isEmpty ? nil : "\(start) \(events): \(said.joined(separator: ", "))"
+    }
+}

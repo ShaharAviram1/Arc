@@ -292,6 +292,9 @@ public final class PlayerModel {
     /// The report the reporter is about to send is the end report.
     @ObservationIgnored private var sendingEnd = false
     @ObservationIgnored private var seeks = 0
+    /// Reports handed to the wire so far, counted as they are asked for
+    /// (tests: what was said while off the screen).
+    @ObservationIgnored private(set) var reportsSent = 0
 
     public init(
         episodeID: Int,
@@ -1291,6 +1294,7 @@ public final class PlayerModel {
     /// One report, from the reporter only.
     private func send(position: Double, duration: Double) {
         let report = ProgressReport(episodeID: episodeID, position: position, duration: duration)
+        reportsSent += 1
         let isEnd = sendingEnd
         if isEnd { endReport = .inFlight }
         // One at a time, in order: a pause report must not be overtaken on
