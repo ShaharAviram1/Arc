@@ -1,5 +1,7 @@
-/// ArcAuth module of ArcKit. Placeholder until its M23 task fills it in.
+/// ArcAuth: the Keychain store, `CredentialStore` (token, user id and the
+/// device id), `DeviceIdentity`, sign-in and sign-out (`DeviceAuth`), and the
+/// `arc_session` cookie AVPlayer is given (`PlayerCookie`).
 public enum ArcAuth {
-    /// The module's name, so the skeleton has one public symbol to test.
+    /// The module's name.
     public static let name = "ArcAuth"
 }
