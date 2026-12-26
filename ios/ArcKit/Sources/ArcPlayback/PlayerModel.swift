@@ -71,6 +71,17 @@ public struct WaitingView: Sendable, Equatable {
 /// that target and nothing the engine says about its playhead is read. An
 /// opening seek that fails plays and reports nothing: the stream is failed,
 /// with Retry.
+///
+/// **Whether it plays when it is on screen again** follows the user's
+/// intent (`wantsPlay`), never the engine's status events, which arrive a
+/// hop late: a hidden player always resumes what the user was playing and
+/// never what the user paused. After the **app** was in the background
+/// nothing autoplays on the return (the user taps play), with one
+/// exception: a stream that has never started playing (the app went away
+/// before its first frame) starts, because the Play press, or Retry, that
+/// loaded it is still the user's latest intent. Whatever the intent, a
+/// hidden or backgrounded player never plays, reports, completes or
+/// advances.
 @MainActor
 @Observable
 public final class PlayerModel {
@@ -252,12 +263,14 @@ public final class PlayerModel {
     @ObservationIgnored private var isStarting = false
     /// The app is off the screen (FR-N3 item 6): nothing starts playing.
     @ObservationIgnored private var backgrounded = false
-    /// A stream became ready off the screen, or was playing when the
-    /// screen hid: it plays on the return.
-    @ObservationIgnored private var playOnReturn = false
-    /// `engine.play()` was asked and its `.playing` (or a `.paused`) has
-    /// not come back yet: a hide in between still resumes on the return.
-    @ObservationIgnored private var playAsked = false
+    /// The user's intent: this player should be playing whenever it is on
+    /// screen. Set only by the user's acts that start playback (opening the
+    /// player or Retry, which load a stream; a play tap) and cleared only by
+    /// the acts that stop it (a pause tap), by the app leaving the screen
+    /// once playback has started (no resume after the app's background),
+    /// and by the ends: the media's end, a failure, a close. Engine events
+    /// change only what is shown (`isPlaying`), never this.
+    @ObservationIgnored private(set) var wantsPlay = false
     /// A read was due while hidden (a poll, a live poll, an answer put
     /// off): the return reads `/play` once (S1).
     @ObservationIgnored private var readOnReturn = false
@@ -279,6 +292,9 @@ public final class PlayerModel {
     /// The report the reporter is about to send is the end report.
     @ObservationIgnored private var sendingEnd = false
     @ObservationIgnored private var seeks = 0
+    /// Reports handed to the wire so far, counted as they are asked for
+    /// (tests: what was said while off the screen).
+    @ObservationIgnored private(set) var reportsSent = 0
 
     public init(
         episodeID: Int,
@@ -494,10 +510,7 @@ public final class PlayerModel {
     private func comeBack() -> Bool {
         backgrounded = false
         guard phase != .closed else { return false }
-        if phase == .playing, playOnReturn, isOpen {
-            playOnReturn = false
-            startEngine()
-        }
+        if phase == .playing, wantsPlay, isOpen { startEngine() }
         let due = readOnReturn || phase == .waiting
         readOnReturn = false
         return due
@@ -567,12 +580,15 @@ public final class PlayerModel {
 
     // MARK: Transport (no request of its own; the reporter reports)
 
+    /// The play/pause button, by what it shows (`isPlaying`): the user's
+    /// intent follows the tap.
     public func togglePlay() {
         guard phase == .playing, isOpen else { return }
-        if isPlaying {
-            stopEngine()
-        } else {
+        wantsPlay = !isPlaying
+        if wantsPlay {
             startEngine()
+        } else {
+            stopEngine()
         }
     }
 
@@ -669,8 +685,8 @@ public final class PlayerModel {
 
     /// The screen went away while the app stayed (an iPad tab, anything
     /// pushed over it; M2): as leaving the app — paused, the position out
-    /// once, no countdown, nothing starting — but playback that was going
-    /// resumes when the screen comes back (`enterForeground`).
+    /// once, no countdown, nothing starting — but the user's intent stays,
+    /// so playback they wanted resumes when the screen comes back.
     public func screenHidden() {
         leaveScreen(resumeOnReturn: true)
     }
@@ -678,6 +694,8 @@ public final class PlayerModel {
     private func leaveScreen(resumeOnReturn: Bool) {
         guard !backgrounded else { return }
         backgrounded = true
+        // Leaving the app: no resume, unless this stream never started (M2).
+        if !resumeOnReturn, item?.started == true { wantsPlay = false }
         // No countdown off the screen, and none restarted on the return:
         // the card stays, and Next is a tap (S1).
         if countdownLeft != nil { countdownCancelled = true }
@@ -688,16 +706,12 @@ public final class PlayerModel {
         cancelPoll()
         guard phase == .playing else { return }
         let token = background.begin(name: "Arc progress")
-        // Playing, or asked to (its `.playing` not here yet): it resumes on
-        // the return from a hide.
-        let wasPlaying = isPlaying || playAsked
         if isPlaying {
             isPlaying = false
             reporter?.pause(reported(playhead), duration)
         } else if let item, item.started, isOpen {
             reporter?.update(reported(playhead), duration)
         }
-        if wasPlaying, resumeOnReturn { playOnReturn = true }
         stopEngine()
         reporter?.flush()
         guard let token else { return }
@@ -722,7 +736,7 @@ public final class PlayerModel {
         }
         reporter?.close()
         engine.onEvent = nil
-        playAsked = false
+        wantsPlay = false
         engine.unload()
         isPlaying = false
         cues = []
@@ -946,7 +960,8 @@ public final class PlayerModel {
         cues = []
         hasEnded = false
         isPlaying = false
-        playOnReturn = false
+        // Loading a stream is the user's: the player they opened, or Retry.
+        wantsPlay = true
         setPending(nil, resume: false)
         phase = .playing
         engine.onEvent = { [weak self] event in self?.handle(event) }
@@ -978,12 +993,12 @@ public final class PlayerModel {
             if current.started { reporter?.update(reported(seconds), duration) }
             settleLive()
         case .playing:
-            guard isOpen, !backgrounded else {
-                // Not ours to play yet (or off the screen): stop it, say nothing.
+            guard isOpen, !backgrounded, wantsPlay else {
+                // Not ours to play yet, off the screen, or a late answer to
+                // a play the user has since paused: stop it, say nothing.
                 stopEngine()
                 return
             }
-            playAsked = false
             guard !isPlaying else { return }
             isPlaying = true
             if hasEnded {
@@ -996,7 +1011,7 @@ public final class PlayerModel {
             item = current
             reporter?.play(reported(playhead), duration)
         case .paused:
-            playAsked = false
+            // What is shown only: a late `.paused` never touches the intent.
             guard isPlaying else { return }
             isPlaying = false
             reporter?.pause(reported(playhead), duration)
@@ -1020,6 +1035,7 @@ public final class PlayerModel {
             // nothing down (T1).
             guard isOpen, !backgrounded else { return }
             isPlaying = false
+            wantsPlay = false
             hasEnded = true
             if current.started {
                 sendingEnd = true
@@ -1042,7 +1058,7 @@ public final class PlayerModel {
     /// from it, the reporter's timer stops, Retry builds a new one.
     private func streamFailed() {
         isPlaying = false
-        playOnReturn = false
+        wantsPlay = false
         cues = []
         if var current = item, current.opening != .done {
             current.opening = .failed
@@ -1112,14 +1128,10 @@ public final class PlayerModel {
     }
 
     /// The playhead is where the viewer is: playback starts, unless the app
-    /// is off the screen (then on the return).
+    /// is off the screen (then on the return, by `wantsPlay`).
     private func openingLanded(notice: Double?) {
         if let notice { showResume(notice) }
-        if backgrounded {
-            playOnReturn = true
-        } else {
-            startEngine()
-        }
+        if wantsPlay { startEngine() }
     }
 
     /// The web's `seekTo`: held to the episode's length, and while live to
@@ -1282,6 +1294,7 @@ public final class PlayerModel {
     /// One report, from the reporter only.
     private func send(position: Double, duration: Double) {
         let report = ProgressReport(episodeID: episodeID, position: position, duration: duration)
+        reportsSent += 1
         let isEnd = sendingEnd
         if isEnd { endReport = .inFlight }
         // One at a time, in order: a pause report must not be overtaken on
@@ -1376,12 +1389,10 @@ public final class PlayerModel {
     /// The only `engine.play()`: never while off the screen.
     private func startEngine() {
         guard !backgrounded, phase == .playing else { return }
-        playAsked = true
         engine.play()
     }
 
     private func stopEngine() {
-        playAsked = false
         engine.pause()
     }
 

@@ -171,6 +171,19 @@ final class FakeEngine: PlaybackEngine {
         }
     }
 
+    /// Delivers the oldest queued `.playing` / `.paused` event only (a late
+    /// status change landing between two view events).
+    @discardableResult
+    func deliverOne() -> EngineEvent? {
+        guard !queued.isEmpty else { return nil }
+        let event = queued.removeFirst()
+        onEvent?(event)
+        return event
+    }
+
+    /// `.playing` / `.paused` events not delivered yet.
+    var queuedEvents: Int { queued.count }
+
     /// Completes every pending seek and delivers every event, until quiet.
     func settle() {
         while !seeks.isEmpty || !queued.isEmpty {
