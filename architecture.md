@@ -1124,7 +1124,7 @@ that need them. The tree is the target layout.
 ios/
   Arc.xcodeproj            # folder-synchronized groups: adding a file does not edit the pbxproj
   Config/                  # Base.xcconfig (ARC_BASE_URL, bundle ids); Local.xcconfig.example (copy to the gitignored Local.xcconfig: DEVELOPMENT_TEAM); the two Info.plists and entitlements
-  openapi.json             # exported by server/scripts/export_openapi.py (`make ios-openapi`, T2; integer bounds normalised for the Swift generator); drift-checked by server/tests/test_openapi_snapshot.py in server CI. ArcAPI reads it through a symlink; its generator config keeps only the paths in use (two so far: /api/auth/me, /api/home)
+  openapi.json             # exported by server/scripts/export_openapi.py (`make ios-openapi`, T2; integer bounds and nullable shapes normalised for the Swift generator); drift-checked by server/tests/test_openapi_snapshot.py in server CI. ArcAPI reads it through a symlink; its generator config keeps only the paths in use (/api/auth/me; Home: /api/home, /api/schedule, /api/list, /api/recs, /api/health; Show: /api/anime/{anime_id}, /api/list/{anime_id})
   ArcKit/                  # local Swift package: all logic, unit-tested without the app
     Package.swift
     Sources/
@@ -1274,7 +1274,12 @@ stays off in production) and writes `ios/openapi.json` with sorted keys;
 when the committed file is stale, so a schema change cannot land silently;
 T1 and T16 regenerate it with their route changes. The `ArcAPI` target runs
 the generator plugin (`generate: [types]`) over a filtered list of the
-operations the app uses, and keeps its own networking layer.
+operations the app uses, and keeps its own networking layer. The export
+rewrites Pydantic's nullable `anyOf: [X, {"type": "null"}]`, which the
+generator skips, into the form it reads as nullable (`"null"` added to `X`'s
+`type`; `{"$ref": …, "type": "null"}` for a reference; `"type": "null"` beside
+an `anyOf` of two or more), so each such field is a Swift optional; the
+server's own schema is unchanged.
 
 **Tests and CI.** Swift Testing in `ArcKit/Tests` (every ported rule with
 the web suite's cases translated; `URLProtocol` stubs for the client; an
@@ -9411,3 +9416,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T4, Writer) — **ArcKit networking and auth are built** (§3 "iOS client (M23)": Networking, layout). As built and differing from the earlier text: `APIClient` is a `Sendable` final class rather than an actor, over an ephemeral session with cookie handling and the response cache off (no "large URLCache for images" on the API session; images get their own session when T5 needs one); `ArcAuth` depends on `ArcAPI`; a non-product `ArcTestSupport` target holds the stub `URLProtocol` server the tests share. The Keychain items are generic passwords (service `dev.atomworks.arc`, accounts `device-session` and `device-id`, `kSecAttrAccessibleAfterFirstUnlock`, not synchronised), with the access group passed in by the app. The `arc_session` player cookie is built by `PlayerCookie` (host-only, path `/`, Secure on https, session-only) for `AVURLAssetHTTPCookiesKey` only. No server change.
 - 2026-12-26 (M23 T4 review fixes) — **The API client refuses redirects, and sign-out clears locally first** (§3 "iOS client (M23)", Networking). A 3xx is `APIError.redirected` and is never followed, for requests and the event stream (a redirect could carry the bearer to another host, or a hop without it could answer 401 and end the session). Sign-out now forgets the token before sending `DELETE /api/auth/token` (explicit token, 10 s), so its signal is always `.signedOut`; a refused Keychain delete is reported (thrown) instead of swallowed, and the refused token is hidden from `credential()` as from `bearerToken()`.
 - 2026-12-26 (M23 T5a) — **The app's session, Sign in, shell and design system are built** (§3 "iOS client (M23)", Session and shell). `Session` in ArcAuth consumes `signOuts`; an offline or 5xx launch stays signed in with the profile unknown; the Keychain group comes from two new Info.plist keys (no team id written anywhere). Differs from the earlier text: the Sora and Inter fonts are not bundled yet (system face behind `ArcFont`); the account sheet's devices list, notifications and Safari links stay for T13.
+- 2026-12-26 (M23 T5b prep, Writer) — **Nullable fields come through in the generated Swift types** (§3 "iOS client (M23)", OpenAPI flow and layout). `export_openapi.py` folds `anyOf: [X, null]` into `X`'s `type` (OpenAPIKit's own encoding of a nullable schema; an `enum` keeps its values without `null`), so the build no longer prints `Schema "null" is not supported` (68 before, 0 after) and properties it used to drop are optionals. The generator filter adds the Home and Show paths. Found: the generated `ListEntryPatch` omits a nil `score`, so it cannot send the `"score": null` that clears a score.
