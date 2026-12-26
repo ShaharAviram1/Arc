@@ -969,9 +969,12 @@ def _m21_state(url: str) -> tuple[bool, ...]:
 
 def test_the_m21_revisions_are_the_head_and_a_straight_chain(test_database_url: str) -> None:
     """M21's chain is straight, M22's job control (T4) sits directly on it,
-    T5's password resets on that and T6's ``wants.kept_at`` on that."""
+    T5's password resets on that, T6's ``wants.kept_at`` on that, and M23's
+    device sessions (T1) on that."""
     script = ScriptDirectory.from_config(alembic_config(test_database_url))
-    assert script.get_current_head() == M22_KEPT_AT
+    assert script.get_current_head() == M23_DEVICE_SESSIONS
+    device_sessions = script.get_revision(M23_DEVICE_SESSIONS)
+    assert device_sessions is not None and device_sessions.down_revision == M22_KEPT_AT
     kept = script.get_revision(M22_KEPT_AT)
     assert kept is not None and kept.down_revision == M22_PASSWORD_RESETS
     resets = script.get_revision(M22_PASSWORD_RESETS)
@@ -1306,6 +1309,9 @@ def test_the_password_reset_revision_goes_up_and_down(
 # --- M22 T6: wants.kept_at and keep_max_open (spec FR-A17) -------------------
 
 M22_KEPT_AT = "658851e3b349"
+#: M23 T1: ``sessions`` gains kind, device_id, label, created_at, last_seen_at
+#: and ref (tested in ``test_device_sessions_migration.py``).
+M23_DEVICE_SESSIONS = "90bf3dfe37c8"
 
 
 def _kept_at_state(url: str) -> tuple[Any, ...]:
@@ -1330,6 +1336,7 @@ def test_the_kept_at_revision_goes_up_and_down(
         )
         command.upgrade(config, M22_KEPT_AT)
         assert _kept_at_state(test_database_url) == (("timestamp with time zone", "YES"), 9)
+        command.upgrade(config, "head")
         assert _diff(test_database_url) == []
     finally:
         _execute(

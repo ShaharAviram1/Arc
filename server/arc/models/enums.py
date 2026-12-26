@@ -33,6 +33,19 @@ class ResetDelivery(StrEnum):
     LINK = "link"
 
 
+class SessionKind(StrEnum):
+    """What a ``sessions`` row signs in (M23, spec FR-N; architecture.md §4).
+
+    ``browser`` rows come from the web sign-in and travel in the
+    ``arc_session`` cookie. ``device`` rows come from ``POST /api/auth/token``
+    (the native app) and travel as ``Authorization: Bearer`` or, for AVPlayer,
+    as that same cookie. Only a ``device`` token is accepted as a bearer.
+    """
+
+    BROWSER = "browser"
+    DEVICE = "device"
+
+
 class EpisodeState(StrEnum):
     """spec §6 — the episode lifecycle.
 
