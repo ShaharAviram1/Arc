@@ -2659,11 +2659,11 @@ its own worktree, each server Writer with its own test database;
       architecture §1, §3 "iOS client (M23)", §4, §5.10–§5.12, §5b, §7, §8,
       §9, §10, decision log; this milestone; CLAUDE.md header, iOS
       conventions, commands. Decision 5 recorded as open only.
-- [ ] **T1 — Device sessions, server** (M; **Reviewer: auth**; Validator)
+- [x] **T1 — Device sessions, server** (verified by the orchestrator 2026-12-26: diff read; independent Reviewer found no blocker, its seven findings fixed by a fresh Writer with a failing test first; own run on the merged branch: ruff, format and mypy clean, single Alembic head 90bf3dfe37c8, full server suite 5923 passed. Not shown: two simultaneous sign-ins of one device; anything on a real device (S1–S3). Added on review: control characters refused at sign-in, deactivation ends sessions. The admin's list of a user's devices moves to T14.) (M; **Reviewer: auth**; Validator)
       (FR-N1). `sessions` columns, `POST`/`DELETE /api/auth/token`, the
       sessions list and revoke routes, admin revoke, bearer path in
       `deps.py`, `DEVICE_SESSION_TTL_DAYS`; no change to `csrf.py` or `/media`.
-- [ ] **T2 — OpenAPI export and drift test** (S, sonnet; Validator).
+- [x] **T2 — OpenAPI export and drift test** (verified by the orchestrator 2026-12-26: script read; `make ios-openapi` leaves the committed file unchanged; drift and normalisation tests pass; `make ios-test` green with the regenerated schema. The Writer showed the drift test failing on an added field.) (S, sonnet; Validator).
       `server/scripts/export_openapi.py`, `test_openapi_snapshot.py`,
       `ios/openapi.json`, `make ios-openapi`.
 - [x] **T3 — Xcode project skeleton and iOS CI** (verified by the orchestrator 2026-12-26: `make ios-test` run on main, 7 ArcKit tests and the unsigned Arc + widget simulator build green; Hello screen seen on the iOS 27.2 simulator; the `ios` CI job green on GitHub at 2463c65. Not shown: iPad, a signed build, the widget on a Home Screen. The generator pulls OpenAPIKit and Yams at build time only; neither is linked into the app.) (M, Validator).

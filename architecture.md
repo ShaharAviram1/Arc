@@ -1124,7 +1124,7 @@ that need them. The tree is the target layout.
 ios/
   Arc.xcodeproj            # folder-synchronized groups: adding a file does not edit the pbxproj
   Config/                  # Base.xcconfig (ARC_BASE_URL, bundle ids); Local.xcconfig.example (copy to the gitignored Local.xcconfig: DEVELOPMENT_TEAM); the two Info.plists and entitlements
-  openapi.json             # exported by server/scripts/export_openapi.py (T2, planned); drift-checked in server CI (T2). ArcAPI reads it through a symlink; its generator config keeps only the paths in use (two so far: /api/auth/me, /api/home)
+  openapi.json             # exported by server/scripts/export_openapi.py (`make ios-openapi`, T2; integer bounds normalised for the Swift generator); drift-checked by server/tests/test_openapi_snapshot.py in server CI. ArcAPI reads it through a symlink; its generator config keeps only the paths in use (two so far: /api/auth/me, /api/home)
   ArcKit/                  # local Swift package: all logic, unit-tested without the app
     Package.swift
     Sources/
