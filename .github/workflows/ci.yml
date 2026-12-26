@@ -311,5 +311,10 @@ jobs:
             ios/.build/DerivedData/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('ios/ArcKit/Package.resolved', 'ios/ArcKit/Package.swift') }}
 
+      # The TestFlight script's refusals, with xcodebuild stubbed: no account,
+      # no signing, a few seconds. The script itself never runs in CI.
+      - name: make ios-testflight-selftest
+        run: make ios-testflight-selftest
+
       - name: make ios-test
         run: make ios-test

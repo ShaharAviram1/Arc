@@ -170,6 +170,9 @@ make revision m="msg"   # alembic autogenerate revision
 make up / down    # production compose (always --env-file .env); logs, ps, clean also exist
 make ios-test     # ArcKit tests + simulator build of the app
 make ios-openapi  # export the server's OpenAPI schema to ios/openapi.json
+make ios-testflight          # signed Release archive + local .ipa; uploads nothing (build Mac)
+make ios-testflight-upload   # the same, uploaded to TestFlight (owner's word only)
+make ios-testflight-selftest # the upload script's refusal cases, xcodebuild stubbed
 ```
 
 Keep this list in sync with the Makefile. Compose must be invoked with
