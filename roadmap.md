@@ -2666,7 +2666,7 @@ its own worktree, each server Writer with its own test database;
 - [ ] **T2 — OpenAPI export and drift test** (S, sonnet; Validator).
       `server/scripts/export_openapi.py`, `test_openapi_snapshot.py`,
       `ios/openapi.json`, `make ios-openapi`.
-- [ ] **T3 — Xcode project skeleton and iOS CI** (M, Validator).
+- [x] **T3 — Xcode project skeleton and iOS CI** (verified by the orchestrator 2026-12-26: `make ios-test` run on main, 7 ArcKit tests and the unsigned Arc + widget simulator build green; Hello screen seen on the iOS 27.2 simulator; the `ios` CI job green on GitHub at 2463c65. Not shown: iPad, a signed build, the widget on a Home Screen. The generator pulls OpenAPIKit and Yams at build time only; neither is linked into the app.) (M, Validator).
       Folder-synchronized `ios/Arc.xcodeproj`, xcconfigs (Team ID only in the
       gitignored `Local.xcconfig`), `ArcKit` with empty modules and a test
       each, entitlements, Info.plist keys, the `ios` CI job, `make ios-test`.
