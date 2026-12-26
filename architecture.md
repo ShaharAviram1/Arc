@@ -1189,6 +1189,39 @@ sidebar on iPad): Home, Schedule, My list, Downloads, Search. An account
 sheet holds signed-in devices, notifications, sign out, and Safari links for
 Admin, MyAnimeList, Review and Recommendations (spec FR-N2).
 
+**Session and shell (built in T5a).** `ArcAuth.Session` (`@MainActor`,
+`@Observable`) is the app's sign-in state, `launching → signedOut(note?) |
+signedIn(account)`, and the one consumer of `CredentialStore.signOuts`;
+`AppEnvironment`, the composition root, builds `KeychainStore` →
+`CredentialStore` → `APIClient` → `DeviceAuth` → `Session` once and runs it
+for the life of the process (not from a view, so closing one iPad window does
+not stop it). At launch a stored credential is confirmed with `GET
+/api/auth/me`: a 401 signs out through the store (credential cleared, one
+`.sessionEnded`, Sign in says "You were signed out"); no answer, a 5xx or any
+other refusal keeps the app signed in with the profile unknown (so downloads
+stay reachable offline), filled in by `refreshProfile()` when the app becomes
+active. Nothing about the user is persisted beyond the T4 credential.
+Sign-in refusals become the web's `authErrorMessage` sentences (401, 422,
+429 with or without `Retry-After`, no connection, other statuses), never
+echoing input. Sign-out shows Sign in at once; if the Keychain refused the
+delete, Sign in says so; a sign-out that finishes after a newer sign-in
+changes nothing. The Keychain access group is read from Info.plist keys
+`ArcAppIdentifierPrefix` (`$(AppIdentifierPrefix)`) and `ArcKeychainGroup`;
+an unsigned build has no prefix and uses the default group. The shell is the
+five tabs above (placeholders until T5b, T11, T12) with an account button on
+each; the account sheet so far shows the email and role, this device's label,
+the version and Sign out (with confirmation). `ios/Arc/DesignSystem/` restates
+the M22 colours, radii and spacing, with primary and secondary pill buttons,
+field chrome, error and notice banners, an empty state, a card and a chip;
+type uses text styles only (Dynamic Type), on the system face: **the Sora and
+Inter webfonts are not bundled yet** (the packages ship only woff2), so
+`ArcFont` is the one place to swap them in. The Sign in logo is the web's
+`arc-logo.png` in an asset catalog. DEBUG builds accept screenshot launch
+arguments (`-arcPreviewSignedIn`, `-arcPreviewSignedOut`,
+`-arcPreviewSignInError`, `-arcPreviewSessionEnded`,
+`-arcPreviewAccountSheet`) that use a fixed session with no Keychain and no
+network; they are compiled out of Release.
+
 **Player.** `AVPlayer` + `AVPlayerLayer` in a `UIViewRepresentable` with
 Arc's own SwiftUI controls (no `AVPlayerViewController`, whose controls
 would sit over the subtitles). Text cues come from an
@@ -9377,3 +9410,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T1 and T3 built; docs reconciled) — **Device sessions and the iOS skeleton are as built, and the "planned" markers on them are gone** (§1 Auth and Native app rows, §3 "iOS client (M23)" and its layout, §4 `sessions`, §5.10, §5b auth/session rows, §7 device sessions, §9 `DEVICE_SESSION_TTL_DAYS`, §10 the `ios-changes` and `ios` jobs). T1: revision `90bf3dfe37c8`; `POST`/`DELETE /api/auth/token`, `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{ref}`, admin `DELETE /api/users/{id}/sessions/{ref}`. Changes the review drove, now documented: sign-in refuses control characters (and a NUL in the password) and its 422 never echoes input, so `/login` and `/token` parse their body by hand; deactivating an account ends all its sessions; the Bearer scheme is case-insensitive with any whitespace after it, and a present Bearer header is the only credential read (the cookie is ignored even when the bearer fails; this replaces the earlier "the bearer wins" wording). An admin listing of a user's sessions is not built: planned for T14 with the web devices page. T3: `ios/Arc.xcodeproj` (targets Arc and ArcWidget), `ios/Config`, the `ArcKit` package with five nearly empty modules, `make ios-test` and the CI jobs. **Build-time third-party packages, recorded honestly:** swift-openapi-generator 1.14.4 pulls OpenAPIKit and Yams; they run in the build plugin only and are not linked into the app, so the app itself still ships only Apple's runtime. Still planned: T2 (export script), T14, T15, T16 and every feature of the app.
 - 2026-12-26 (M23 T4, Writer) — **ArcKit networking and auth are built** (§3 "iOS client (M23)": Networking, layout). As built and differing from the earlier text: `APIClient` is a `Sendable` final class rather than an actor, over an ephemeral session with cookie handling and the response cache off (no "large URLCache for images" on the API session; images get their own session when T5 needs one); `ArcAuth` depends on `ArcAPI`; a non-product `ArcTestSupport` target holds the stub `URLProtocol` server the tests share. The Keychain items are generic passwords (service `dev.atomworks.arc`, accounts `device-session` and `device-id`, `kSecAttrAccessibleAfterFirstUnlock`, not synchronised), with the access group passed in by the app. The `arc_session` player cookie is built by `PlayerCookie` (host-only, path `/`, Secure on https, session-only) for `AVURLAssetHTTPCookiesKey` only. No server change.
 - 2026-12-26 (M23 T4 review fixes) — **The API client refuses redirects, and sign-out clears locally first** (§3 "iOS client (M23)", Networking). A 3xx is `APIError.redirected` and is never followed, for requests and the event stream (a redirect could carry the bearer to another host, or a hop without it could answer 401 and end the session). Sign-out now forgets the token before sending `DELETE /api/auth/token` (explicit token, 10 s), so its signal is always `.signedOut`; a refused Keychain delete is reported (thrown) instead of swallowed, and the refused token is hidden from `credential()` as from `bearerToken()`.
+- 2026-12-26 (M23 T5a) — **The app's session, Sign in, shell and design system are built** (§3 "iOS client (M23)", Session and shell). `Session` in ArcAuth consumes `signOuts`; an offline or 5xx launch stays signed in with the profile unknown; the Keychain group comes from two new Info.plist keys (no team id written anywhere). Differs from the earlier text: the Sora and Inter fonts are not bundled yet (system face behind `ArcFont`); the account sheet's devices list, notifications and Safari links stay for T13.
