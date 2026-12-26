@@ -155,3 +155,28 @@ public enum ShowHeaderRules {
         return value
     }
 }
+
+/// The header's folds (the real catalogue's synopses run 15+ lines on an
+/// iPhone): the synopsis is clamped with a More / Less toggle, offered only
+/// when the clamp hides something; the alternative titles are clamped on
+/// compact width.
+public enum SynopsisFold {
+    /// Lines of synopsis shown before More.
+    public static let collapsedLines = 4
+    /// Lines of alternative titles shown on compact width.
+    public static let altTitleLines = 2
+
+    /// Whether the clamp hides text, from the heights of the clamped and the
+    /// full text at the same width (half a point of rounding is not a line).
+    public static func needsToggle(fullHeight: Double, clampedHeight: Double) -> Bool {
+        fullHeight - clampedHeight > 0.5
+    }
+
+    public static func toggleTitle(expanded: Bool) -> String {
+        expanded ? "Less" : "More"
+    }
+
+    public static func toggleAccessibilityLabel(expanded: Bool) -> String {
+        expanded ? "Show less of the synopsis" : "Show the whole synopsis"
+    }
+}

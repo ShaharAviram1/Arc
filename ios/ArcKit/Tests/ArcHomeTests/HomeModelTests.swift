@@ -76,7 +76,8 @@ final class HomeServer: Sendable {
 func makeModel(
     _ server: HomeServer, credentials: (any CredentialProvider)? = nil, userID: Int = 7,
     reconnect: @escaping @Sendable (Int) -> Duration? = { _ in nil },
-    sleep: @escaping HomeModel.Sleep = { _ in await Task.yield() }
+    sleep: @escaping HomeModel.Sleep = { _ in await Task.yield() },
+    now: @escaping @Sendable () -> Date = { HomeFixtures.today }
 ) -> HomeModel {
     let client = APIClient(
         address: server.server.address,
@@ -89,7 +90,7 @@ func makeModel(
     return HomeModel(
         source: APIHomeSource(client: client),
         dismissals: FailureDismissals(defaults: defaults, userID: userID),
-        now: { HomeFixtures.today },
+        now: now,
         sleep: sleep,
         reconnectDelay: reconnect
     )
@@ -352,4 +353,110 @@ struct HomeModelTests {
         #expect(server.count("/api/events") == 1)
         #expect(server.count("/api/home") == 0)
     }
+
+    // MARK: Becoming active (the iPad's double load at launch)
+
+    /// The iPad's real run: the first load went out while the scene was not
+    /// yet active, and the scene became active 7 s later. That activation
+    /// must not load everything a second time.
+    @Test func theFirstActivationAfterLaunchDoesNotRepeatTheLoad() async {
+        let server = HomeServer()
+        let clock = TestClock()
+        let model = makeModel(server, now: clock.now)
+        await model.activityChanged(from: .inactive, to: .inactive)
+        await model.loadIfNeeded()
+        clock.advance(7)
+        await model.activityChanged(from: .inactive, to: .active)
+        #expect(server.count("/api/home") == 1)
+        #expect(server.count("/api/health") == 1)
+    }
+
+    @Test func aViewCreatedAgainDoesNotLoadAgain() async {
+        let server = HomeServer()
+        let model = makeModel(server)
+        await model.loadIfNeeded()
+        await model.loadIfNeeded()
+        #expect(server.count("/api/home") == 1)
+        #expect(server.count("/api/schedule") == 1)
+    }
+
+    @Test func aReturnFromTheBackgroundLoadsAgain() async {
+        let server = HomeServer()
+        let clock = TestClock()
+        let model = makeModel(server, now: clock.now)
+        await model.activityChanged(from: .active, to: .active)
+        await model.loadIfNeeded()
+        clock.advance(5)
+        await model.activityChanged(from: .active, to: .inactive)
+        await model.activityChanged(from: .inactive, to: .background)
+        clock.advance(5)
+        await model.activityChanged(from: .background, to: .inactive)
+        await model.activityChanged(from: .inactive, to: .active)
+        #expect(server.count("/api/home") == 2)
+        #expect(Set(server.paths()) == ["/api/home", "/api/schedule", "/api/recs", "/api/list", "/api/health"])
+    }
+
+    @Test func aShortSpellInactiveDoesNotLoadAgainButALongOneDoes() async {
+        let server = HomeServer()
+        let clock = TestClock()
+        let model = makeModel(server, now: clock.now)
+        await model.activityChanged(from: .active, to: .active)
+        await model.loadIfNeeded()
+        await model.activityChanged(from: .active, to: .inactive)
+        clock.advance(10)
+        await model.activityChanged(from: .inactive, to: .active)
+        #expect(server.count("/api/home") == 1)
+
+        await model.activityChanged(from: .active, to: .inactive)
+        clock.advance(HomeModel.activationFreshness)
+        await model.activityChanged(from: .inactive, to: .active)
+        #expect(server.count("/api/home") == 2)
+    }
+
+    @Test func aBackgroundBeforeTheAppWasEverInFrontDoesNotCount() async {
+        let server = HomeServer()
+        let clock = TestClock()
+        let model = makeModel(server, now: clock.now)
+        await model.activityChanged(from: .inactive, to: .inactive)
+        await model.loadIfNeeded()
+        clock.advance(1)
+        await model.activityChanged(from: .inactive, to: .background)
+        await model.activityChanged(from: .background, to: .active)
+        #expect(server.count("/api/home") == 1)
+    }
+
+    @Test func activationDecisions() {
+        let start = HomeFixtures.today
+        let later = start.addingTimeInterval(5)
+        // Nothing loaded yet: the first load does it.
+        #expect(!HomeModel.refreshesOnActivation(loadStartedAt: nil, inFlight: false, backgroundedAt: nil, now: later))
+        // A load on its way is not doubled, even after the background.
+        #expect(!HomeModel.refreshesOnActivation(loadStartedAt: start, inFlight: true, backgroundedAt: later, now: later))
+        #expect(HomeModel.refreshesOnActivation(loadStartedAt: start, inFlight: false, backgroundedAt: later, now: later))
+        // A background before the last load began is already covered by it.
+        #expect(!HomeModel.refreshesOnActivation(
+            loadStartedAt: later, inFlight: false, backgroundedAt: start, now: later.addingTimeInterval(1)
+        ))
+        #expect(HomeModel.refreshesOnActivation(
+            loadStartedAt: start, inFlight: false, backgroundedAt: nil,
+            now: start.addingTimeInterval(HomeModel.activationFreshness)
+        ))
+    }
+
+    /// Opening the event stream reads events; it does not itself load Home.
+    @Test func openingTheStreamDoesNotByItselfRefresh() async {
+        let server = HomeServer()
+        let model = makeModel(server)
+        await model.loadIfNeeded()
+        await model.live()
+        #expect(server.count("/api/events") == 1)
+        #expect(server.count("/api/home") == 1)
+    }
+}
+
+/// A clock a test moves by hand.
+final class TestClock: Sendable {
+    private let current = Mutex(HomeFixtures.today)
+    var now: @Sendable () -> Date { { [self] in self.current.withLock { $0 } } }
+    func advance(_ seconds: TimeInterval) { current.withLock { $0 = $0.addingTimeInterval(seconds) } }
 }
