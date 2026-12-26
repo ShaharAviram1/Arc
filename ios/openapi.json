@@ -3117,29 +3117,6 @@
         "title": "LiveOut",
         "type": "object"
       },
-      "LoginRequest": {
-        "additionalProperties": false,
-        "description": "Credentials. ``email`` is matched case-insensitively.\n\nThe address is not format-validated: an address that does not exist fails\nthe same way a wrong password does, and a 422 here would tell a caller\nwhich of the two it was without even a lookup.",
-        "properties": {
-          "email": {
-            "maxLength": 320,
-            "minLength": 1,
-            "title": "Email",
-            "type": "string"
-          },
-          "password": {
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password"
-        ],
-        "title": "LoginRequest",
-        "type": "object"
-      },
       "MalLinkOut": {
         "description": "``POST /api/mal/link`` \u2014 where to send the browser.",
         "properties": {
@@ -6001,6 +5978,62 @@
         "title": "SeasonRef",
         "type": "object"
       },
+      "SessionKind": {
+        "description": "What a ``sessions`` row signs in (M23, spec FR-N; architecture.md \u00a74).\n\n``browser`` rows come from the web sign-in and travel in the\n``arc_session`` cookie. ``device`` rows come from ``POST /api/auth/token``\n(the native app) and travel as ``Authorization: Bearer`` or, for AVPlayer,\nas that same cookie. Only a ``device`` token is accepted as a bearer.",
+        "enum": [
+          "browser",
+          "device"
+        ],
+        "title": "SessionKind",
+        "type": "string"
+      },
+      "SessionOut": {
+        "description": "One signed-in session, as its owner sees it. Never its id or token.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "default": false,
+            "title": "Current",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "label",
+          "created_at",
+          "last_seen_at"
+        ],
+        "title": "SessionOut",
+        "type": "object"
+      },
       "SettingsOut": {
         "description": "``GET`` and ``PUT`` both answer this.",
         "properties": {
@@ -6414,6 +6447,30 @@
           "preferred"
         ],
         "title": "TitleOut",
+        "type": "object"
+      },
+      "TokenOut": {
+        "description": "A new device session. ``token`` appears here once and nowhere else.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "user"
+        ],
+        "title": "TokenOut",
         "type": "object"
       },
       "TripEpisodeOut": {
@@ -7621,7 +7678,27 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
+                "additionalProperties": false,
+                "description": "Credentials. ``email`` is matched case-insensitively.\n\nThe address is not format-validated: an address that does not exist fails\nthe same way a wrong password does, and a 422 here would tell a caller\nwhich of the two it was without even a lookup.",
+                "properties": {
+                  "email": {
+                    "maxLength": 320,
+                    "minLength": 1,
+                    "title": "Email",
+                    "type": "string"
+                  },
+                  "password": {
+                    "minLength": 1,
+                    "title": "Password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "title": "LoginRequest",
+                "type": "object"
               }
             }
           },
@@ -7642,14 +7719,7 @@
             "description": "invalid credentials"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "malformed body (never echoed back)"
           },
           "429": {
             "description": "too many login attempts"
@@ -7894,6 +7964,168 @@
           }
         },
         "summary": "Set a new password from a reset link and sign in (public)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sessions": {
+      "get": {
+        "operationId": "sessions_index_api_auth_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionOut"
+                  },
+                  "title": "Response Sessions Index Api Auth Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Your signed-in browsers and devices",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sessions/{ref}": {
+      "delete": {
+        "description": "End one of the caller's own sessions; another user's ``ref`` is a 404.",
+        "operationId": "sessions_revoke_api_auth_sessions__ref__delete",
+        "parameters": [
+          {
+            "description": "A session's public handle (``ref`` in the sessions list).",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "A session's public handle (``ref`` in the sessions list).",
+              "maxLength": 32,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]+$",
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "session not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign one of your sessions out",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/token": {
+      "delete": {
+        "description": "Delete the session this request is authenticated by. Always 204.\n\nLike ``/logout``, \"sign me out\" has no failure worth reporting: with no\nvalid credential there is nothing to end.",
+        "operationId": "end_token_api_auth_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "End the calling session (the app's sign-out; idempotent)",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "description": "A device session for ``device_id`` (M23): the token, in this body only.\n\nRate-limited and checked exactly like ``/login`` (:func:`check_credentials`).\nThe token is never set as a cookie and never logged; only its ``sha256``\nis stored. A new token for the same user and device ends that device's\nprevious session, so a reinstall does not pile up rows.",
+        "operationId": "issue_token_api_auth_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "The native app's sign-in: credentials plus which device is asking.\n\nParsed by hand in :func:`issue_token` rather than as a body parameter, so\na 422 never echoes the request back: a missing ``device_id`` would\notherwise be reported with the whole object \u2014 password included \u2014 as its\n``input``.",
+                "properties": {
+                  "device_id": {
+                    "maxLength": 45,
+                    "minLength": 32,
+                    "title": "Device Id",
+                    "type": "string"
+                  },
+                  "email": {
+                    "maxLength": 320,
+                    "minLength": 1,
+                    "title": "Email",
+                    "type": "string"
+                  },
+                  "label": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Label"
+                  },
+                  "password": {
+                    "minLength": 1,
+                    "title": "Password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password",
+                  "device_id"
+                ],
+                "title": "TokenRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "invalid credentials"
+          },
+          "422": {
+            "description": "malformed body, e.g. device_id must be a version 4 UUID"
+          },
+          "429": {
+            "description": "too many login attempts"
+          }
+        },
+        "summary": "Sign a device in and get its token (the native app)",
         "tags": [
           "auth"
         ]
@@ -11882,6 +12114,63 @@
           }
         },
         "summary": "Make a password reset link for an account, or email it (admin)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/users/{user_id}/sessions/{ref}": {
+      "delete": {
+        "description": "M23: end one browser or device session of ``user_id``.\n\n404 when the account does not exist, and when ``ref`` is not one of *that*\naccount's sessions (another account's ref included). Ending the admin's own\ncurrent session is allowed: it is the same as signing out there.",
+        "operationId": "revoke_user_session_api_users__user_id__sessions__ref__delete",
+        "parameters": [
+          {
+            "description": "A user row id.",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "A user row id.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A session's public handle (``ref`` in the sessions list).",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "A session's public handle (``ref`` in the sessions list).",
+              "maxLength": 32,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]+$",
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "user not found / session not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign one of an account's sessions out (admin)",
         "tags": [
           "users"
         ]
