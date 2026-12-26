@@ -168,8 +168,8 @@ make fmt          # ruff format + prettier --write
 make migrate      # alembic upgrade head against DATABASE_URL in .env
 make revision m="msg"   # alembic autogenerate revision
 make up / down    # production compose (always --env-file .env); logs, ps, clean also exist
-make ios-test     # (from M23 T2/T3) ArcKit tests + simulator build of the app
-make ios-openapi  # (from M23 T2/T3) export the server's OpenAPI schema to ios/openapi.json
+make ios-test     # ArcKit tests + simulator build of the app
+make ios-openapi  # export the server's OpenAPI schema to ios/openapi.json
 ```
 
 Keep this list in sync with the Makefile. Compose must be invoked with
