@@ -11,4 +11,14 @@ accessModifier: public
 filter:
   paths:
     - /api/auth/me
+    # Home (M23 T5b): the page itself, Airing this week, the list rails,
+    # Picked for you, and the health line.
     - /api/home
+    - /api/schedule
+    - /api/list
+    - /api/recs
+    - /api/health
+    # Show (M23 T5c): the show page, and the list status/score change (PUT;
+    # the path's DELETE, removing the entry, comes with it).
+    - /api/anime/{anime_id}
+    - /api/list/{anime_id}

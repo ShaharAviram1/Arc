@@ -6,7 +6,7 @@ import Testing
     #expect(ArcAPI.name == "ArcAPI")
 }
 
-/// The generated types exist for the two filtered operations and decode the
+/// The generated types exist for the filtered operations and decode the
 /// server's JSON (snake_case keys, as FastAPI renders them).
 @Test func decodesUserOutFromAuthMe() throws {
     let json = Data("""
