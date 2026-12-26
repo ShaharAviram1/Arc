@@ -1144,7 +1144,7 @@ ios/
   ArcWidget/
   ArcUITests/              # smoke flows against a stubbed URLProtocol
   scripts/simulator-id.sh  # the simulator `make ios-test` and CI build for (an iPhone on the newest installed iOS runtime)
-  scripts/testflight.sh    # (planned) archive, export, upload; run on the build Mac on the owner's word
+  scripts/testflight.sh    # TestFlight archive, export, upload; build Mac, owner's word (T7); testflight-selftest.sh proves its refusals
 ```
 
 **Networking** (built in T4). `APIClient` is a stateless `Sendable` final
@@ -1527,12 +1527,29 @@ is §10. AirPlay, real background-session behaviour, hardware HEVC decode and
 production APNs cannot be shown on the simulator: they are the owner's
 device checks.
 
-**TestFlight.** `ios/scripts/testflight.sh` bumps `CFBundleVersion` (a UTC
-timestamp), archives and uploads (`-exportArchive`, `destination=upload`)
-with an App Store Connect API key kept only on the build Mac
-(`~/.appstoreconnect`). Run by the orchestrator on the owner's word, like a
-deploy; never from GitHub Actions, so no signing asset or key goes near the
-public repo's CI. Internal testing only; a build expires after 90 days.
+**TestFlight.** `ios/scripts/testflight.sh` (`make ios-testflight` dry run,
+`make ios-testflight-upload`) archives the Release scheme for
+`generic/platform=iOS`, app and widget signed automatically
+(`-allowProvisioningUpdates` with the App Store Connect API key), with
+`CFBundleVersion` = UTC `YYYYMMDDHHMM` and `ARC_BASE_URL` passed on the
+command line (no tracked file changes); it checks the archived app and
+widget carry that build number and the production URL, then
+`-exportArchive` with a generated ExportOptions plist (`method
+app-store-connect`, `destination export` for a local `.ipa` or `upload` only
+with `--upload`, `manageAppVersionAndBuildNumber` false, symbols uploaded,
+`testFlightInternalTestingOnly`). The team id comes from the gitignored
+`ios/Config/Local.xcconfig`; the key id, issuer id and `.p8` path from the
+environment or the gitignored `ios/.testflight.env`, the `.p8` outside the
+repo. It refuses before xcodebuild on a missing value, a key inside the
+repo, a dirty tree or a HEAD not on `origin/main` (`--allow-dirty` for a dry
+run only), a base URL other than `Base.xcconfig`'s production https origin,
+or a non-Release configuration; `ios/scripts/testflight-selftest.sh` proves
+each refusal with xcodebuild stubbed and runs in the `ios` CI job. Output
+and redacted logs go to `ios/build/testflight/<build>/` with a
+`build-info.txt` (commit, build number). Run by the orchestrator on the
+owner's word, like a deploy; never from GitHub Actions, so no signing asset
+or key goes near the public repo's CI. Internal testing only; a build
+expires after 90 days.
 
 ## 4. Data model (tables)
 
@@ -7477,7 +7494,7 @@ as three jobs in parallel (a fourth, `ios`, from M23 T3), each with its own depe
 | `server` | `postgres:18` as a service container (the CI equivalent of `make dev-db`), uv with Python 3.14, `uv sync --all-groups`, then `uv run pytest -q -m "not slow and not live" --cov=arc --cov-report=xml --cov-report=term-missing:skip-covered` against `TEST_DATABASE_URL=postgresql+asyncpg://arc:arc@localhost:5432/arc`. |
 | `client` | pnpm (pinned in the workflow's `env`, since `client/package.json` carries no `packageManager` field) + Node 24, `pnpm install --frozen-lockfile`, `pnpm exec vitest run --coverage`. |
 | `lint` | The six commands of `make lint`, one step per tool so a failure names the tool without opening the log. |
-| `ios-changes`, `ios` | **M23 T3**: `ios-changes` (ubuntu, seconds) decides whether `ios/` changed in the push or pull request (a new branch or an unseen base runs the iOS job rather than guess), so server-only pushes stay fast and the other jobs are not skipped by a workflow-level `paths:` filter. `ios` runs on `macos-26`, only when `ios/**` changed (free on a public repo, 10–20 min a run), selects the newest installed Xcode (≥ 26), caches the Swift packages, and runs `make ios-test`: `xcodebuild test -scheme ArcKit` on an iOS Simulator (chosen by `ios/scripts/simulator-id.sh`, so no device name is hard-coded) plus `xcodebuild build -project Arc.xcodeproj -scheme Arc` for the simulator with `CODE_SIGNING_ALLOWED=NO` (the same target runs locally; `-skipPackagePluginValidation` because the OpenAPI generator is a build plugin). No signing, no team id, no App Store Connect key — uploads never run in CI. The schema drift test for `ios/openapi.json` runs in the `server` job (T2). |
+| `ios-changes`, `ios` | **M23 T3**: `ios-changes` (ubuntu, seconds) decides whether `ios/` changed in the push or pull request (a new branch or an unseen base runs the iOS job rather than guess), so server-only pushes stay fast and the other jobs are not skipped by a workflow-level `paths:` filter. `ios` runs on `macos-26`, only when `ios/**` changed (free on a public repo, 10–20 min a run), selects the newest installed Xcode (≥ 26), caches the Swift packages, and runs `make ios-testflight-selftest` (the TestFlight script's refusals with xcodebuild stubbed; seconds, no signing) then `make ios-test`: `xcodebuild test -scheme ArcKit` on an iOS Simulator (chosen by `ios/scripts/simulator-id.sh`, so no device name is hard-coded) plus `xcodebuild build -project Arc.xcodeproj -scheme Arc` for the simulator with `CODE_SIGNING_ALLOWED=NO` (the same target runs locally; `-skipPackagePluginValidation` because the OpenAPI generator is a build plugin). No signing, no team id, no App Store Connect key — uploads never run in CI. The schema drift test for `ios/openapi.json` runs in the `server` job (T2). |
 
 Three things about it are load-bearing rather than incidental:
 
@@ -9666,3 +9683,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T6b review fixes, Writer) — **The player screen gets a tested coordinator, and the chrome's layout rules are fixed** (§3 "iOS client (M23)": Player chrome as built). `PlayerSession` owns the current player, visibility and scene activity: next players are built only while the screen is visible and never after a dismissal, an automatic advance waits for the end report's answer and is declined if the pass ended, the report failed or the screen left, a disappearance hides instead of closing (the rebuild path is gone), and a player born in the background starts backgrounded; the countdown never runs off the screen; a tick during a seek in flight reports the landed position; stale cues are dropped per item. Layout rules, as pure functions with tests over five screens and two aspects: the centre transport keeps 8 pt clear of the top bar, a one-line sign band, the bar, the bottom cue stack's two-line band and a burned-in picture's bottom **22 %** band; cues keep clear of the transport, the close button and the end card; the end card (`EndCardLayout`) never meets the burned-in band and hides the transport while it shows.
 - 2026-12-26 (M23 T6b second review, Writer) — **Hiding and showing the player are synchronous** (§3 "iOS client (M23)": Player chrome as built). The return no longer runs as a queued task that a hide could overtake (a hidden player could play, report and complete); a hidden player stops both polls and loads a ready stream only on the return (one re-read); an automatic advance is decided on screen and made in one synchronous step, never stored; an end event for a hidden player sends nothing.
 - 2026-12-26 (M23 T6b third review, Writer) — **A shown player plays by the user's intent, not by late engine events** (§3 "iOS client (M23)": Player chrome as built). One flag (`wantsPlay`) replaces `playAsked`/`playOnReturn`: a stale `.paused` can no longer leave a visible player stuck paused, a pause tap not yet answered by the engine is never resumed by a hide and show, and the return from the app's background is one rule — nothing autoplays, except a stream that never started playing (the Play press or Retry that loaded it is still the latest intent). The hidden-player guards are unchanged.
+- 2026-12-26 (M23 T7 script, Writer) — **TestFlight builds come from one refusing script** (§3 "iOS client (M23)": TestFlight). `ios/scripts/testflight.sh` + `make ios-testflight` (archive and local `.ipa`, no upload) / `make ios-testflight-upload`; secrets only in the gitignored `Local.xcconfig` and `ios/.testflight.env` (or the environment), `.p8` outside the repo; refuses on a dirty or unpushed HEAD, a non-production base URL or a non-Release configuration; exports internal-testing-only. Its refusal self-test runs in the `ios` CI job; the script itself never does. No signed archive, export or upload has been run yet: that waits on the owner's portal steps (README "iOS app").
