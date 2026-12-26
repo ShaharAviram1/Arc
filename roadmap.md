@@ -2705,7 +2705,16 @@ its own worktree, each server Writer with its own test database;
       signed-in state (iPhone, iPad portrait, larger text). **Not shown:**
       iPad landscape, a real sign-in against a server, the Keychain on a
       device, autofill, VoiceOver. System font in place of Sora/Inter
-      (owner to decide). T5b and T5c open.
+      (owner to decide).
+      **T5b done** (orchestrator, 2026-12-26): Home, read-only — hero,
+      Continue, Ready, Airing this week, Arriving now, Picked for you,
+      failures — with the web Home rules ported (88 tests) and an artwork
+      loader that sends the bearer to Arc's origin only (6 tests); my own
+      `make ios-test` on the merge passed; screens looked at from fixture
+      screenshots (iPhone, iPad portrait, larger text). Home sends only
+      GETs (tested). **Not shown:** a real server, real artwork and its
+      disk cache, pull-to-refresh and live updates by hand, VoiceOver.
+      Show and Player destinations are placeholders. T5c open.
 - [ ] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
       writes + acquisition**; Validator) (FR-N3, FR-S3/S4, FR-A14). Ported
       ProgressReporter, the live `expected_duration` rule, a demand only on
