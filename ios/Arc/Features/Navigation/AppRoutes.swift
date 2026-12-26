@@ -26,7 +26,7 @@ struct RouteDestination: View {
                 )
             }
         case .player(let episodeID, let title, let number):
-            PlayerPlaceholderView(episodeID: episodeID, title: title, number: number)
+            PlayerScreen(episodeID: episodeID, title: title, number: number)
         }
     }
 }
