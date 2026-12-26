@@ -2,6 +2,7 @@ import ArcAPI
 import ArcHome
 import ArcShared
 import Foundation
+import Synchronization
 import Testing
 @testable import ArcShow
 
@@ -11,16 +12,18 @@ import Testing
 // derived `ShowSections` the view draws from.
 
 /// A source that answers one show and records every write it is asked for.
-final class FixedSource: ShowSource, @unchecked Sendable {
+final class FixedSource: ShowSource {
     let answer: AnimeDetail
-    private(set) var writes: [ListChange] = []
+    private let recorded = Mutex<[ListChange]>([])
 
     init(_ answer: AnimeDetail) { self.answer = answer }
+
+    var writes: [ListChange] { recorded.withLock { $0 } }
 
     func show(_ animeID: Int) async throws(APIError) -> AnimeDetail { answer }
 
     func write(_ change: ListChange, animeID: Int) async throws(APIError) -> ListEntryOut? {
-        writes.append(change)
+        recorded.withLock { $0.append(change) }
         return nil
     }
 }
