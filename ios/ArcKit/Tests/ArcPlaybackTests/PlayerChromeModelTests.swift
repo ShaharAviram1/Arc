@@ -60,8 +60,10 @@ private func playToTheEnd(_ h: Harness) async {
     await h.model.settled()
 }
 
-/// The next player, as the screen builds it: after the finished player has
-/// drained, over the same server, opened as the hand-off says.
+/// The next player built by hand from the hand-off, after the finished
+/// player has drained, over the same server, opened as the hand-off says.
+/// The screen's own rules for it (when, whether, how often) are
+/// `PlayerSession`'s, tested in PlayerSessionTests.
 @MainActor
 private func openNext(_ h: Harness) async throws -> (model: PlayerModel, engine: FakeEngine) {
     let next = try #require(h.model.nextPlayer)
@@ -102,7 +104,13 @@ struct EndOfEpisodeTests {
         #expect(next.episodeID == 1306)
         #expect(next.number == 6)
         #expect(next.opened == .link)
-        #expect(h.model.phase == .closed)
+        #expect(next.automatic)
+        // The countdown is not a press: the player stays open until the
+        // screen, once the reports are answered, decides (PlayerSession).
+        #expect(h.model.phase == .playing)
+        #expect(h.model.mayAdvanceAutomatically)
+        h.model.close()
+        await h.model.settled()
     }
 
     @Test func doesNotCountAt130LeftOnlyOnceTheMediaHasEnded() async throws {
@@ -255,36 +263,42 @@ struct EndOfEpisodeTests {
     /// episode's reports are all sent before the next player reads `/play`;
     /// and the next one reports nothing before its own opening seek lands.
     @Test func theAdvanceSendsNoDemandAndHandsOverInOrder() async throws {
-        let h = await playing(answers(fresh(next: nextReady)), opened: .playPress)
-        h.engine.tick(4, clock: h.clock)
-        await playToTheEnd(h)
-        let reportsOfFive = h.server.reports().count
+        let table = answers(fresh(next: nextReady))
+        let s = ScreenHarness(opened: .playPress, table)
+        let five = await s.playing()
+        five.engine.tick(4, clock: s.clock)
+        s.playToTheEnd(five)
+        await s.settled()
+        let reportsOfFive = s.server.reports().count
         #expect(reportsOfFive >= 2)
-        h.clock.advance(by: 10)
-        let (next, engine) = try await openNext(h)
+        s.clock.advance(by: 10)
+        await s.settled()
+        let six = try #require(s.current)
+        #expect(s.builds == [.route, .link(episodeID: 1306, title: "Dandadan", number: 6)])
         // Closing sent nothing more: the end report was the last word.
-        #expect(h.server.reports().count == reportsOfFive)
-        #expect(Set(reportIDs(h)) == [1305])
-        let keys = h.server.keys()
+        #expect(s.server.reports().count == reportsOfFive)
+        #expect(Set(s.reportIDs()) == [1305])
+        let keys = s.keys()
         let readOfSix = try #require(keys.firstIndex(of: "GET \(playPath(1306))"))
         let lastReportOfFive = try #require(keys.lastIndex(of: "POST \(progressPath)"))
         #expect(lastReportOfFive < readOfSix)
         #expect(!keys.contains { $0.hasSuffix("/demand") })
 
         // Episode 6 opens at its resume, and reports only once there.
-        #expect(next.phase == .playing)
-        engine.ready(duration: 1420)
-        #expect(engine.pendingSeeks == [612.5])
-        engine.tick(3, clock: h.clock)
-        await next.settled()
-        #expect(!reportIDs(h).contains(1306))
-        engine.settle()
-        await next.settled()
-        let firstOfSix = try #require(h.server.reports().first { $0["episode_id"] == 1306 })
+        #expect(six.model.phase == .playing)
+        #expect(six.model.opened == .link)
+        six.engine.ready(duration: 1420)
+        #expect(six.engine.pendingSeeks == [612.5])
+        six.engine.tick(3, clock: s.clock)
+        await s.settled()
+        #expect(!s.reportIDs().contains(1306))
+        six.engine.settle()
+        await s.settled()
+        let firstOfSix = try #require(s.server.reports().first { $0["episode_id"] == 1306 })
         #expect(firstOfSix["position_s"] == 612.5)
-        next.close()
-        await next.settled()
-        #expect(Set(h.server.writes()) == ["POST \(progressPath)"])
+        s.session.end()
+        await s.settled()
+        #expect(Set(s.server.writes()) == ["POST \(progressPath)"])
     }
 
     @Test func playingNowFromTheCardClosesWithTheLastPositionOnce() async throws {

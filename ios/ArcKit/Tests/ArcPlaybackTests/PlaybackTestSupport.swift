@@ -116,8 +116,13 @@ final class FakeEngine: PlaybackEngine {
         queued.append(.paused)
     }
 
+    /// AVPlayer answers `currentTime` with a seek's target as soon as the
+    /// seek starts, long before it lands: on, the fake does the same.
+    var seekMovesPlayheadAtOnce = false
+
     func seek(to seconds: Double, then done: (@MainActor @Sendable (Bool) -> Void)?) {
         calls.append("seek \(seconds)")
+        if seekMovesPlayheadAtOnce { currentTime = seconds }
         // AVPlayer ends a seek still in flight, unfinished, when a new one starts.
         let interrupted = seeks
         seeks = []

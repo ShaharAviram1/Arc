@@ -128,6 +128,10 @@ public final class PlayerModel {
         public let episodeID: Int
         public let number: Int?
         public let title: String?
+        /// The countdown reached zero (not a press): the screen opens it
+        /// only once the finished player's reports are answered and
+        /// `mayAdvanceAutomatically` still holds; else it declines.
+        public let automatic: Bool
 
         /// Never a Play press: nothing automatic, and no button but an
         /// episode's own Play control, may demand.
@@ -184,8 +188,12 @@ public final class PlayerModel {
     public private(set) var countdownCancelled = false
     /// Seconds left while the countdown runs.
     public private(set) var countdownLeft: Int?
-    /// Set once when this player moves on; the screen opens it.
+    /// Set when this player moves on; the screen opens it (or, for an
+    /// automatic one, may decline it: `declineAdvance`).
     public private(set) var nextPlayer: NextPlayer?
+    /// Told of every `nextPlayer` as it is set (the screen's
+    /// `PlayerSession`). Never a request of its own.
+    @ObservationIgnored public var onNext: (@MainActor (NextPlayer) -> Void)?
 
     // The watched toggle.
     public private(set) var watchedOverride: Bool?
@@ -221,6 +229,18 @@ public final class PlayerModel {
         var opening = Opening.notYet
         /// Playback of this stream started: only then are its events reports.
         var started = false
+        /// A user seek (or a live jump) is in flight: until it completes the
+        /// engine's playhead may already say its target (AVPlayer does), so
+        /// neither `.time` nor the playhead is read (M3). Its number, so an
+        /// interrupted seek's late "unfinished" clears nothing.
+        var seeking: Int?
+        /// Where the playhead last really was: before a seek in flight.
+        var landed: Double = 0
+    }
+
+    /// The end report's fate (S2): an automatic advance needs its answer.
+    private enum EndReport {
+        case none, inFlight, answered, failed
     }
 
     @ObservationIgnored private var reporter: ProgressReporter?
@@ -248,6 +268,10 @@ public final class PlayerModel {
     @ObservationIgnored private var nextTask = 0
     /// The last report sent, which the next one waits for.
     @ObservationIgnored private var lastReport: Task<Void, Never>?
+    @ObservationIgnored private var endReport = EndReport.none
+    /// The report the reporter is about to send is the end report.
+    @ObservationIgnored private var sendingEnd = false
+    @ObservationIgnored private var seeks = 0
 
     public init(
         episodeID: Int,
@@ -557,7 +581,28 @@ public final class PlayerModel {
     /// have to fetch; that player's waiting view has its own Fetch button.
     public func playNext() {
         guard let primary = endCard?.primary else { return }
-        moveOn(to: primary.episodeID, number: primary.number)
+        moveOn(to: primary.episodeID, number: primary.number, automatic: false)
+    }
+
+    /// Whether the automatic advance this player handed over may still go
+    /// ahead, read by the screen once the reports are answered (S2): on
+    /// screen, the card up, no Keep watching or replay, the end report
+    /// answered (a failed one leaves the answer unknown), and the next
+    /// episode still a ready one with the pass not ended.
+    public var mayAdvanceAutomatically: Bool {
+        guard let next = nextPlayer, next.automatic, phase == .playing, !backgrounded, endCardShown,
+              !countdownCancelled, endReport == .answered
+        else { return false }
+        return NextEpisodeRule.autoAdvance(info?.next, passEnded: passEnded) == next.episodeID
+    }
+
+    /// The screen will not open the automatic advance: the card stays up
+    /// with its Next button and no countdown.
+    public func declineAdvance() {
+        guard nextPlayer?.automatic == true else { return }
+        nextPlayer = nil
+        countdownCancelled = true
+        stopCountdown()
     }
 
     public func dismissReceipt() {
@@ -578,14 +623,32 @@ public final class PlayerModel {
     /// position goes out once if the server does not have it yet, inside
     /// background time that lasts until the report chain has drained.
     public func enterBackground() {
+        leaveScreen(resumeOnReturn: false)
+    }
+
+    /// The screen went away while the app stayed (an iPad tab, anything
+    /// pushed over it; M2): as leaving the app — paused, the position out
+    /// once, no countdown, nothing starting — but playback that was going
+    /// resumes when the screen comes back (`enterForeground`).
+    public func screenHidden() {
+        leaveScreen(resumeOnReturn: true)
+    }
+
+    private func leaveScreen(resumeOnReturn: Bool) {
+        guard !backgrounded else { return }
         backgrounded = true
+        // No countdown off the screen, and none restarted on the return:
+        // the card stays, and Next is a tap (S1).
+        if countdownLeft != nil { countdownCancelled = true }
+        stopCountdown()
         guard phase == .playing else { return }
         let token = background.begin(name: "Arc progress")
         if isPlaying {
             isPlaying = false
-            reporter?.pause(reported(engine.currentTime), duration)
+            if resumeOnReturn { playOnReturn = true }
+            reporter?.pause(reported(playhead), duration)
         } else if let item, item.started, isOpen {
-            reporter?.update(reported(engine.currentTime), duration)
+            reporter?.update(reported(playhead), duration)
         }
         engine.pause()
         reporter?.flush()
@@ -607,7 +670,7 @@ public final class PlayerModel {
         receiptTimer?.cancel()
         resumeTimer?.cancel()
         if phase == .playing, let item, item.started, isOpen {
-            reporter?.update(reported(engine.currentTime), duration)
+            reporter?.update(reported(playhead), duration)
         }
         reporter?.close()
         engine.onEvent = nil
@@ -808,6 +871,7 @@ public final class PlayerModel {
         }
         items += 1
         item = Item(id: items)
+        cues = []
         hasEnded = false
         isPlaying = false
         playOnReturn = false
@@ -831,8 +895,11 @@ public final class PlayerModel {
             beginOpening()
         case .time(let seconds):
             // Before the opening seek lands the playhead is AVPlayer's (the
-            // live edge, or 0), not the viewer's.
-            guard isOpen else { return }
+            // live edge, or 0), not the viewer's; during a seek in flight it
+            // may be the target that has not landed (M3).
+            guard isOpen, current.seeking == nil else { return }
+            current.landed = seconds
+            item = current
             position = seconds
             mediaDuration = engine.duration
             bufferedTo = engine.bufferedEnd
@@ -854,26 +921,34 @@ public final class PlayerModel {
             hasEnded = false
             current.started = true
             item = current
-            reporter?.play(reported(engine.currentTime), duration)
+            reporter?.play(reported(playhead), duration)
         case .paused:
             guard isPlaying else { return }
             isPlaying = false
-            reporter?.pause(reported(engine.currentTime), duration)
+            reporter?.pause(reported(playhead), duration)
         case .seeked(let seconds):
             // The opening seek's own `.seeked` arrives before it is done.
             guard isOpen else { return }
+            current.landed = seconds
+            item = current
             position = seconds
             if current.started { reporter?.seek(reported(seconds), duration) }
         case .ended:
             guard isOpen else { return }
             isPlaying = false
             hasEnded = true
-            if current.started { reporter?.end(reported(engine.currentTime), duration) }
+            if current.started {
+                sendingEnd = true
+                reporter?.end(reported(engine.currentTime), duration)
+                sendingEnd = false
+            }
             startCountdown()
         case .failed:
             streamFailed()
         case .cues(let list):
-            cues = drawsCues ? list : []
+            // Only the current stream's, once it is ready: a batch the
+            // earlier item queued before it was let go draws nothing (M1).
+            cues = drawsCues && current.ready ? list : []
         case .presentationSize(let width, let height):
             videoAspect = width > 0 && height > 0 ? width / height : .nan
         }
@@ -884,6 +959,7 @@ public final class PlayerModel {
     private func streamFailed() {
         isPlaying = false
         playOnReturn = false
+        cues = []
         if var current = item, current.opening != .done {
             current.opening = .failed
             item = current
@@ -946,6 +1022,7 @@ public final class PlayerModel {
             return
         }
         current.opening = .done
+        current.landed = engine.currentTime
         item = current
         openingLanded(notice: notice)
     }
@@ -972,18 +1049,42 @@ public final class PlayerModel {
             if let pending = plan.pending {
                 setPending(pending, resume: fromResume, notice: fromResume)
                 // A playhead already in the last second is left there.
-                if current < plan.now { engine.seek(to: plan.now) }
+                if current < plan.now { userSeek(to: plan.now) }
                 position = max(current, plan.now)
                 return
             }
             setPending(nil, resume: false)
-            engine.seek(to: plan.now)
+            userSeek(to: plan.now)
             position = plan.now
             return
         }
         setPending(nil, resume: false)
-        engine.seek(to: clamped)
+        userSeek(to: clamped)
         position = clamped
+    }
+
+    /// Every seek but the opening one: while it is in flight the engine's
+    /// playhead is not read (M3); it ends, landed or not, when the engine
+    /// says so. One that never lands leaves the last landed sample.
+    private func userSeek(to seconds: Double) {
+        guard var current = item else { return }
+        seeks += 1
+        let mine = seeks
+        let id = current.id
+        current.seeking = mine
+        item = current
+        engine.seek(to: seconds) { [weak self] _ in
+            guard let self, var now = self.item, now.id == id, now.seeking == mine else { return }
+            now.seeking = nil
+            self.item = now
+        }
+    }
+
+    /// The engine's playhead, or where it last landed while a seek is in
+    /// flight.
+    private var playhead: Double {
+        guard let item, item.seeking != nil else { return engine.currentTime }
+        return item.landed
     }
 
     /// `resume`: the target is where the viewer is (reports carry it while
@@ -1009,7 +1110,7 @@ public final class PlayerModel {
         case .jump(let at):
             let showsNotice = pendingShowsNotice
             setPending(nil, resume: false)
-            engine.seek(to: at)
+            userSeek(to: at)
             position = at
             if showsNotice { showResume(at) }
         }
@@ -1038,7 +1139,7 @@ public final class PlayerModel {
     /// last episode of a rewatch pass, never to an episode that would have
     /// to be fetched: the countdown is not a press.
     private func startCountdown() {
-        guard countdownLeft == nil, !countdownCancelled, endCardShown,
+        guard countdownLeft == nil, !countdownCancelled, !backgrounded, endCardShown,
               NextEpisodeRule.autoAdvance(info?.next, passEnded: passEnded) != nil
         else { return }
         countdownLeft = EndCardRule.countdownSeconds
@@ -1055,7 +1156,7 @@ public final class PlayerModel {
         guard let left = countdownLeft else { return }
         // Read again at every second: the end report's answer may say the
         // pass ended, and the card may have gone.
-        guard endCardShown, !countdownCancelled,
+        guard endCardShown, !countdownCancelled, !backgrounded, endReport != .failed,
               let id = NextEpisodeRule.autoAdvance(info?.next, passEnded: passEnded)
         else {
             stopCountdown()
@@ -1066,7 +1167,7 @@ public final class PlayerModel {
             scheduleCountdownTick()
         } else {
             countdownLeft = 0
-            moveOn(to: id, number: info?.next?.number)
+            moveOn(to: id, number: info?.next?.number, automatic: true)
         }
     }
 
@@ -1076,13 +1177,20 @@ public final class PlayerModel {
         countdownLeft = nil
     }
 
-    /// Closes this player — its last unsaved position goes out once, as on
-    /// any close — and hands the screen the next one, a link.
-    private func moveOn(to episodeID: Int, number: Int?) {
-        guard nextPlayer == nil, phase == .playing else { return }
+    /// Hands the screen the next player, a link. A press closes this one
+    /// at once (its last unsaved position goes out once, as on any close),
+    /// and replaces an automatic advance still being decided; the countdown
+    /// leaves it open until the screen decides (`mayAdvanceAutomatically`).
+    private func moveOn(to episodeID: Int, number: Int?, automatic: Bool) {
+        guard phase == .playing else { return }
+        if let pending = nextPlayer {
+            guard pending.automatic, !automatic else { return }
+        }
         let title = info?.anime.title.preferred
-        close()
-        nextPlayer = NextPlayer(episodeID: episodeID, number: number, title: title)
+        if !automatic { close() }
+        let next = NextPlayer(episodeID: episodeID, number: number, title: title, automatic: automatic)
+        nextPlayer = next
+        onNext?(next)
     }
 
     // MARK: Reports
@@ -1090,27 +1198,38 @@ public final class PlayerModel {
     /// One report, from the reporter only.
     private func send(position: Double, duration: Double) {
         let report = ProgressReport(episodeID: episodeID, position: position, duration: duration)
+        let isEnd = sendingEnd
+        if isEnd { endReport = .inFlight }
         // One at a time, in order: a pause report must not be overtaken on
         // the wire by the tick sent just before it, or the server would keep
         // the older position.
         let previous = lastReport
         let mine = Task { @MainActor [self] in
             await previous?.value
-            await deliver(report)
+            await deliver(report, isEnd: isEnd)
         }
         lastReport = mine
         track { await mine.value }
     }
 
-    private func deliver(_ report: ProgressReport) async {
+    private func deliver(_ report: ProgressReport, isEnd: Bool) async {
         let answer: ProgressResult
         do {
             answer = try await source.report(report)
         } catch {
+            if isEnd { endReportFailed() }
             reportFailed(error, report)
             return
         }
+        if isEnd { endReport = .answered }
         reportLanded(answer)
+    }
+
+    /// The end report failed: whether it ended a rewatch pass is unknown,
+    /// so nothing counts down (S2); the card's Next is still a tap.
+    private func endReportFailed() {
+        endReport = .failed
+        stopCountdown()
     }
 
     private func reportLanded(_ answer: ProgressResult) {

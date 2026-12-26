@@ -34,7 +34,10 @@ public final class AVPlayerEngine: PlaybackEngine {
     /// item is dropped.
     private var generation = 0
     private var legible: AVPlayerItemLegibleOutput?
-    private let cueReceiver = CueReceiver()
+    /// The current item's cue delegate: one per item, carrying that item's
+    /// generation for good, so a batch an earlier item queued on the main
+    /// queue before it was let go is dropped (M1).
+    private var cueReceiver: CueReceiver?
     private var subtitlesWanted = true
     private var asset: AVURLAsset?
 
@@ -42,10 +45,6 @@ public final class AVPlayerEngine: PlaybackEngine {
         // T15 (AirPlay) decides external playback; until then the item plays
         // on this device only.
         player.allowsExternalPlayback = false
-        cueReceiver.deliver = { [weak self] generation, cues in
-            guard let self, self.generation == generation, self.subtitlesWanted else { return }
-            self.onEvent?(.cues(cues))
-        }
     }
 
     public func load(_ stream: PlayerStream) {
@@ -57,8 +56,12 @@ public final class AVPlayerEngine: PlaybackEngine {
         self.asset = asset
         let output = AVPlayerItemLegibleOutput(mediaSubtypesForNativeRepresentation: [])
         output.suppressesPlayerRendering = true
-        cueReceiver.generation = mine
-        output.setDelegate(cueReceiver, queue: .main)
+        let receiver = CueReceiver(generation: mine) { [weak self] generation, cues in
+            guard let self, self.generation == generation, self.subtitlesWanted else { return }
+            self.onEvent?(.cues(cues))
+        }
+        cueReceiver = receiver
+        output.setDelegate(receiver, queue: .main)
         item.add(output)
         legible = output
         observe(item, generation: mine)
@@ -117,8 +120,12 @@ public final class AVPlayerEngine: PlaybackEngine {
         tokens = []
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
-        if let legible, let item { item.remove(legible) }
+        if let legible, let item {
+            legible.setDelegate(nil, queue: nil)
+            item.remove(legible)
+        }
         legible = nil
+        cueReceiver = nil
         asset = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -226,13 +233,20 @@ public final class AVPlayerEngine: PlaybackEngine {
     }
 }
 
-/// The legible output's delegate: turns each batch of attributed strings
-/// into `SubtitleCue`s on the main queue (the queue it was given) and hands
-/// them on with the generation of the item they belong to.
+/// One item's legible-output delegate: turns each batch of attributed
+/// strings into `SubtitleCue`s on the main queue (the queue it was given)
+/// and hands them on with **its own item's** generation, fixed at creation,
+/// so a batch still queued when the next item loads cannot pass as the new
+/// item's.
 private final class CueReceiver: NSObject, AVPlayerItemLegibleOutputPushDelegate, @unchecked Sendable {
-    // Touched only on the main queue (the delegate queue and the engine).
-    nonisolated(unsafe) var generation = 0
-    nonisolated(unsafe) var deliver: (@MainActor (Int, [SubtitleCue]) -> Void)?
+    let generation: Int
+    // Called only on the main queue (the delegate queue).
+    let deliver: @MainActor (Int, [SubtitleCue]) -> Void
+
+    init(generation: Int, deliver: @escaping @MainActor (Int, [SubtitleCue]) -> Void) {
+        self.generation = generation
+        self.deliver = deliver
+    }
 
     nonisolated func legibleOutput(
         _ output: AVPlayerItemLegibleOutput,
@@ -242,7 +256,7 @@ private final class CueReceiver: NSObject, AVPlayerItemLegibleOutputPushDelegate
     ) {
         let cues = strings.map(SubtitleCue.init(attributed:))
         MainActor.assumeIsolated {
-            self.deliver?(self.generation, cues)
+            self.deliver(self.generation, cues)
         }
     }
 }
