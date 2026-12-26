@@ -63,6 +63,34 @@ struct DevSignInTests {
         #expect(id(["-arcDevOpenShow"]) == nil)
     }
 
+    @Test func openPlayerNeedsAPositiveIDAndOnlyUnderTheGate() {
+        func dev(_ extra: [String], base: String = "http://localhost:8000") -> DevSignIn? {
+            DevSignIn(arguments: Self.arguments + extra, environment: Self.environment, baseURL: base)
+        }
+        #expect(dev(["-arcDevOpenPlayer", "1305"])?.openPlayerID == 1305)
+        #expect(dev(["-arcDevOpenPlayer", "0"])?.openPlayerID == nil)
+        #expect(dev(["-arcDevOpenPlayer", "x"])?.openPlayerID == nil)
+        #expect(dev(["-arcDevOpenPlayer"])?.openPlayerID == nil)
+        // Not against another server, and not without the sign-in argument.
+        #expect(dev(["-arcDevOpenPlayer", "1305"], base: "https://arc.atomworks.dev") == nil)
+        #expect(DevSignIn(
+            arguments: ["Arc", "-arcDevOpenPlayer", "1305"], environment: Self.environment, baseURL: "http://localhost:8000"
+        ) == nil)
+    }
+
+    @Test func autoplaySecondsIsBetweenOneAndTwoMinutes() {
+        func seconds(_ extra: [String]) -> Int? {
+            DevSignIn(arguments: Self.arguments + extra, environment: Self.environment, baseURL: "http://localhost:8000")?
+                .autoplaySeconds
+        }
+        #expect(seconds(["-arcDevAutoplaySeconds", "40"]) == 40)
+        #expect(seconds(["-arcDevAutoplaySeconds", "120"]) == 120)
+        #expect(seconds(["-arcDevAutoplaySeconds", "121"]) == nil)
+        #expect(seconds(["-arcDevAutoplaySeconds", "0"]) == nil)
+        #expect(seconds(["-arcDevAutoplaySeconds", "soon"]) == nil)
+        #expect(seconds([]) == nil)
+    }
+
     @Test func theDescriptionNeverCarriesTheCredentials() throws {
         let dev = try #require(DevSignIn(
             arguments: Self.arguments + ["-arcDevOpenShow", "7"], environment: Self.environment,
