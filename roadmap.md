@@ -2674,6 +2674,15 @@ its own worktree, each server Writer with its own test database;
       owner's hands). The cookie reaches every HLS request (subtitles and
       EVENT re-fetches included), live start, legible cues, HEVC copy.
       Findings noted here.
+      First device run 2026-12-26 (owner's iPad Air 5th gen, iPadOS 27.3.1
+      per the app; one remux episode with English subtitles, the only one
+      on the server): sign-in 200; cookie on the asset (mode A) and cookie
+      in shared storage (mode B) both played, sought and scrubbed with no
+      error; production logs for the window show 12 playlists, 344 fMP4
+      parts, 3 init files and 367 subtitle parts, all 200, no 401 (B
+      failed only on the simulator). Legible cues arrive with line
+      position 100. Still open: live start (no downloading episode
+      existed), a burned-in episode, the HEVC local copy.
 - [ ] **S3 — Spike: AirPlay with auth** (S–M; the owner's hands and his
       Apple TV). What the TV sends (user agent, IP, cookie, status),
       subtitles on the TV, progress while locked. **Gate**: 401s on the TV
