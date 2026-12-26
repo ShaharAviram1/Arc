@@ -142,7 +142,7 @@ struct DemandSafety {
         await h.model.open()
         let model = h.model
         let first = Task { await model.pressFetch() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         #expect(model.waiting?.isFetching == true)
         #expect(model.waiting?.offersFetch == false)
         await model.pressFetch()   // the second tap, while the first is in flight
@@ -315,7 +315,7 @@ struct WriteSafety {
         await h.model.open()
         let model = h.model
         let first = Task { await model.toggleWatched() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         await model.toggleWatched()
         gate.open()
         await first.value

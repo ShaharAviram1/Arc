@@ -188,7 +188,7 @@ struct PlayPressDemand {
         let h = makePlayer(episodeID: 1309, notFetched, hold: (key: "POST \(demandPath(1309))", gate: gate), opened: .playPress)
         let model = h.model
         let opening = Task { await model.open() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         #expect(model.waiting?.isFetching == true)
         #expect(model.waiting?.offersFetch == false)
         await model.pressFetch()
@@ -228,9 +228,9 @@ struct PlayPressDemand {
         let b = makePlayer(episodeID: 1309, notFetched, hold: (key: "POST \(demandPath(1309))", gate: gate), opened: .playPress)
         let (modelA, modelB) = (a.model, b.model)
         let openA = Task { await modelA.open() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         let openB = Task { await modelB.open() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         gate.open()
         gate.open()
         await openA.value

@@ -258,12 +258,12 @@ struct BackgroundTimeForTheLastReport {
         await h.model.open()
         h.engine.ready(duration: 1420)
         h.engine.settle()               // the play report, held at the gate
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         h.engine.tick(3, clock: h.clock)
         h.model.enterBackground()       // the last report waits behind it
         #expect(time.names == ["begin 1"])
         gate.open()
-        try await gate.arrived()        // the last report, held in turn
+        try await gate.arrived(within: 60)        // the last report, held in turn
         #expect(time.names == ["begin 1"])
         gate.open()
         await h.model.settled()
@@ -290,7 +290,7 @@ struct DemandAnsweredAfterClose {
         await h.model.open()
         let model = h.model
         let press = Task { await model.pressFetch() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         model.close()
         gate.open()
         await press.value
@@ -310,7 +310,7 @@ struct DemandAnsweredAfterClose {
         await h.model.open()
         let model = h.model
         let press = Task { await model.pressFetch() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         model.close()
         gate.open()
         await press.value
@@ -371,15 +371,15 @@ struct OneStreamAtATime {
                            hold: (key: "GET \(playPath(1309))", gate: gate))
         let model = h.model
         let opening = Task { await model.open() }
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         gate.open()
         await opening.value
         #expect(model.phase == .waiting)
         h.server.answer("GET \(playPath(1309))", .json(PlaybackFixtures.playReadyAfterDemand))
         h.clock.advance(by: PendingRules.pollInterval)       // the poll's read
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         let back = Task { await model.enterForeground() }    // the return's read
-        try await gate.arrived()
+        try await gate.arrived(within: 60)
         gate.open()
         gate.open()
         await back.value
