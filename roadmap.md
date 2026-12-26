@@ -2799,6 +2799,20 @@ its own worktree, each server Writer with its own test database;
 - [ ] **T7 — First TestFlight build** (S, orchestrator; the owner's portal
       steps once). `ios/scripts/testflight.sh`; installs on the iPad and the
       iPhone and signs in against production. **First installable build.**
+      2026-12-26, the part that needs no Apple account is merged:
+      `ios/scripts/testflight.sh` (dry run by default, `--upload` to
+      upload; refuses missing values, a key inside the repo, a dirty or
+      unpushed checkout, a non-production base URL, a non-Release
+      configuration), `make ios-testflight`, `ios-testflight-upload`,
+      `ios-testflight-selftest` (in CI), the README's iOS section with
+      the owner's checklist. Checked by the orchestrator: the self-test
+      passes, the real repo refuses with no local files; the Writer's
+      unsigned Release archive succeeded with the timestamp build number
+      and the production URL in both Info.plists. **Not proven, needs the
+      owner's account:** signing of the app and widget, the export, the
+      upload, the install. Stays unticked until a build is installed and
+      signs in on the iPad and the iPhone.
+
 - [ ] **S2 — Spike: background download resume** (S–M; the owner's hands).
       Suspend, network drop with `If-Range`, system kill, force-quit,
       re-encode mid-download, SHA-256 time; `Authorization` inside
