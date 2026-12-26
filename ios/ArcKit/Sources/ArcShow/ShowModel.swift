@@ -10,8 +10,8 @@ public struct PlayOffer: Sendable, Hashable {
     public var episodeID: Int
     public var number: Int
     public var needsFetching: Bool
-    /// The player's route.
-    public var route: AppRoute
+    /// The episode the Play opens (the view makes the route).
+    public var player: PlayerTarget
     /// The page already knows the server would refuse the fetch: the press
     /// goes to `pressHeroPlay`, which says why, instead of the player.
     public var blocked: Bool
@@ -39,8 +39,8 @@ public struct EpisodeRow: Sendable, Hashable, Identifiable {
     public var aired: Bool
     /// What Play does, or nil for a row with nothing to play.
     public var action: RowAction?
-    /// The player's route, when there is something to play.
-    public var route: AppRoute?
+    /// The episode the row's Play opens, when there is something to play.
+    public var player: PlayerTarget?
     /// The page already knows the server would refuse the fetch: the press
     /// goes to `pressPlay`, which says why, instead of the player.
     public var blocked: Bool
@@ -119,7 +119,7 @@ public enum ListMenu: Sendable, Hashable {
 /// set; a second pick while one is in flight is ignored (the controls are
 /// disabled, as on the web); a failure rolls back and is never retried by
 /// itself. Loading, refreshing, opening a menu, and pressing Play send no
-/// write: Play only returns the player's route (FR-A14, FR-N3).
+/// write: Play only returns the episode to open (FR-A14, FR-N3).
 @MainActor
 @Observable
 public final class ShowModel {
@@ -313,10 +313,10 @@ public final class ShowModel {
 
     // MARK: Play (no request)
 
-    /// A row's Play: the player's route, or nil when the page already knows
+    /// A row's Play: the episode to open, or nil when the page already knows
     /// the server would refuse the fetch (the refusal is then shown on the
     /// row). Sends nothing.
-    public func pressPlay(episodeID: Int) -> AppRoute? {
+    public func pressPlay(episodeID: Int) -> PlayerTarget? {
         guard let show, let episode = show.episodes?.first(where: { $0.id == episodeID }),
               let action = ShowEpisodeRules.rowAction(episode)
         else { return nil }
@@ -325,22 +325,22 @@ public final class ShowModel {
             return nil
         }
         refused = nil
-        return route(show, episode)
+        return target(show, episode)
     }
 
     /// The header's Play, the same way.
-    public func pressHeroPlay() -> AppRoute? {
+    public func pressHeroPlay() -> PlayerTarget? {
         guard let show, let episode = ShowEpisodeRules.playable(show.episodes ?? []) else { return nil }
         if episode.state != .ready, let refusal = ShowEpisodeRules.refusal(show, episode) {
             refused = (nil, Refusal(message: refusal.message, openDemands: openDemands(show, refusal)))
             return nil
         }
         refused = nil
-        return route(show, episode)
+        return target(show, episode)
     }
 
-    private func route(_ show: AnimeDetail, _ episode: EpisodeOut) -> AppRoute {
-        .player(episodeID: episode.id, title: show.title.preferred, number: episode.number)
+    private func target(_ show: AnimeDetail, _ episode: EpisodeOut) -> PlayerTarget {
+        PlayerTarget(episodeID: episode.id, title: show.title.preferred, number: episode.number)
     }
 
     private func openDemands(_ show: AnimeDetail, _ refusal: DemandRefusal) -> [OpenDemand] {
@@ -371,7 +371,7 @@ public final class ShowModel {
                 watched: episode.watched == true,
                 aired: episode.aired,
                 action: action,
-                route: action == nil ? nil : route(show, episode),
+                player: action == nil ? nil : target(show, episode),
                 blocked: action == .fetchAndPlay && ShowEpisodeRules.refusal(show, episode) != nil,
                 primary: offered?.id == episode.id,
                 art: ShowHeaderRules.rowArt(show, episode),
@@ -393,7 +393,7 @@ public final class ShowModel {
             play: offered.map {
                 PlayOffer(
                     episodeID: $0.id, number: $0.number, needsFetching: $0.state != .ready,
-                    route: route(show, $0),
+                    player: target(show, $0),
                     blocked: $0.state != .ready && ShowEpisodeRules.refusal(show, $0) != nil
                 )
             },

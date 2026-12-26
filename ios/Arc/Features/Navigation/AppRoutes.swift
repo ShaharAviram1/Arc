@@ -25,8 +25,8 @@ struct RouteDestination: View {
                     message: "Sign in to see this show.", detail: "Show \(animeID)"
                 )
             }
-        case .player(let episodeID, let title, let number):
-            PlayerPlaceholderView(episodeID: episodeID, title: title, number: number)
+        case .player(let episodeID, let title, let number, let opened):
+            PlayerScreen(episodeID: episodeID, title: title, number: number, opened: opened)
         }
     }
 }

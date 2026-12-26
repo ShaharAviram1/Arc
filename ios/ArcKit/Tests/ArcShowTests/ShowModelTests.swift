@@ -249,9 +249,9 @@ struct WriteSafetyTests {
         let sections = try #require(model.sections)
         var routes: [AppRoute] = []
         for row in sections.episodes {
-            if let route = model.pressPlay(episodeID: row.id) { routes.append(route) }
+            if let target = model.pressPlay(episodeID: row.id) { routes.append(target.route(.playPress)) }
         }
-        if let route = model.pressHeroPlay() { routes.append(route) }
+        if let target = model.pressHeroPlay() { routes.append(target.route(.playPress)) }
         #expect(routes.count == 11)
         model.open(.status)
         #expect(model.openMenu == .status)

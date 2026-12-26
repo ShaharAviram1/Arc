@@ -171,7 +171,7 @@ struct ContinueCard: View {
     private var width: CGFloat { isWide ? 316 : 260 }
 
     var body: some View {
-        NavigationLink(value: item.route) {
+        NavigationLink(value: item.player.route(.playPress)) {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .bottom) {
                     EpisodeCardArt(item: item)
@@ -224,7 +224,7 @@ struct ReadyCard: View {
     let isWide: Bool
 
     var body: some View {
-        NavigationLink(value: item.route) {
+        NavigationLink(value: item.player.route(.playPress)) {
             PosterTile(
                 anime: item.anime,
                 badge: HeroRules.readyBadge(item, fresh: fresh),

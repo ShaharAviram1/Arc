@@ -15,7 +15,7 @@ struct ShelvesTests {
         #expect(tiles.count == 1)
         let tile = try #require(tiles.first)
         #expect(EpisodeRules.playName(tile) == "Resume \(FRIEREN.title.preferred) episode 5")
-        #expect(tile.route == .player(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
+        #expect(tile.player == PlayerTarget(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
         #expect(EpisodeRules.tileLine(tile) == "Episode 5 · 11 min left")
         // 754 s into 1436: the bar says 53 %.
         let fraction = try #require(EpisodeRules.fractionWatched(tile))
@@ -39,7 +39,7 @@ struct ShelvesTests {
         entry.on_device = true
         let tile = try #require(EpisodeRules.continueWatching(home { $0.continue_watching = [entry] }).first)
         #expect(EpisodeRules.tileLine(tile) == "Episode 5 · 11 min left · On this device")
-        #expect(tile.route == .player(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
+        #expect(tile.player == PlayerTarget(episodeID: 9201, title: FRIEREN.title.preferred, number: 5))
         #expect(EpisodeRules.needsDemand(tile) == false)
     }
 
@@ -101,7 +101,7 @@ struct ShelvesTests {
         #expect(ready.count == 1)
         #expect(EpisodeRules.playName(try #require(ready.first)) == "Play \(FRIEREN.title.preferred) episode 7")
         #expect(EpisodeRules.continueWatching(page).isEmpty)
-        #expect(ready.first?.route == .player(episodeID: 9301, title: FRIEREN.title.preferred, number: 7))
+        #expect(ready.first?.player == PlayerTarget(episodeID: 9301, title: FRIEREN.title.preferred, number: 7))
     }
 
     @Test func cutsEachShelfAtEight() {

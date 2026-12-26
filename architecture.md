@@ -1249,7 +1249,7 @@ GET, and a tap only pushes an `AppRoute` (`.show`, `.player`) through the
 one `navigationDestination` in `Features/Navigation/AppRoutes.swift`, switches
 tab, or opens a web-only page (sync log, Recommendations) in Safari. A
 not-ready episode opens the player without a demand; the season hero has no
-"Add to list". The Player is a placeholder screen until T6a.
+"Add to list". `.player` opens the T6a player (below).
 `ArcArtwork.ArtworkLoader` fetches artwork on its own `URLSession` (200 MB
 disk `URLCache` in Caches/Artwork, cookies off), resolves `/path` URLs
 under the server, sends the bearer only to the Arc origin (scheme, host and
@@ -1297,7 +1297,15 @@ answered locally), `-arcPreviewShowMenu status|score` and
 server on this machine through the ordinary `Session.signIn`, with
 `ARC_DEV_EMAIL`/`ARC_DEV_PASSWORD` passed only as `SIMCTL_CHILD_…`
 variables on `xcrun simctl launch`; `-arcDevOpenShow <anime id>` then opens
-that Show over Home. `ArcShared.DevSignIn` is the gate: the base URL's host
+that Show over Home, and `-arcDevOpenPlayer <episode id>` opens that
+episode's player over it as a `.link` (never a Play press, never a demand);
+`-arcDevAutoplaySeconds <n>` (1–120) closes the player that many seconds
+after playback starts, so a look cannot run on to the completion threshold.
+Either player argument makes every player of that launch read-only
+(`DevSignIn.playerIsReadOnly` → `ReadOnlyPlayerSource`, DEBUG only): no
+progress report, demand, mark or un-mark leaves the app, logged once, so an
+automated open can only read the local server, which may hold a real MAL
+link. `ArcShared.DevSignIn` is the gate: the base URL's host
 must be exactly `localhost`, `127.0.0.1` or `::1` and both variables set,
 else nothing happens. Compiled out of Release. The build must be ad-hoc
 signed (`CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-`): an unsigned
@@ -1323,6 +1331,73 @@ post `/demand`. AirPlay: `AVRoutePickerView` and `allowsExternalPlayback`;
 while external the local overlay hides, the legible option stays selected
 so the receiver draws WebVTT, and `ProgressReporter` runs unchanged. No Now
 Playing info, no remote commands, no PiP.
+
+**Player as built (T6a; core only).** `ArcPlayback.PlayerModel`
+(`@MainActor @Observable`) runs `loading → waiting | refused | playing |
+notFound | offlineOnly | failed | closed` over a `PlayerSource` protocol
+(`APIPlayerSource`: `GET /api/episodes/{id}/play`, `POST /api/progress`,
+`POST /api/episodes/{id}/demand`, `POST|DELETE /api/episodes/{id}/watched`)
+and a `PlaybackEngine` protocol (`AVPlayerEngine`: `AVURLAsset` with the
+token as an `arc_session` cookie in `AVURLAssetHTTPCookiesKey`, never the
+shared jar; the media URL must start `/media/`; seeks report completion with
+a success flag; tests use a fake engine as asynchronous as AVPlayer — loads
+at 0 or the live edge, seeks completed by the test, `.playing` delivered
+later — and a manual clock).
+
+*Opening seek first.* Each loaded stream is an item of its own. Once it is
+ready the model seeks to where the viewer is (the resume, a stream rebuilt
+by Retry to the reporter's last position, or for a live stream 0, planned
+from the start and never from the edge AVPlayer opened at) and starts
+playback, and arms the reporter, only after that seek completed; until then
+`position` is the target and nothing the engine says about its playhead is
+read or reported. A failed opening seek plays and reports nothing: the
+stream is `failed`, with Retry. Close and leaving the app read the engine's
+playhead only from an item whose playback started; otherwise the reporter's
+last sample stands (never a 0 from a fresh item). A playback failure stops
+the reporter's timer.
+
+*Writes.* Progress reports, sent only by the ported `ProgressReporter` (10 s
+tick, pause, debounced seek, background, close; one at a time, in order, so
+a pause report is never overtaken by the tick before it). Leaving the app
+holds background time (`BackgroundTime`; the app's `AppBackgroundTime` is
+`UIApplication.beginBackgroundTask`, ended by the expiry handler or once the
+report chain drains). Mark/un-mark only from the Watched button (one request
+per press); a report the server answers `newly_completed` outside a rewatch
+pass turns the control to the un-mark, sending nothing. **Demand (FR-N3
+item 5):** `AppRoute.player` carries `opened: .playPress | .link`, with no
+default. Only the play controls build `.playPress` — Home's hero Play/Resume
+and its Continue-watching and Ready-to-watch cards, the Show header's Play and
+an episode row's Play, each a `NavigationLink` over a `PlayerTarget`;
+everything else (the DEBUG launch, a refusal's link to an open demand, any
+future widget or notification link) is a `.link`. A `.playPress` player
+demands once, on the answer to its opening read only, when that answer has
+no playlist, is not offline-only, has `pending` with `demanded` not true,
+and nothing is in flight, accepted or refused — the web's `waitingOnServer`
+rule — sharing the Fetch button's state, so a later press cannot double it;
+a refusal is said as the press's would be and never retried. A `.link`
+player, a poll, `retry` and the return to the foreground only read `/play`,
+and the waiting view's "Fetch it" press demands (once per press). Where it
+differs from the web: the web demands before reading `/play` when its
+navigation state says so, and on any answer during the open; the app reads
+first and asks only on the opening answer; the web has no link origin. The
+server's demand is an upsert per user and episode, so two players whose
+opening answers both predate either demand send one each and count once.
+The return to the foreground is a real trip to the background
+(`activityChanged`, as `HomeModel`); a stream that became ready off screen
+plays on the return. A 409 refusal shows the server's message and is not
+retried. Resume is the server's `resume_position` alone until the outbox
+(T7) keeps device positions (`DevicePositions`, no-op
+`NoDevicePositions`); a report that fails offline, 5xx, 401, 408 or 429
+goes to `OutboxHandoff` (no-op `NoOutbox` until T7, so it is dropped and,
+after three in a row, the web's "Progress isn’t being saved" notice shows).
+In T6a `DurationRule` returns the server's duration, the measured one, or 0
+like the web (a report is withheld at 0), external playback is off, the
+system draws the default legible option, and the transport is temporary
+(close, title, ±10 s, play/pause, scrubber, Watched); `CueLayout`,
+`PictureFit`, the countdown, AirPlay and the outbox come with T6b/T7.
+`PlayerTripwireTests` reads the sources to keep those writes, and the
+`.playPress` sites, where they are; on the Mac a source it cannot read is a
+failure.
 
 **Persistence** (replacing IndexedDB and OPFS). Codable JSON documents,
 each owned by one actor, written atomically, with a `schemaVersion`:
@@ -9504,3 +9579,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T5c review fixes, Writer) — **Show pick drawn over the latest answer; preview arguments gated** (§3 "iOS client (M23)": Show, Session and shell). `ShowModel.show` is built on every read from the current page plus the pick in flight (`writing`, observed), so progress and MAL sync follow reads during a write and a rollback alone redraws; no stored overlay. DEBUG screenshot arguments are parsed once by `ArcShared.PreviewLaunchOptions`: the screen options (`-arcPreviewShow…`, `-arcPreviewHome…`, `-arcPreviewAccountSheet`) do nothing unless `-arcPreviewSignedIn` puts the app on its fixture session, so they never act against a real server. A source tripwire test checks the Show views call `pickStatus`/`pickScore` only from a choice's Button.
 - 2026-12-26 (M23 real look, Writer) — **DEBUG dev sign-in for a local server** (§3 "iOS client (M23)": Show). `-arcDevSignIn` / `-arcDevOpenShow`, gated by `ArcShared.DevSignIn` to loopback hosts and env credentials, Release-free; used for the first look at Sign in, Home and Show against the local dev API (read-only).
 - 2026-12-26 (M23 real-look fixes, Writer) — **Home loads once at launch; Show's synopsis folds** (§3 "iOS client (M23)": Home, Show). The iPad's first real run loaded Home twice: the scene became active only ~7 s after the first load, and the view's "became active" refresh fired. `HomeModel` now owns the first load (`loadIfNeeded`) and the activation rule (`activityChanged`, `refreshesOnActivation`: after a real background since the last load began, or a page 60 s old). Show puts the actions and notes above the synopsis on every width and clamps it to four lines with More / Less; DEBUG preview `long`.
+- 2026-12-26 (M23 T6a, Writer) — **The player core is built** (§3 "iOS client (M23)": Player as built, Dev sign-in). New ArcKit target `ArcPlayback` (`PlayerModel`, `ProgressReporter`, `DurationRule`, `LiveWindow`, `ResumeRule`, `PendingRules`, `NextEpisodeRule`, `AVPlayerEngine`) and `Features/Player` in the app. Differs from the web on purpose: opening a not-ready episode never demands; only the "Fetch it" press does (FR-N3). Resume is server-only until the outbox exists; failed reports are handed to a no-op outbox; `DurationRule` may return 0 (web behaviour, report withheld) rather than "never 0"; external playback off until AirPlay. DEBUG `-arcDevOpenPlayer` / `-arcDevAutoplaySeconds` added under the dev sign-in gate.
+- 2026-12-26 (M23 T6a review fixes, Writer) — **The player demands on a Play press, as the spec says, and opens with the seek first** (§3 "iOS client (M23)": Player as built, Dev sign-in). Supersedes the line above on demand: `AppRoute.player` carries `opened: .playPress | .link`; a Play press's player demands once on its opening answer (FR-N3 item 5, the web's rule), a link only reads. Playback and reports start only after the opening seek lands (no live-edge or 0 report); close/background never read a fresh item's playhead; a failed stream stops the reporter; background time around the last report; the return is a real trip to the background; Watched follows a server-counted completion; one stream per answer. A dev launch with a player argument builds read-only players.

@@ -70,7 +70,7 @@ struct ShowPageRulesTests {
         let (model, sections) = await loaded(FRIEREN_DETAIL)
         #expect(sections.play?.label == "Play episode 2")
         #expect(sections.play?.needsFetching == true)
-        #expect(model.pressHeroPlay() == .player(episodeID: 9002, title: FRIEREN_DETAIL.title.preferred, number: 2))
+        #expect(model.pressHeroPlay() == PlayerTarget(episodeID: 9002, title: FRIEREN_DETAIL.title.preferred, number: 2))
     }
 
     @Test func fallsBackToTheFirstReadyEpisodeOnceEverythingAiredIsWatched() async {
@@ -94,7 +94,7 @@ struct ShowPageRulesTests {
         let (model, sections) = await loaded(FRIEREN_DETAIL)
         #expect(sections.episodes.map(\.action) == [.play, nil, nil, nil, nil, nil, nil])
         #expect(row(sections, 1).spokenTitle == "1. The Journey’s End")
-        #expect(model.pressPlay(episodeID: 9001) == .player(episodeID: 9001, title: FRIEREN_DETAIL.title.preferred, number: 1))
+        #expect(model.pressPlay(episodeID: 9001) == PlayerTarget(episodeID: 9001, title: FRIEREN_DETAIL.title.preferred, number: 1))
         #expect(model.pressPlay(episodeID: 9002) == nil)
     }
 
@@ -430,7 +430,7 @@ struct PlayOnDemandTests {
         let (model, sections) = await loaded(demandDetail())
         #expect(row(sections, 4).action == .fetchAndPlay)
         #expect(ShowEpisodeRules.playOnDemandHint == "Arc fetches it now; it plays as it downloads, or when the file is complete for a season pack.")
-        #expect(model.pressPlay(episodeID: 9004) == .player(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
+        #expect(model.pressPlay(episodeID: 9004) == PlayerTarget(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
     }
 
     @Test func unAiredRowIsInert() async {
@@ -464,8 +464,8 @@ struct PlayOnDemandTests {
         }
         let (model, sections) = await loaded(show)
         #expect(row(sections, 4).blocked == false)
-        #expect(row(sections, 4).route == .player(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
-        #expect(model.pressPlay(episodeID: 9004) == .player(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
+        #expect(row(sections, 4).player == PlayerTarget(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
+        #expect(model.pressPlay(episodeID: 9004) == PlayerTarget(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
     }
 
     @Test func pausedAndHeldOnlyStopARowThatStillHasToBeFetched() async {
@@ -486,12 +486,12 @@ struct PlayOnDemandTests {
         }
         let (model, sections) = await loaded(show)
         #expect(row(sections, 1).action == .play)
-        #expect(model.pressPlay(episodeID: 9001) == .player(episodeID: 9001, title: FRIEREN_DETAIL.title.preferred, number: 1))
+        #expect(model.pressPlay(episodeID: 9001) == PlayerTarget(episodeID: 9001, title: FRIEREN_DETAIL.title.preferred, number: 1))
     }
 
     @Test func theHeaderOffersANotReadyFirstUnwatchedEpisodeAndSaysARefusal() async {
         let (model, _) = await loaded(demandDetail())
-        #expect(model.pressHeroPlay() == .player(episodeID: 9002, title: FRIEREN_DETAIL.title.preferred, number: 2))
+        #expect(model.pressHeroPlay() == PlayerTarget(episodeID: 9002, title: FRIEREN_DETAIL.title.preferred, number: 2))
 
         let capped = demandDetail {
             $0.demand = Schemas.ShowDemandOut(max: 1, open: [], refusal: .init(code: "demand_cap", message: "cap"))

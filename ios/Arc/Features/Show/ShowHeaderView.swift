@@ -279,7 +279,7 @@ private struct HeaderPlayButton: View {
                 if play.blocked {
                     Button { _ = model.pressHeroPlay() } label: { label(play) }
                 } else {
-                    NavigationLink(value: play.route) { label(play) }
+                    NavigationLink(value: play.player.route(.playPress)) { label(play) }
                 }
             }
             .buttonStyle(ArcPrimaryButtonStyle(fullWidth: false))
@@ -331,7 +331,7 @@ struct RefusalNote: View {
                 .foregroundStyle(ArcColor.error)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(refusal.openDemands, id: \.episode_id) { open in
-                NavigationLink(value: AppRoute.player(episodeID: open.episode_id, title: open.title, number: open.number)) {
+                NavigationLink(value: AppRoute.player(episodeID: open.episode_id, title: open.title, number: open.number, opened: .link)) {
                     Text("\(open.title) · Episode \(open.number)")
                         .underline()
                         .foregroundStyle(ArcColor.text)

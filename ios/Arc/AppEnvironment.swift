@@ -2,6 +2,7 @@ import ArcAPI
 import ArcArtwork
 import ArcAuth
 import ArcHome
+import ArcPlayback
 import ArcShow
 import Foundation
 import ArcShared
@@ -17,6 +18,9 @@ struct AppServices {
     let homeSource: any HomeSource
     let showSource: any ShowSource
     let artwork: any ArtworkSource
+    /// The player's reads and writes; nil in the DEBUG screenshot launch,
+    /// which has no server to stream from.
+    var playerSource: (any PlayerSource)?
     /// The DEBUG screenshot launch: fixture data, a fixed clock, no network.
     var preview = false
 
@@ -53,6 +57,86 @@ struct AppServices {
         }
         #endif
         return ShowModel(animeID: animeID, title: title, source: showSource)
+    }
+
+    /// One player: its model over an AVPlayer engine. Each push of
+    /// `.player` gets its own; nil without a player source. `opened` is the
+    /// route's origin: only a Play press may demand (FR-N3 item 5).
+    @MainActor
+    func makePlayer(episodeID: Int, title: String?, number: Int?, opened: AppRoute.PlayerOrigin) -> PlayerBundle? {
+        guard let base = playerSource else { return nil }
+        let source = Self.devGated(base)
+        let engine = AVPlayerEngine()
+        let model = PlayerModel(
+            episodeID: episodeID, title: title, number: number, opened: Self.opening(opened),
+            source: source, engine: engine, clock: SystemPlaybackClock(),
+            backgroundTime: AppBackgroundTime.shared
+        )
+        return PlayerBundle(model: model, engine: engine)
+    }
+
+    /// The player's source: in a DEBUG dev launch that opens or times the
+    /// player, a read-only one (`DevSignIn.playerIsReadOnly`).
+    @MainActor
+    private static func devGated(_ base: any PlayerSource) -> any PlayerSource {
+        #if DEBUG
+        if DevLaunch.playerIsReadOnly { return ReadOnlyPlayerSource(base: base) }
+        #endif
+        return base
+    }
+
+    /// The route's origin, as the player takes it (one to one).
+    private static func opening(_ origin: AppRoute.PlayerOrigin) -> PlayerModel.Opening {
+        switch origin {
+        case .playPress: .playPress
+        case .link: .link
+        }
+    }
+}
+
+/// `UIApplication.beginBackgroundTask` for the player's last report when the
+/// app leaves the screen (FR-N3 items 3 and 6). Each grant is ended once:
+/// by the player when its report chain has drained, or by iOS's expiry
+/// handler, whichever comes first.
+@MainActor
+final class AppBackgroundTime: BackgroundTime {
+    static let shared = AppBackgroundTime()
+
+    private var open: [Int: UIBackgroundTaskIdentifier] = [:]
+    private var next = 0
+
+    func begin(name: String) -> BackgroundTimeToken? {
+        next += 1
+        let key = next
+        let id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            // Out of time: give it back now (the report may still land).
+            self?.finish(key)
+        }
+        guard id != .invalid else { return nil }
+        open[key] = id
+        return BackgroundTimeToken(key)
+    }
+
+    func end(_ token: BackgroundTimeToken) {
+        finish(token.raw)
+    }
+
+    private func finish(_ key: Int) {
+        guard let id = open.removeValue(forKey: key) else { return }
+        UIApplication.shared.endBackgroundTask(id)
+    }
+}
+
+/// A player's model and the AVPlayer engine it drives (the view needs the
+/// engine's `AVPlayer` for the picture).
+@MainActor
+final class PlayerBundle {
+    let model: PlayerModel
+    let engine: AVPlayerEngine
+
+    init(model: PlayerModel, engine: AVPlayerEngine) {
+        self.model = model
+        self.engine = engine
     }
 }
 
@@ -103,7 +187,8 @@ final class AppEnvironment {
             address: address,
             homeSource: APIHomeSource(client: client),
             showSource: APIShowSource(client: client),
-            artwork: ArtworkLoader(address: address, credentials: store)
+            artwork: ArtworkLoader(address: address, credentials: store),
+            playerSource: APIPlayerSource(client: client, credentials: store)
         )
         setup = .ready(session, address, services)
         sessionTask = Task { await session.run() }
@@ -126,6 +211,9 @@ final class AppEnvironment {
             return
         }
         DevLaunch.showRoute = dev.openShowID.map { .show(animeID: $0) }
+        DevLaunch.playerRoute = dev.playerRoute
+        DevLaunch.autoplaySeconds = dev.autoplaySeconds
+        DevLaunch.playerIsReadOnly = dev.playerIsReadOnly
         devSignInTask = Task {
             for await state in Observations({ session.state }) {
                 guard state != .launching else { continue }
@@ -148,6 +236,15 @@ final class AppEnvironment {
 enum DevLaunch {
     /// `-arcDevOpenShow <anime id>`: the Show route Home opens on.
     static var showRoute: AppRoute?
+    /// `-arcDevOpenPlayer <episode id>`: the Player route Home opens on (on
+    /// top of the show, if one is named too), a `.link`: never a demand.
+    static var playerRoute: AppRoute?
+    /// `-arcDevAutoplaySeconds <n>`: the player closes n seconds after
+    /// playback first starts.
+    static var autoplaySeconds: Int?
+    /// Either player argument was given: every player of this launch is
+    /// read-only (`ReadOnlyPlayerSource`).
+    static var playerIsReadOnly = false
 }
 #endif
 
