@@ -1,16 +1,30 @@
 import ArcShared
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The signed-in services, for destinations that build their own model
+    /// (set by the shell).
+    @Entry var services: AppServices?
+}
+
 /// The one place an `AppRoute` becomes a screen. Every tab's navigation stack
-/// uses it (`.appRoutes()`), so the tasks that build Show (T5c) and the
-/// Player (T6a) replace only the views named here.
+/// uses it (`.appRoutes()`), so the task that builds the Player (T6a)
+/// replaces only the view named here.
 struct RouteDestination: View {
     let route: AppRoute
+    @Environment(\.services) private var services
 
     var body: some View {
         switch route {
         case .show(let animeID, let title):
-            ShowPlaceholderView(animeID: animeID, title: title)
+            if let services {
+                ShowView(model: services.makeShowModel(animeID: animeID, title: title))
+            } else {
+                PlaceholderScreen(
+                    title: title ?? "Show", systemImage: "rectangle.stack", heading: title ?? "Show",
+                    message: "Sign in to see this show.", detail: "Show \(animeID)"
+                )
+            }
         case .player(let episodeID, let title, let number):
             PlayerPlaceholderView(episodeID: episodeID, title: title, number: number)
         }

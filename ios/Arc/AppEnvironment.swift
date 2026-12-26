@@ -2,7 +2,9 @@ import ArcAPI
 import ArcArtwork
 import ArcAuth
 import ArcHome
+import ArcShow
 import Foundation
+import ArcShared
 import UIKit
 import os
 
@@ -12,6 +14,7 @@ import os
 struct AppServices {
     let address: ServerAddress
     let homeSource: any HomeSource
+    let showSource: any ShowSource
     let artwork: any ArtworkSource
     /// The DEBUG screenshot launch: fixture data, a fixed clock, no network.
     var preview = false
@@ -34,6 +37,21 @@ struct AppServices {
         }
         #endif
         return HomeModel(source: homeSource, dismissals: FailureDismissals(userID: userID))
+    }
+
+    /// One show page's state; each push of `.show` gets its own.
+    @MainActor
+    func makeShowModel(animeID: Int, title: String?) -> ShowModel {
+        #if DEBUG
+        if preview {
+            // Fixture time and zone, so "Airs tonight" reads as on the day.
+            return ShowModel(
+                animeID: animeID, title: title, source: showSource,
+                now: { ShowFixtures.today }, timeZone: TimeZone(identifier: "UTC") ?? .current
+            )
+        }
+        #endif
+        return ShowModel(animeID: animeID, title: title, source: showSource)
     }
 }
 
@@ -78,6 +96,7 @@ final class AppEnvironment {
         let services = AppServices(
             address: address,
             homeSource: APIHomeSource(client: client),
+            showSource: APIShowSource(client: client),
             artwork: ArtworkLoader(address: address, credentials: store)
         )
         setup = .ready(session, address, services)
@@ -101,6 +120,11 @@ final class AppEnvironment {
 ///   (default `populated`), dated as on Saturday 26 Dec 2026; artwork is
 ///   drawn as placeholders and nothing is fetched.
 ///   `-arcPreviewHomeAnchor <continue|week|picks>` opens it scrolled there.
+/// - `-arcPreviewShow <airing|rewatch|error>` (with `-arcPreviewSignedIn`):
+///   opens a Show page from the fixtures in `ShowFixtures` on top of Home,
+///   dated as on Saturday 26 Dec 2026 in UTC; a list pick is answered
+///   locally. `-arcPreviewShowMenu <status|score>` opens that list menu;
+///   `-arcPreviewShowAnchor episodes` opens it scrolled to the episodes.
 @MainActor
 struct PreviewLaunch {
     let session: Session
@@ -123,10 +147,36 @@ struct PreviewLaunch {
         return PreviewHomeSource.Variant(rawValue: arguments[index + 1]) ?? .populated
     }
 
+    /// `-arcPreviewShow <variant>`: the fixture Show to open, if any.
+    static var showVariant: PreviewShowSource.Variant? {
+        argument("-arcPreviewShow").flatMap(PreviewShowSource.Variant.init(rawValue:))
+    }
+
+    /// `-arcPreviewShowMenu status|score`: the list menu to open.
+    static var showMenu: String? { argument("-arcPreviewShowMenu") }
+
+    /// `-arcPreviewShowAnchor episodes`: open the Show scrolled there.
+    static var showAnchor: String? { argument("-arcPreviewShowAnchor") }
+
+    /// The Show route the Home tab opens on, for `-arcPreviewShow`.
+    static var showRoute: AppRoute? {
+        showVariant.map { variant in
+            let source = PreviewShowSource(variant)
+            return .show(animeID: source.animeID, title: variant == .rewatch ? "Frieren: Beyond Journey's End" : "Dandadan")
+        }
+    }
+
+    private static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
     func services(address: ServerAddress) -> AppServices {
         AppServices(
             address: address,
             homeSource: PreviewHomeSource(Self.homeVariant),
+            showSource: PreviewShowSource(Self.showVariant ?? .airing),
             artwork: PlaceholderArtwork(),
             preview: true
         )

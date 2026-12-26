@@ -1,6 +1,7 @@
 import ArcAPI
 import ArcAuth
 import ArcHome
+import ArcShared
 import SwiftUI
 
 /// The app's tabs, in the plan's order (architecture §3 "iOS client (M23)",
@@ -51,6 +52,7 @@ struct ShellView: View {
     @State private var selection: AppTab = .home
     @State private var showsAccount = false
     @State private var home: HomeModel
+    @State private var homePath: [AppRoute] = []
 
     init(session: Session, account: Account, address: ServerAddress, services: AppServices) {
         self.session = session
@@ -58,12 +60,15 @@ struct ShellView: View {
         self.address = address
         self.services = services
         _home = State(initialValue: services.makeHomeModel(userID: account.userID))
+        #if DEBUG
+        _homePath = State(initialValue: PreviewLaunch.showRoute.map { [$0] } ?? [])
+        #endif
     }
 
     var body: some View {
         TabView(selection: $selection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
-                NavigationStack {
+                NavigationStack(path: $homePath) {
                     HomeView(model: home, address: address) { selection = $0 }
                         .appRoutes()
                         .toolbar {
@@ -83,6 +88,7 @@ struct ShellView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .environment(\.services, services)
         .sheet(isPresented: $showsAccount) {
             AccountSheet(session: session, account: account, address: address)
         }
