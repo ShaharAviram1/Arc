@@ -40,13 +40,17 @@ let package = Package(
                 .plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator"),
             ]
         ),
-        .target(name: "ArcAuth"),
+        .target(name: "ArcAuth", dependencies: ["ArcAPI"]),
         .target(name: "ArcPlayback"),
         .target(name: "ArcOffline"),
         .target(name: "ArcShared"),
 
-        .testTarget(name: "ArcAPITests", dependencies: ["ArcAPI"]),
-        .testTarget(name: "ArcAuthTests", dependencies: ["ArcAuth"]),
+        // Test helpers shared by the test targets (a stub URLProtocol); not
+        // part of the ArcKit product.
+        .target(name: "ArcTestSupport", dependencies: ["ArcAPI"], path: "Tests/ArcTestSupport"),
+
+        .testTarget(name: "ArcAPITests", dependencies: ["ArcAPI", "ArcTestSupport"]),
+        .testTarget(name: "ArcAuthTests", dependencies: ["ArcAuth", "ArcAPI", "ArcTestSupport"]),
         .testTarget(name: "ArcPlaybackTests", dependencies: ["ArcPlayback"]),
         .testTarget(name: "ArcOfflineTests", dependencies: ["ArcOffline"]),
         .testTarget(name: "ArcSharedTests", dependencies: ["ArcShared"]),
