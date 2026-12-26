@@ -471,18 +471,44 @@ struct KeychainTests {
     /// runner has no Keychain Sharing entitlement, so the app's shared group
     /// cannot be exercised here).
     @Test func roundTrip() throws {
-        let keychain = KeychainStore(service: "dev.atomworks.arc.tests.\(UUID().uuidString)", accessGroup: nil)
+        let service = "dev.atomworks.arc.tests.\(UUID().uuidString)"
+        let keychain = KeychainStore(service: service, accessGroup: nil)
         do {
             try keychain.write(Data("one".utf8), for: .credential)
         } catch where error.status == errSecMissingEntitlement {
-            withKnownIssue("the test runner has no Keychain entitlement on this platform") {
+            withKnownIssue("""
+                the test runner has no Keychain entitlement on this platform: this run proved \
+                nothing about the Keychain (round trip, accessibility, iCloud sync); the \
+                simulator run under make ios-test is the one that counts
+                """) {
                 throw error
             }
             return
         }
+        defer { try? keychain.delete(.credential) }
         #expect(try keychain.read(.credential) == Data("one".utf8))
         try keychain.write(Data("two".utf8), for: .credential)
         #expect(try keychain.read(.credential) == Data("two".utf8))
+
+        // The item as the Keychain holds it, found whether or not it syncs.
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: SecretKey.credential.rawValue,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var result: CFTypeRef?
+        #expect(SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess)
+        let items = try #require(result as? [[String: Any]])
+        #expect(items.count == 1)
+        let attributes = try #require(items.first)
+        #expect(attributes[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlock as String)
+        #expect(attributes[kSecAttrAccessible as String] as? String == KeychainStore.accessibility as String)
+        #expect((attributes[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue ?? false == false)
+
         #expect(try keychain.read(.deviceID) == nil)
         try keychain.delete(.credential)
         #expect(try keychain.read(.credential) == nil)

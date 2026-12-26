@@ -36,6 +36,9 @@ public final class KeychainStore: SecretStore {
     public let service: String
     public let accessGroup: String?
 
+    /// When the items can be read: the one place this is set.
+    static var accessibility: CFString { kSecAttrAccessibleAfterFirstUnlock }
+
     public init(service: String = "dev.atomworks.arc", accessGroup: String?) {
         self.service = service
         self.accessGroup = accessGroup
@@ -69,7 +72,7 @@ public final class KeychainStore: SecretStore {
     public func write(_ data: Data, for key: SecretKey) throws(SecretStoreError) {
         let attributes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            kSecAttrAccessible as String: Self.accessibility,
         ]
         let updated = SecItemUpdate(query(key) as CFDictionary, attributes as CFDictionary)
         switch updated {
