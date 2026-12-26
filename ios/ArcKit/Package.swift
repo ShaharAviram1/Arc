@@ -21,7 +21,7 @@ let package = Package(
     products: [
         .library(
             name: "ArcKit",
-            targets: ["ArcAPI", "ArcAuth", "ArcArtwork", "ArcHome", "ArcPlayback", "ArcOffline", "ArcShared"]
+            targets: ["ArcAPI", "ArcAuth", "ArcArtwork", "ArcHome", "ArcShow", "ArcPlayback", "ArcOffline", "ArcShared"]
         ),
     ],
     dependencies: [
@@ -51,6 +51,12 @@ let package = Package(
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
             ]
         ),
+        // Show (M23 T5c): the show page's model, its list writes, and the
+        // rules ported from the web Show page. Reuses ArcHome's API aliases.
+        .target(
+            name: "ArcShow",
+            dependencies: ["ArcAPI", "ArcHome", "ArcShared"]
+        ),
         .target(name: "ArcPlayback"),
         .target(name: "ArcOffline"),
         .target(name: "ArcShared"),
@@ -65,6 +71,10 @@ let package = Package(
         .testTarget(
             name: "ArcHomeTests",
             dependencies: ["ArcHome", "ArcAPI", "ArcAuth", "ArcShared", "ArcTestSupport"]
+        ),
+        .testTarget(
+            name: "ArcShowTests",
+            dependencies: ["ArcShow", "ArcHome", "ArcAPI", "ArcAuth", "ArcShared", "ArcTestSupport"]
         ),
         .testTarget(name: "ArcPlaybackTests", dependencies: ["ArcPlayback"]),
         .testTarget(name: "ArcOfflineTests", dependencies: ["ArcOffline"]),
