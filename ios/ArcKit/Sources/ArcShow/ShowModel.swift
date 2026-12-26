@@ -10,6 +10,11 @@ public struct PlayOffer: Sendable, Hashable {
     public var episodeID: Int
     public var number: Int
     public var needsFetching: Bool
+    /// The player's route.
+    public var route: AppRoute
+    /// The page already knows the server would refuse the fetch: the press
+    /// goes to `pressHeroPlay`, which says why, instead of the player.
+    public var blocked: Bool
 
     public var label: String { "Play episode \(number)" }
 }
@@ -34,6 +39,11 @@ public struct EpisodeRow: Sendable, Hashable, Identifiable {
     public var aired: Bool
     /// What Play does, or nil for a row with nothing to play.
     public var action: RowAction?
+    /// The player's route, when there is something to play.
+    public var route: AppRoute?
+    /// The page already knows the server would refuse the fetch: the press
+    /// goes to `pressPlay`, which says why, instead of the player.
+    public var blocked: Bool
     /// The episode the header offers: its Play is the teal one too.
     public var primary: Bool
     public var art: ArtChoice
@@ -317,7 +327,7 @@ public final class ShowModel {
             return nil
         }
         refused = nil
-        return .player(episodeID: episode.id, title: show.title.preferred, number: episode.number)
+        return route(show, episode)
     }
 
     /// The header's Play, the same way.
@@ -328,7 +338,11 @@ public final class ShowModel {
             return nil
         }
         refused = nil
-        return .player(episodeID: episode.id, title: show.title.preferred, number: episode.number)
+        return route(show, episode)
+    }
+
+    private func route(_ show: AnimeDetail, _ episode: EpisodeOut) -> AppRoute {
+        .player(episodeID: episode.id, title: show.title.preferred, number: episode.number)
     }
 
     private func openDemands(_ show: AnimeDetail, _ refusal: DemandRefusal) -> [OpenDemand] {
@@ -344,7 +358,8 @@ public final class ShowModel {
         let at = now()
         let offered = ShowEpisodeRules.playable(episodes)
         let rows = episodes.map { episode in
-            EpisodeRow(
+            let action = ShowEpisodeRules.rowAction(episode)
+            return EpisodeRow(
                 id: episode.id,
                 number: episode.number,
                 numberText: episode.number < 10 ? "0\(episode.number)" : String(episode.number),
@@ -357,7 +372,9 @@ public final class ShowModel {
                 problem: ShowEpisodeRules.problem(episode),
                 watched: episode.watched == true,
                 aired: episode.aired,
-                action: ShowEpisodeRules.rowAction(episode),
+                action: action,
+                route: action == nil ? nil : route(show, episode),
+                blocked: action == .fetchAndPlay && ShowEpisodeRules.refusal(show, episode) != nil,
                 primary: offered?.id == episode.id,
                 art: ShowHeaderRules.rowArt(show, episode),
                 refusal: refused?.episodeID == episode.id ? refused?.refusal : nil
@@ -375,7 +392,13 @@ public final class ShowModel {
             synopsis: show.synopsis.flatMap { $0.isEmpty ? nil : $0 },
             poster: ShowHeaderRules.keyVisual(show),
             backdrop: ShowHeaderRules.backdrop(show),
-            play: offered.map { PlayOffer(episodeID: $0.id, number: $0.number, needsFetching: $0.state != .ready) },
+            play: offered.map {
+                PlayOffer(
+                    episodeID: $0.id, number: $0.number, needsFetching: $0.state != .ready,
+                    route: route(show, $0),
+                    blocked: $0.state != .ready && ShowEpisodeRules.refusal(show, $0) != nil
+                )
+            },
             playRefusal: refused.flatMap { $0.episodeID == nil ? $0.refusal : nil },
             list: ListControls(
                 status: show.list_status,

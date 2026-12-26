@@ -449,6 +449,7 @@ struct PlayOnDemandTests {
         }
         let (model, _) = await loaded(show)
         #expect(model.pressPlay(episodeID: 9004) == nil)
+        #expect(model.sections?.episodes.first { $0.id == 9004 }?.blocked == true)
         let refusal = model.sections?.episodes.first { $0.id == 9004 }?.refusal
         #expect(refusal == Refusal(message: "You already have 1 episode on request.", openDemands: open))
     }
@@ -458,7 +459,9 @@ struct PlayOnDemandTests {
             $0.demand = Schemas.ShowDemandOut(max: 1, open: [], refusal: .init(code: "demand_cap", message: "You already have 1 episode on request."))
             $0.episodes![3].demanded = true
         }
-        let (model, _) = await loaded(show)
+        let (model, sections) = await loaded(show)
+        #expect(row(sections, 4).blocked == false)
+        #expect(row(sections, 4).route == .player(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
         #expect(model.pressPlay(episodeID: 9004) == .player(episodeID: 9004, title: FRIEREN_DETAIL.title.preferred, number: 4))
     }
 
@@ -490,7 +493,8 @@ struct PlayOnDemandTests {
         let capped = demandDetail {
             $0.demand = Schemas.ShowDemandOut(max: 1, open: [], refusal: .init(code: "demand_cap", message: "cap"))
         }
-        let (refusing, _) = await loaded(capped)
+        let (refusing, cappedSections) = await loaded(capped)
+        #expect(cappedSections.play?.blocked == true)
         #expect(refusing.pressHeroPlay() == nil)
         #expect(refusing.sections?.playRefusal?.message == "cap")
     }
