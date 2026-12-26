@@ -4,8 +4,8 @@ import SwiftUI
 
 /// The show's header (the web's `Hero`): the wide art (or the poster washed)
 /// behind a dark gradient, the crisp poster beside the title, the facts as
-/// chips and lines, then Play, the list status and the score, and the notes
-/// that explain them.
+/// chips and lines, then Play, the list status and the score, the notes
+/// that explain them, and last the synopsis, folded to four lines.
 struct ShowHeaderView: View {
     let sections: ShowSections
     let model: ShowModel
@@ -69,6 +69,7 @@ struct ShowHeaderView: View {
                 Text(sections.altTitles)
                     .font(ArcFont.ui(.callout))
                     .foregroundStyle(ArcColor.soft)
+                    .lineLimit(isWide ? nil : SynopsisFold.altTitleLines)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -92,19 +93,19 @@ struct ShowHeaderView: View {
                     .font(ArcFont.ui(.subheadline))
                     .foregroundStyle(ArcColor.soft)
             }
-            if let synopsis = sections.synopsis {
-                Text(synopsis)
-                    .font(ArcFont.ui(.callout))
-                    .foregroundStyle(ArcColor.soft)
-                    .lineSpacing(3)
-                    .frame(maxWidth: 640, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
 
+            // Play, the list controls and their notes come before the
+            // synopsis on every width: a real synopsis runs 15+ lines on an
+            // iPhone and would push them below the fold.
             actions
                 .padding(.top, ArcSpacing.xxs)
 
             notes
+
+            if let synopsis = sections.synopsis {
+                SynopsisView(text: synopsis)
+                    .padding(.top, ArcSpacing.xxs)
+            }
         }
     }
 
@@ -169,6 +170,75 @@ struct ShowHeaderView: View {
                 }
             }
         }
+    }
+}
+
+/// The synopsis, clamped to `SynopsisFold.collapsedLines` with More / Less
+/// when the clamp hides something. Open or closed lasts for this visit to the
+/// page; the text is never shortened, only clamped.
+private struct SynopsisView: View {
+    let text: String
+
+    @State private var expanded = false
+    @State private var fullHeight: CGFloat = 0
+    @State private var clampedHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var needsToggle: Bool {
+        SynopsisFold.needsToggle(fullHeight: fullHeight, clampedHeight: clampedHeight)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ArcSpacing.xxs) {
+            styled
+                .lineLimit(expanded ? nil : SynopsisFold.collapsedLines)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(alignment: .topLeading) { measures }
+            if needsToggle || expanded {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { expanded.toggle() }
+                } label: {
+                    Text(SynopsisFold.toggleTitle(expanded: expanded))
+                        .font(ArcFont.ui(.callout, weight: .semibold))
+                        .foregroundStyle(ArcColor.text)
+                        .frame(minHeight: ArcMetrics.minTouch, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SynopsisFold.toggleAccessibilityLabel(expanded: expanded))
+            }
+        }
+        .frame(maxWidth: 640, alignment: .leading)
+        #if DEBUG
+        .onAppear {
+            // Screenshot launches can open the synopsis (with -arcPreviewSignedIn).
+            if ProcessInfo.processInfo.arguments.contains("-arcPreviewSynopsisOpen") { expanded = true }
+        }
+        #endif
+    }
+
+    private var styled: some View {
+        Text(text)
+            .font(ArcFont.ui(.callout))
+            .foregroundStyle(ArcColor.soft)
+            .lineSpacing(3)
+    }
+
+    /// The text's full and clamped heights at this width, measured out of
+    /// sight: whether the clamp hides anything depends on the width and the
+    /// reader's text size.
+    private var measures: some View {
+        ZStack(alignment: .topLeading) {
+            styled
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { fullHeight = $0 }
+            styled
+                .lineLimit(SynopsisFold.collapsedLines)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { clampedHeight = $0 }
+        }
+        .hidden()
+        .accessibilityHidden(true)
     }
 }
 

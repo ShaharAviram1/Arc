@@ -514,3 +514,30 @@ struct PlayOnDemandTests {
         #expect(none.rewatchNote == nil)
     }
 }
+
+@Suite("Synopsis fold")
+struct SynopsisFoldTests {
+    @Test func offersTheToggleOnlyWhenTheClampHidesText() {
+        // Four lines of 20 pt: a synopsis that fits shows no toggle.
+        #expect(!SynopsisFold.needsToggle(fullHeight: 60, clampedHeight: 60))
+        #expect(!SynopsisFold.needsToggle(fullHeight: 80.4, clampedHeight: 80))
+        #expect(SynopsisFold.needsToggle(fullHeight: 100, clampedHeight: 80))
+        #expect(SynopsisFold.collapsedLines == 4)
+        #expect(SynopsisFold.altTitleLines == 2)
+    }
+
+    @Test func saysWhatTheToggleDoes() {
+        #expect(SynopsisFold.toggleTitle(expanded: false) == "More")
+        #expect(SynopsisFold.toggleTitle(expanded: true) == "Less")
+        #expect(SynopsisFold.toggleAccessibilityLabel(expanded: false) == "Show the whole synopsis")
+        #expect(SynopsisFold.toggleAccessibilityLabel(expanded: true) == "Show less of the synopsis")
+    }
+
+    @Test func theLongPreviewKeepsItsWholeSynopsis() async throws {
+        let show = try await PreviewShowSource(.long).show(13)
+        let synopsis = try #require(show.synopsis)
+        #expect(synopsis.hasPrefix("Momo Ayase"))
+        #expect(synopsis.hasSuffix("(Source: MAL Rewrite)"))
+        #expect(ShowHeaderRules.altTitles(show).contains(" · "))
+    }
+}
