@@ -22,10 +22,11 @@ import os
 /// next episode — as a link, which reads `/play` and never demands.
 ///
 /// **Disappearing without a pop** (an iPad sidebar tab, anything pushed
-/// over it) hides the player: paused, the last position out, no countdown;
-/// coming back shows it again. A next episode decided while the screen was
-/// away is built when it is back, and nothing is ever built after the
-/// screen was dismissed.
+/// over it) hides the player: paused, the last position out, no countdown,
+/// no polling; coming back shows it again. Both happen synchronously in the
+/// session's call, so these handlers may land in any order. A next episode
+/// tapped while the screen was away is built when it is back (an automatic
+/// one never is), and nothing is ever built after the screen was dismissed.
 struct PlayerScreen: View {
     let episodeID: Int
     let title: String?

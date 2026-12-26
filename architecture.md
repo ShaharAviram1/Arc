@@ -1453,14 +1453,21 @@ every player through the injected factory (the app's goes through
 `AppServices.makePlayer`, so DEBUG dev launches stay read-only): the
 route's own origin once, every other player `.link`. A disappearance that
 is not a dismissal hides the player (`screenHidden`: paused, one flush, no
-countdown; resumed on return), never closes or rebuilds it, so a Play
-press's demand survives. On a hand-off it waits for the finished player's
-reports (`drained()`), declines an automatic advance unless
-`mayAdvanceAutomatically` still holds (on screen, end report answered,
-pass not ended, next still ready), closes, drains again, and builds the
-next player only while visible (else when the screen is back); after
-`end()` nothing is built or opened again. A player built while the app is
-in the background starts backgrounded. While a user seek is in flight the
+countdown, no polling; resumed on return by `screenShown`), never closes or
+rebuilds it, so a Play press's demand survives. Hide and show are
+synchronous: the model's flag flips in the same call as the session's
+`onScreen`, and the only deferred part of a return is one `/play` re-read
+that checks again when it runs; a stream that became ready while hidden is
+loaded only on the return, and an end event for a hidden player is
+ignored. On a hand-off it waits for the finished player's reports
+(`drained()`); an automatic advance goes ahead only while `onScreen` and
+`mayAdvanceAutomatically` (end report answered, pass not ended, next still
+ready) hold, and then closes the finished player and builds the next in one
+synchronous step (never stored for later), else it is declined and the
+finished player stays open with its Next; a tap's next is built while
+visible, else as a link when the screen is back. After `end()` nothing is
+built or opened again. A player built while the app is in the background
+starts backgrounded. While a user seek is in flight the
 model reads neither `.time` nor the playhead (AVPlayer reports the target
 early); `AVPlayerEngine` gives each item its own cue receiver and the model
 draws cues only from the current, ready item. Unlike the web, the card's
@@ -9652,3 +9659,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T6a review fixes, Writer) — **The player demands on a Play press, as the spec says, and opens with the seek first** (§3 "iOS client (M23)": Player as built, Dev sign-in). Supersedes the line above on demand: `AppRoute.player` carries `opened: .playPress | .link`; a Play press's player demands once on its opening answer (FR-N3 item 5, the web's rule), a link only reads. Playback and reports start only after the opening seek lands (no live-edge or 0 report); close/background never read a fresh item's playhead; a failed stream stops the reporter; background time around the last report; the return is a real trip to the background; Watched follows a server-counted completion; one stream per answer. A dev launch with a player argument builds read-only players.
 - 2026-12-26 (M23 T6b, Writer) — **The player's chrome, Arc-drawn subtitles above it, and the countdown** (§3 "iOS client (M23)": Player chrome as built). Legible output with rendering suppressed feeds `CueLayout`/`SubtitleOverlay`; `PictureFit` for burned-in pictures; `EndCardRule` + a countdown that opens only a ready next episode as a `.link`; Skip 1:25, speed (not stored), CC remembered per account. Differs from the web on purpose: the end card's Next on a fetchable episode opens the waiting player instead of demanding; Next season is offered only where no list touch is needed. Carried T6a review fixes: a late demand answer acts only while waiting; `flush` cancels a settling seek.
 - 2026-12-26 (M23 T6b review fixes, Writer) — **The player screen gets a tested coordinator, and the chrome's layout rules are fixed** (§3 "iOS client (M23)": Player chrome as built). `PlayerSession` owns the current player, visibility and scene activity: next players are built only while the screen is visible and never after a dismissal, an automatic advance waits for the end report's answer and is declined if the pass ended, the report failed or the screen left, a disappearance hides instead of closing (the rebuild path is gone), and a player born in the background starts backgrounded; the countdown never runs off the screen; a tick during a seek in flight reports the landed position; stale cues are dropped per item. Layout rules, as pure functions with tests over five screens and two aspects: the centre transport keeps 8 pt clear of the top bar, a one-line sign band, the bar, the bottom cue stack's two-line band and a burned-in picture's bottom **22 %** band; cues keep clear of the transport, the close button and the end card; the end card (`EndCardLayout`) never meets the burned-in band and hides the transport while it shows.
+- 2026-12-26 (M23 T6b second review, Writer) — **Hiding and showing the player are synchronous** (§3 "iOS client (M23)": Player chrome as built). The return no longer runs as a queued task that a hide could overtake (a hidden player could play, report and complete); a hidden player stops both polls and loads a ready stream only on the return (one re-read); an automatic advance is decided on screen and made in one synchronous step, never stored; an end event for a hidden player sends nothing.
