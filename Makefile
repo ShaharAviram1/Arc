@@ -31,7 +31,7 @@ COMPOSE_ANY := COMPOSE_PROFILES=vpn,novpn docker compose --env-file .env -f depl
 LOAD_ENV := set -a; if [ -f .env ]; then . ./.env; fi; set +a; case "$${DATA_DIR:-}" in ""|/*) ;; *) export DATA_DIR="$$PWD/$${DATA_DIR\#./}";; esac;
 
 .PHONY: help dev dev-db test lint fmt migrate revision up down logs ps clean \
-	backup backups restore ios-test
+	backup backups restore ios-test ios-openapi
 
 help:
 	@echo "Arc — make targets"
@@ -48,6 +48,7 @@ help:
 	@echo "  make backups  list the dumps in the backups volume"
 	@echo "  make restore file=<name.sql.gz> [db=<database>]   put one back"
 	@echo "  make ios-test ArcKit tests + unsigned Arc build on an iOS simulator (needs Xcode)"
+	@echo "  make ios-openapi Export the server OpenAPI schema to ios/openapi.json"
 
 # --- Development ------------------------------------------------------------
 
@@ -177,3 +178,8 @@ restore:
 clean:
 	rm -rf server/.pytest_cache server/.mypy_cache server/.ruff_cache
 	find server -name '__pycache__' -type d -prune -exec rm -rf {} +
+
+# Regenerate ios/openapi.json from the app's schema; server/tests/test_openapi_snapshot.py
+# fails when it is stale. Commit the result.
+ios-openapi:
+	cd server && uv run python scripts/export_openapi.py
