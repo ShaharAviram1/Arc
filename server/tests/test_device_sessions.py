@@ -257,13 +257,35 @@ async def test_a_password_with_a_tab_still_signs_in(
     await login(api_client, USER_EMAIL, "tab\tpassword")
 
 
-async def test_json_nested_too_deep_is_the_json_invalid_422(api_client: AsyncClient) -> None:
-    """``json.loads`` raises ``RecursionError`` here, which used to escape as a 500."""
+async def test_json_nested_too_deep_is_a_422_never_a_500(api_client: AsyncClient) -> None:
+    """Whether ``json.loads`` gives up on this depth (``RecursionError``) depends on
+    the interpreter build: macOS raises, the Linux CI image decodes it. Either way
+    the answer is a 422 that echoes nothing: ``json_invalid`` where the decoder gave
+    up, ``model_type`` where it produced a list."""
     deep = "[" * 100_000 + "]" * 100_000
     for path in ("/api/auth/token", "/api/auth/login"):
         response = await api_client.post(
             path, content=deep, headers={"Content-Type": "application/json"}
         )
+        assert response.status_code == 422, path
+        detail = response.json()["detail"]
+        assert [e["type"] for e in detail] in (["json_invalid"], ["model_type"]), path
+        assert all("input" not in e for e in detail), path
+
+
+async def test_a_recursion_error_while_decoding_is_the_json_invalid_422(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The decoder giving up used to escape as a 500 (M23 review). Forced here, so
+    the catch is proven on every platform."""
+    from starlette.requests import Request
+
+    async def too_deep(self: Request) -> object:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(Request, "json", too_deep)
+    for path in ("/api/auth/token", "/api/auth/login"):
+        response = await api_client.post(path, json={"email": USER_EMAIL})
         assert response.status_code == 422, path
         assert [e["type"] for e in response.json()["detail"]] == ["json_invalid"]
 
