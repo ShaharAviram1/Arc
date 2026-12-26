@@ -2731,10 +2731,34 @@ its own worktree, each server Writer with its own test database;
       re-read the page after a failed write; a write can outlive its
       screen (per-show in-flight guard). **Open, the owner's call:** a
       confirmation on "Not on list"; the dormant note's wording.
-- [ ] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
+- [x] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
       writes + acquisition**; Validator) (FR-N3, FR-S3/S4, FR-A14). Ported
       ProgressReporter, the live `expected_duration` rule, a demand only on
       an explicit press, outbox handoff, rewatch messages.
+      Verified by the orchestrator 2026-12-26: Reviewer (MAL writes +
+      acquisition) found no confirmed blocker and two real risks — a
+      still-downloading stream's first report could carry the live edge
+      (an unearned completion), and close right after Retry could report
+      position 0 — plus the demand rule built stricter than FR-N3 item 5.
+      All fixed test-first by a fresh Writer: playback and reporting start
+      only after the opening seek lands; state is per loaded item;
+      background time around the last report; DEBUG dev launches are
+      read-only; a Play press demands once on the opening answer, any
+      other opening shows Fetch. The test engine was made as asynchronous
+      as AVPlayer, which exposed 13 failing tests and two more bugs.
+      Second review of the fixes: no blockers, no should-fixes. My own
+      `make ios-test` on the merge passed (146 playback tests among the
+      suites). Real look before the fixes: one already-completed episode
+      played 40 s on iPhone and iPad simulators against the local server;
+      only progress reports written; no MAL log row, want, demand or job.
+      **Not proven:** the real AVPlayer engine's opening-seek handling and
+      the background-time request after the fixes (no real run yet); a
+      live stream, text subtitles, the waiting and refusal views against a
+      server, mark watched against a server, a device. **Carried into
+      T6b:** a late demand answer must not replace a playing player;
+      cancel the seek timer on the final flush; the PlayerSource comment;
+      a closed player after a stray disappear. **For T8/T9:** skip the
+      automatic demand when the device holds a copy.
 - [ ] **T6b — Player chrome, subtitles above the controls, countdown** (L,
       Validator; the owner's device check) (FR-N3, FR-S11, FR-S5).
       CueLayout, PictureFit, CC, countdown only to ready, Skip 1:25, the
