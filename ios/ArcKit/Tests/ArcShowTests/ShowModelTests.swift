@@ -27,18 +27,36 @@ let listPath = "/api/list/13"
 final class ShowServer: Sendable {
     final class Table: Sendable {
         let replies: Mutex<[String: StubServer.Reply]>
+        let gets = Mutex(0)
         init(_ replies: [String: StubServer.Reply]) { self.replies = Mutex(replies) }
+    }
+
+    /// Holds the `get`-th GET (counted from 1) at `gate`, then answers it
+    /// with `reply`, whatever the table says by then: a read that was
+    /// already on its way.
+    struct Hold: Sendable {
+        let get: Int
+        let gate: Gate
+        let reply: StubServer.Reply
     }
 
     let table: Table
     let server: StubServer
 
-    init(_ answers: [String: StubServer.Reply] = [:], gate: Gate? = nil) {
+    /// - Parameter gate: holds every write (PUT, DELETE) until opened.
+    init(_ answers: [String: StubServer.Reply] = [:], gate: Gate? = nil, hold: Hold? = nil) {
         let table = Table(ShowServer.defaults.merging(answers) { $1 })
         self.table = table
         server = StubServer { request, _ in
             let key = "\(request.httpMethod ?? "") \(request.url?.path() ?? "")"
             if key.hasPrefix("PUT") || key.hasPrefix("DELETE") { gate?.pass() }
+            if key.hasPrefix("GET"), let hold {
+                let count = table.gets.withLock { $0 += 1; return $0 }
+                if count == hold.get {
+                    hold.gate.pass()
+                    return hold.reply
+                }
+            }
             return table.replies.withLock { $0[key] } ?? StubServer.Reply.json(404, #"{"detail":"Not Found"}"#)
         }
     }

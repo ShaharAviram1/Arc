@@ -142,15 +142,14 @@ public final class ShowModel {
     /// The last good answer from the server.
     public private(set) var page: AnimeDetail?
     public private(set) var isRefreshing = false
-    /// The pick in flight, if any.
+    /// The pick in flight, if any. While it is set, `show` draws it over
+    /// the latest answer (observed, so a rollback redraws by itself).
     public private(set) var writing: ListChange?
     public private(set) var writeError: String?
     public private(set) var openMenu: ListMenu?
     /// The press the server's refusal was said for (nil: the header's Play).
     public private(set) var refused: (episodeID: Int?, refusal: Refusal)?
 
-    /// The optimistic list entry while a pick is in flight.
-    @ObservationIgnored private var overlay: (status: ListStatus?, entry: ListEntryOut?)?
     @ObservationIgnored private let source: any ShowSource
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let timeZone: TimeZone
@@ -183,13 +182,13 @@ public final class ShowModel {
 
     // MARK: Reading
 
-    /// The show as drawn: the last answer with the pick in flight applied.
+    /// The show as drawn: the latest answer with the pick in flight applied
+    /// to it. Built on every read from the current `page`, so the fields a
+    /// pick does not touch (progress, MAL sync, episodes) keep following
+    /// answers that land during the write; only the picked field is held.
     public var show: AnimeDetail? {
         guard var show = page else { return nil }
-        if let overlay {
-            show.list_status = overlay.status
-            show.list_entry = overlay.entry
-        }
+        if let writing { apply(writing, to: &show) }
         return show
     }
 
@@ -263,44 +262,43 @@ public final class ShowModel {
         guard let change, writing == nil, page != nil else { return }
         writing = change
         writeError = nil
-        overlay = optimistic(change)
         do {
             let entry = try await source.write(change, animeID: animeID)
-            settle(change, entry)
-            writing = nil
+            settle(entry)
             // The show-page-only fields (`mal_sync`, dormant, waiting) are
             // the server's to compute: read the page again (a GET).
             await refresh()
         } catch {
-            overlay = nil
+            // Rollback: `show` is the latest answer again.
             writing = nil
             writeError = ListRules.errorMessage(error)
         }
     }
 
-    /// The entry as it will be if the pick sticks.
-    private func optimistic(_ change: ListChange) -> (status: ListStatus?, entry: ListEntryOut?) {
-        let current = page?.list_entry
+    /// The pick in flight, drawn over `show`: only the field it changes.
+    private func apply(_ change: ListChange, to show: inout AnimeDetail) {
         switch change {
         case .remove:
-            return (nil, nil)
+            show.list_status = nil
+            show.list_entry = nil
         case .status(let status):
-            var entry = current ?? ListEntryOut(anime_id: animeID, progress: 0, status: status, updated_at: now())
+            var entry = show.list_entry ?? ListEntryOut(anime_id: animeID, progress: 0, status: status, updated_at: now())
             entry.status = status
-            return (status, entry)
+            show.list_entry = entry
+            show.list_status = status
         case .score(let value):
-            var entry = current
-            entry?.score = value.number
-            return (page?.list_status, entry)
+            show.list_entry?.score = value.number
         }
     }
 
     /// The pick stuck: the answer replaces the entry (keeping the sync state
-    /// the answer does not carry, as the web does), and any read that was
-    /// already on its way is ignored.
-    private func settle(_ change: ListChange, _ entry: ListEntryOut?) {
+    /// the answer does not carry, as the web does), the pick is no longer in
+    /// flight, and any read that was already on its way is ignored (the
+    /// read `perform` starts next bumps the generation too; this one keeps
+    /// the guard here should that read ever move).
+    private func settle(_ entry: ListEntryOut?) {
         generation += 1
-        overlay = nil
+        writing = nil
         guard var show = page else { return }
         if var entry {
             entry.mal_sync = entry.mal_sync ?? show.list_entry?.mal_sync
