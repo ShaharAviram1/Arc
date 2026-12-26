@@ -7,7 +7,7 @@
 /// on a fake session with fixture data and no network. Without one, the
 /// parser returns nil and the app runs against its real server untouched,
 /// whatever else was passed. The screen options (`-arcPreviewAccountSheet`,
-/// `-arcPreviewHome…`, `-arcPreviewShow…`) need the signed-in fixture
+/// `-arcPreviewHome…`, `-arcPreviewShow…`, `-arcPreviewPlayer`) need the signed-in fixture
 /// session and are ignored with any other.
 public struct PreviewLaunchOptions: Sendable, Hashable {
     public enum Mode: Sendable, Hashable {
@@ -27,6 +27,8 @@ public struct PreviewLaunchOptions: Sendable, Hashable {
     public var showMenu: String?
     /// `-arcPreviewShowAnchor <anchor>`
     public var showAnchor: String?
+    /// `-arcPreviewPlayer <variant>`
+    public var player: String?
 
     public init?(arguments: [String]) {
         if arguments.contains("-arcPreviewSignedIn") {
@@ -52,6 +54,7 @@ public struct PreviewLaunchOptions: Sendable, Hashable {
         show = value("-arcPreviewShow")
         showMenu = value("-arcPreviewShowMenu")
         showAnchor = value("-arcPreviewShowAnchor")
+        player = value("-arcPreviewPlayer")
     }
 }
 #endif
