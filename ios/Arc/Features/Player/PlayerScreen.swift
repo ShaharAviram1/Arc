@@ -9,25 +9,23 @@ import os
 /// The player's screen (spec FR-N3; `AppRoute.player`): full screen and
 /// black, in portrait and landscape, with Arc's own chrome (T6b).
 ///
-/// Every route that opens the player lands here, and the screen's only call
-/// on appearing is `PlayerModel.open()`, which reads `/play`. An episode the
-/// server lacks shows the waiting view; it is demanded once if the route was
-/// a Play press (`opened: .playPress`), and otherwise only by the waiting
-/// view's Fetch button (FR-A14, FR-N3 item 5). Leaving the app pauses
-/// (FR-N3 item 6); closing sends the last unsaved position.
+/// A thin view over `PlayerSession` (ArcPlayback), which decides when a
+/// player is built, opened, hidden, shown, advanced and ended, and is
+/// tested there. The view reports four things: appearing, disappearing,
+/// the scene's activity, and its dismissals (the ✕, Back to the show, and
+/// — through the session's teardown — a pop).
 ///
-/// **Moving on.** When the player hands over a next episode (the countdown,
-/// or the end card's button), the screen waits for the finished player's
-/// last report to be answered, then builds the next player **as a link** —
-/// never a Play press, so it can never demand (FR-N3 items 4 and 5) — in
-/// place, with no push.
+/// Players are built only through the session's factory below, and only
+/// through `AppServices.makePlayer` (which, in a DEBUG dev launch, builds
+/// read-only players): the route's own player with the route's origin
+/// (only a Play press may demand, FR-N3 item 5), every other one — the
+/// next episode — as a link, which reads `/play` and never demands.
 ///
-/// **Disappearing without a pop.** Anything that takes the screen away
-/// while it stays on the navigation stack (on the iPad, a sidebar tab;
-/// anything pushed over it) closes the player as leaving does — the last
-/// position goes out, the stream is let go. Coming back rebuilds a fresh
-/// player for the same episode, as a link: never a dead screen, and never a
-/// second demand.
+/// **Disappearing without a pop** (an iPad sidebar tab, anything pushed
+/// over it) hides the player: paused, the last position out, no countdown;
+/// coming back shows it again. A next episode decided while the screen was
+/// away is built when it is back, and nothing is ever built after the
+/// screen was dismissed.
 struct PlayerScreen: View {
     let episodeID: Int
     let title: String?
@@ -38,7 +36,7 @@ struct PlayerScreen: View {
     @Environment(\.accountID) private var accountID
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @State private var bundle: PlayerBundle?
+    @State private var session: PlayerSession<PlayerBundle>?
     #if DEBUG
     @State private var devStopArmed = false
     #endif
@@ -46,10 +44,9 @@ struct PlayerScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let bundle {
+            if let bundle = session?.current {
                 PlayerContent(model: bundle.model, bundle: bundle, close: close)
-                    // A new player (the next episode, a rebuild) starts with
-                    // fresh chrome.
+                    // A new player (the next episode) starts with fresh chrome.
                     .id(ObjectIdentifier(bundle.model))
             } else if services?.canPlay != true {
                 Text("The player needs a signed-in server.")
@@ -71,69 +68,41 @@ struct PlayerScreen: View {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
             }
             #endif
-            if let existing = bundle {
-                // Back after a disappearance that closed it: a new player
-                // for the same episode, as a link.
-                guard existing.model.phase == .closed, existing.model.nextPlayer == nil else { return }
-                rebuild(existing.model)
-                return
-            }
-            guard let made = services?.makePlayer(
-                episodeID: episodeID, title: title, number: number, opened: opened, userID: accountID)
-            else { return }
-            bundle = made
-            // Reads `/play` once (`open` ignores a second call); only a Play
-            // press's route may demand on its answer.
-            Task { await made.model.open() }
+            if session == nil { session = makeSession() }
+            session?.appear()
         }
         .onDisappear {
-            bundle?.model.close()
+            session?.disappear()
         }
-        .onChange(of: bundle?.model.nextPlayer) { _, next in
-            guard let next, let finished = bundle?.model else { return }
-            moveOn(from: finished, to: next)
-        }
-        // The model decides what a change means (the return passes through
-        // inactive, so it tracks the trip to the background itself).
         .onChange(of: scenePhase) { old, new in
-            guard let model = bundle?.model else { return }
-            let from = Self.activity(old), to = Self.activity(new)
-            Task { await model.activityChanged(from: from, to: to) }
+            session?.activityChanged(from: Self.activity(old), to: Self.activity(new))
         }
         #if DEBUG
-        .onChange(of: bundle?.model.isPlaying == true) { _, playing in
+        .onChange(of: session?.current?.model.isPlaying == true) { _, playing in
             armDevStop(playing: playing)
         }
         #endif
     }
 
+    /// A dismissal: the session ends (the player closes, nothing is built
+    /// again), then the screen goes.
     private func close() {
-        bundle?.model.close()
+        session?.end()
         dismiss()
     }
 
-    /// The next episode, once the finished player's reports are answered:
-    /// built as a link (`next.opened` is always `.link`), so it reads
-    /// `/play` and never demands.
-    private func moveOn(from finished: PlayerModel, to next: PlayerModel.NextPlayer) {
-        Task { @MainActor in
-            await finished.drained()
-            guard bundle?.model === finished,
-                  let made = services?.makePlayer(
-                    episodeID: next.episodeID, title: next.title, number: next.number, opened: .link, userID: accountID)
-            else { return }
-            bundle = made
-            await made.model.open()
+    /// The session over this route, building through the app's services.
+    private func makeSession() -> PlayerSession<PlayerBundle>? {
+        guard let services, services.canPlay else { return nil }
+        let episodeID = episodeID, title = title, number = number, opened = opened, accountID = accountID
+        return PlayerSession(activity: Self.activity(scenePhase)) { build in
+            switch build {
+            case .route:
+                services.makePlayer(episodeID: episodeID, title: title, number: number, opened: opened, userID: accountID)
+            case .link(let id, let name, let n):
+                services.makePlayer(episodeID: id, title: name, number: n, opened: .link, userID: accountID)
+            }
         }
-    }
-
-    /// The same episode again after the screen came back, as a link.
-    private func rebuild(_ closed: PlayerModel) {
-        guard let made = services?.makePlayer(
-            episodeID: closed.episodeID, title: closed.title, number: nil, opened: .link, userID: accountID)
-        else { return }
-        bundle = made
-        Task { await made.model.open() }
     }
 
     private static func activity(_ phase: ScenePhase) -> PlayerModel.Activity {
@@ -152,7 +121,7 @@ struct PlayerScreen: View {
     private func armDevStop(playing: Bool) {
         guard playing, !devStopArmed, let seconds = DevLaunch.autoplaySeconds else { return }
         devStopArmed = true
-        if let model = bundle?.model {
+        if let model = session?.current?.model {
             // The real look's evidence: where playback began, against the
             // server's resume position.
             Logger(subsystem: "dev.atomworks.arc", category: "player").notice(

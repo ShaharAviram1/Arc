@@ -161,7 +161,7 @@ final class AppBackgroundTime: BackgroundTime {
 /// A player's model, the engine it drives, and the `AVPlayer` the picture
 /// shows (nil only in the DEBUG screenshot launch, which draws a stand-in).
 @MainActor
-final class PlayerBundle {
+final class PlayerBundle: PlayerHandle {
     let model: PlayerModel
     let engine: any PlaybackEngine
     let player: AVPlayer?
