@@ -204,14 +204,15 @@ public final class Gate: Sendable {
         (arrivals, arrival) = AsyncStream.makeStream()
     }
 
-    /// In a handler: announce the request and wait (at most 10 s) to be let go.
+    /// In a handler: announce the request and wait to be let go (at most 120 s, so
+    /// a slow runner cannot release a held request before the test does).
     public func pass() {
         arrival.yield()
-        _ = opened.wait(timeout: .now() + 10)
+        _ = opened.wait(timeout: .now() + 120)
     }
 
     /// Waits until a request is held at the gate.
-    public func arrived(within seconds: Double = 5) async throws {
+    public func arrived(within seconds: Double = 60) async throws {
         try await withTimeout(seconds) { [arrivals] in
             for await _ in arrivals { return }
         }
