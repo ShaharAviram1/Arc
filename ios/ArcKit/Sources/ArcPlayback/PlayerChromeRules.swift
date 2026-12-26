@@ -22,6 +22,13 @@ public enum ChromeRule {
     public static func held(scrubbing: Bool, endCard: Bool, progressWarning: Bool, menuOpen: Bool, voiceOver: Bool) -> Bool {
         scrubbing || endCard || progressWarning || menuOpen || voiceOver
     }
+
+    /// The centre transport shows with the chrome, except while the end
+    /// card is up: the card has its own actions and must not sit on it
+    /// (M23 T6b review fixes, L1).
+    public static func transportShown(chromeShown: Bool, endCard: Bool) -> Bool {
+        chromeShown && !endCard
+    }
 }
 
 /// "Skip 1:25" (M22, the orchestrator's call on decision 7): Arc has no

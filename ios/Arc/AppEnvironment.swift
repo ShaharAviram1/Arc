@@ -304,7 +304,7 @@ enum DevLaunch {
 ///   dated as on Saturday 26 Dec 2026 in UTC; a list pick is answered
 ///   locally. `-arcPreviewShowMenu <status|score>` opens that list menu;
 ///   `-arcPreviewShowAnchor episodes` opens it scrolled to the episodes.
-/// - `-arcPreviewPlayer <cues|cues-hidden|sign|stacked|countdown|skip|speed|burned>`
+/// - `-arcPreviewPlayer <cues|cues-hidden|sign|stacked|countdown|skip|speed|burned|countdown-burned>`
 ///   (with `-arcPreviewSignedIn`): opens the player on fixtures
 ///   (`PreviewPlayerVariant`): a still stand-in for the picture, fixed cues,
 ///   a clock that never moves. `-arcPreviewLandscape` turns it sideways.

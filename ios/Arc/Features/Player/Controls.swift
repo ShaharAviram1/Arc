@@ -8,7 +8,8 @@ import SwiftUI
 /// - The **centre transport**: back 10 s, play/pause, forward 10 s, where
 ///   `TransportLayout` puts it (centred on the picture, clear of the
 ///   burned-in subtitle band and the cue stacks' reserved bands, shrunk to
-///   no less than 44 pt where the room is short) — never over a subtitle.
+///   no less than 44 pt where the room is short) — never over a subtitle;
+///   hidden while the end card shows.
 /// - The **bottom block**: the scrubber (played, buffered, and for a stream
 ///   still downloading the reachable front as its limit) between elapsed and
 ///   remaining time; then Skip 1:25 and the watched toggle on the left, CC
@@ -45,6 +46,9 @@ struct PlayerControls: View {
     let closeFrame: (CGRect) -> Void
     /// Where the centre transport goes and how big its buttons are.
     let transportFrame: TransportLayout.Frame
+    /// The transport shows (`ChromeRule.transportShown`: not under the end
+    /// card, whose own actions replace it).
+    let transportShown: Bool
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,7 +75,9 @@ struct PlayerControls: View {
                 .offset(y: shown ? 0 : -slide)
             transport
                 .position(x: transportFrame.rect.midX, y: transportFrame.rect.midY)
-                .opacity(shown ? 1 : 0)
+                .opacity(transportShown ? 1 : 0)
+                .allowsHitTesting(transportShown)
+                .accessibilityHidden(!transportShown)
             bottomBlock
                 .padding(.bottom, edge + insets.bottom)
                 .padding(.leading, max(edge, insets.leading))

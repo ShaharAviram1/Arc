@@ -41,17 +41,12 @@ private struct Screen: CustomStringConvertible, Sendable {
         return CGRect(x: max(edge, safeSide), y: safeTop + edge, width: side, height: side)
     }
 
-    /// `PlayerPlayingView.endCard`: 416 wide on the right from 768 wide,
-    /// across the bottom on a narrower screen, 16 pt above the bar. Its
-    /// height is the tallest the card is drawn at (its three actions in a
-    /// column), a little over.
-    var card: CGRect {
-        let wide = width >= 768
-        let trailing = max(wide ? 28 : 12, safeSide)
-        let cardWidth = wide ? 416 : width - max(12, safeSide) - trailing
-        let cardHeight = wide ? 224.0 : 244.0
-        let maxY = barTop - 16
-        return CGRect(x: width - trailing - cardWidth, y: maxY - cardHeight, width: cardWidth, height: cardHeight)
+    /// `PlayerPlayingView.endCard`, placed by `EndCardLayout` over the
+    /// picture as drawn.
+    func card(picture: CGRect, burnedIn: Bool) -> EndCardLayout.Placement {
+        EndCardLayout.place(
+            container: container, topBarBottom: topBarBottom, barTop: barTop, regular: regular,
+            picture: picture, burnedIn: burnedIn)
     }
 }
 
@@ -96,6 +91,9 @@ private struct Built {
     let transport: TransportLayout.Frame
     let picture: CGRect
     let cueFrames: [CGRect]
+    let card: CGRect
+    let transportShown: Bool
+    let style: EndCardLayout.Style
 }
 
 private func build(_ screen: Screen, aspect: Double, burnedIn: Bool, cues: [(top: Bool, text: String)], card: Bool) -> Built {
@@ -105,7 +103,8 @@ private func build(_ screen: Screen, aspect: Double, burnedIn: Bool, cues: [(top
         ? PictureFit.fitAbove(width: screen.width, height: screen.height, videoAspect: aspect, reservedBottom: reserved)
         : .identity
     let picture = TransportLayout.pictureRect(width: screen.width, height: screen.height, videoAspect: aspect, fit: fit)
-    let cardObstacles = card ? [screen.card] : []
+    let placement = screen.card(picture: picture, burnedIn: burnedIn)
+    let cardObstacles = card ? [placement.rect] : []
     let drawsCues = !burnedIn
     let scene = TransportLayout.Scene(
         container: container, topBarBottom: screen.topBarBottom, barTop: screen.barTop, metrics: screen.metrics,
@@ -117,8 +116,11 @@ private func build(_ screen: Screen, aspect: Double, burnedIn: Bool, cues: [(top
     let font = CueLayout.fontSize(container)
     let frames = CueLayout.frames(
         tops: cues.map(\.top), measure: { cueHeight(cues[$0].text, width: $1, font: font) },
-        in: container, reservedBottom: reserved, obstacles: cardObstacles + [transport.rect, screen.closeButton])
-    return Built(transport: transport, picture: picture, cueFrames: frames)
+        in: container, reservedBottom: reserved,
+        obstacles: cardObstacles + (ChromeRule.transportShown(chromeShown: true, endCard: card) ? [transport.rect] : [])
+            + [screen.closeButton])
+    return Built(transport: transport, picture: picture, cueFrames: frames, card: placement.rect,
+                 transportShown: ChromeRule.transportShown(chromeShown: true, endCard: card), style: placement.style)
 }
 
 @Suite("The chrome never covers a subtitle (FR-S11)")
@@ -166,8 +168,10 @@ struct ChromeLayoutTests {
                 for frame in built.cueFrames {
                     let label = "\(screen) card \(card) \(cues.map(\.text)): cue \(frame)"
                     #expect(!overlaps(frame, screen.bar), "\(label) over the bar")
-                    if card { #expect(!overlaps(frame, screen.card), "\(label) under the card \(screen.card)") }
-                    #expect(!overlaps(frame, built.transport.rect), "\(label) over the transport")
+                    if card { #expect(!overlaps(frame, built.card), "\(label) under the card \(built.card)") }
+                    if built.transportShown {
+                        #expect(!overlaps(frame, built.transport.rect), "\(label) over the transport")
+                    }
                     #expect(!overlaps(frame, screen.closeButton), "\(label) under the close button")
                     #expect(frame.minX >= container.safeLeading - 1e-9, "\(label) left of the safe area")
                     #expect(frame.maxX <= container.width - container.safeTrailing + 1e-9, "\(label) right of the safe area")
@@ -182,6 +186,40 @@ struct ChromeLayoutTests {
                 }
             }
         }
+    }
+
+    /// L1: the end card never covers a burned-in line, nor a cue, and
+    /// stays between the top bar and the bar, inside the safe area.
+    @Test(arguments: screens)
+    fileprivate func theEndCardStaysOutOfTheBurnedInBand(_ screen: Screen) {
+        for aspect in aspects {
+            let built = build(screen, aspect: aspect, burnedIn: true, cues: [], card: true)
+            let band = TransportLayout.burnedBand(built.picture)
+            let card = built.card
+            #expect(!overlaps(card, band), "\(screen) aspect \(aspect): card \(card) over the band \(band)")
+            #expect(card.minY >= screen.topBarBottom - 1e-9, "\(screen): card under the top bar")
+            #expect(card.maxY <= screen.barTop - 1e-9, "\(screen): card over the bar")
+            #expect(card.minX >= screen.safeSide - 1e-9 && card.maxX <= screen.width - screen.safeSide + 1e-9, "\(screen)")
+            #expect(!overlaps(card, screen.closeButton), "\(screen): card over the close button")
+            #expect(!built.transportShown, "\(screen): the transport shows under the card")
+            // Short screens get the one-row card: its 44 pt row inside 12 pt padding.
+            #expect(built.style == (screen.height < EndCardLayout.shortHeight ? .row : .stacked), "\(screen)")
+            #expect(card.height >= 44 + 24, "\(screen)")
+        }
+        // With text cues too: no cue under the card, the card off the band's
+        // place in every aspect (checked above), the transport hidden.
+        for cues in cueSets {
+            let built = build(screen, aspect: 16.0 / 9.0, burnedIn: false, cues: cues, card: true)
+            for frame in built.cueFrames {
+                #expect(!overlaps(frame, built.card), "\(screen) \(cues.map(\.text)): cue \(frame) under the card \(built.card)")
+            }
+        }
+    }
+
+    @Test func theTransportHidesWhileTheEndCardShows() {
+        #expect(ChromeRule.transportShown(chromeShown: true, endCard: false))
+        #expect(!ChromeRule.transportShown(chromeShown: true, endCard: true))
+        #expect(!ChromeRule.transportShown(chromeShown: false, endCard: false))
     }
 
     @Test func theBurnedInBandIsTheBottom22PercentOfThePicture() {

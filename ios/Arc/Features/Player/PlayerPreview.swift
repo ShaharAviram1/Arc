@@ -27,17 +27,21 @@ enum PreviewPlayerVariant: String, CaseIterable {
     case speed
     /// A burned-in picture fitted above the bar.
     case burned
+    /// The countdown over a burned-in picture: the card clear of its line.
+    case countdownBurned = "countdown-burned"
 
     /// Where the fake playhead sits.
     var startsAt: Double {
         switch self {
         case .skip: 42
-        case .countdown: 1420
+        case .countdown, .countdownBurned: 1420
         default: 754
         }
     }
 
-    var hasTextTrack: Bool { self != .burned }
+    var hasTextTrack: Bool { self != .burned && self != .countdownBurned }
+
+    var ends: Bool { self == .countdown || self == .countdownBurned }
 
     var cues: [SubtitleCue] {
         switch self {
@@ -51,7 +55,7 @@ enum PreviewPlayerVariant: String, CaseIterable {
         case .stacked:
             [SubtitleCue("— Are you two done arguing?", linePercent: 84),
              SubtitleCue("— We haven't even started!", linePercent: 100)]
-        case .burned:
+        case .burned, .countdownBurned:
             []
         }
     }
@@ -133,7 +137,7 @@ final class PreviewPlaybackEngine: PlaybackEngine {
         onEvent?(.playing)
         onEvent?(.time(currentTime))
         if subtitles { onEvent?(.cues(variant.cues)) }
-        if variant == .countdown {
+        if variant.ends {
             playing = false
             onEvent?(.paused)
             onEvent?(.ended)
