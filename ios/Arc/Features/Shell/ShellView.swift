@@ -1,5 +1,6 @@
 import ArcAPI
 import ArcAuth
+import ArcHome
 import SwiftUI
 
 /// The app's tabs, in the plan's order (architecture §3 "iOS client (M23)",
@@ -45,13 +46,34 @@ struct ShellView: View {
     let session: Session
     let account: Account
     let address: ServerAddress
+    let services: AppServices
 
     @State private var selection: AppTab = .home
     @State private var showsAccount = false
+    @State private var home: HomeModel
+
+    init(session: Session, account: Account, address: ServerAddress, services: AppServices) {
+        self.session = session
+        self.account = account
+        self.address = address
+        self.services = services
+        _home = State(initialValue: services.makeHomeModel(userID: account.userID))
+    }
 
     var body: some View {
         TabView(selection: $selection) {
-            ForEach([AppTab.home, .schedule, .myList, .downloads], id: \.self) { tab in
+            Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: AppTab.home) {
+                NavigationStack {
+                    HomeView(model: home, address: address) { selection = $0 }
+                        .appRoutes()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                AccountButton { showsAccount = true }
+                            }
+                        }
+                }
+            }
+            ForEach([AppTab.schedule, .myList, .downloads], id: \.self) { tab in
                 Tab(tab.title, systemImage: tab.systemImage, value: tab) {
                     TabPage(tab: tab, showsAccount: $showsAccount)
                 }
@@ -87,6 +109,7 @@ private struct TabPage: View {
             }
             .background(ArcColor.ground.ignoresSafeArea())
             .navigationTitle(tab.title)
+            .appRoutes()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     AccountButton { showsAccount = true }

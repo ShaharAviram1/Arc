@@ -1,15 +1,46 @@
 import ArcAPI
+import ArcArtwork
 import ArcAuth
+import ArcHome
 import Foundation
 import UIKit
 import os
 
 /// The composition root: builds the app's objects once, from configuration,
 /// and starts the one consumer of `CredentialStore.signOuts` (the `Session`).
+/// What the signed-in screens read through: built once by `AppEnvironment`.
+struct AppServices {
+    let address: ServerAddress
+    let homeSource: any HomeSource
+    let artwork: any ArtworkSource
+    /// The DEBUG screenshot launch: fixture data, a fixed clock, no network.
+    var preview = false
+
+    /// Home's state for one account (its failure dismissals are per account).
+    @MainActor
+    func makeHomeModel(userID: Int) -> HomeModel {
+        #if DEBUG
+        if preview {
+            // Fixture time, no live stream to reopen, nothing remembered from
+            // an earlier launch.
+            let name = "arc.preview.home"
+            UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+            return HomeModel(
+                source: homeSource,
+                dismissals: FailureDismissals(defaults: UserDefaults(suiteName: name) ?? .standard, userID: userID),
+                now: { HomeFixtures.today },
+                reconnectDelay: { _ in nil }
+            )
+        }
+        #endif
+        return HomeModel(source: homeSource, dismissals: FailureDismissals(userID: userID))
+    }
+}
+
 @MainActor
 final class AppEnvironment {
     enum Setup {
-        case ready(Session, ServerAddress)
+        case ready(Session, ServerAddress, AppServices)
         /// The build's `ARC_BASE_URL` is not a usable server address.
         case misconfigured(String)
     }
@@ -25,7 +56,8 @@ final class AppEnvironment {
         #if DEBUG
         if let preview = PreviewLaunch(arguments: arguments) {
             // Screenshots and design checks: no Keychain, no network.
-            setup = .ready(preview.session, ServerAddress(string: AppConfig.baseURL) ?? PreviewLaunch.address)
+            let address = ServerAddress(string: AppConfig.baseURL) ?? PreviewLaunch.address
+            setup = .ready(preview.session, address, preview.services(address: address))
             return
         }
         #endif
@@ -43,7 +75,12 @@ final class AppEnvironment {
         let client = APIClient(address: address, credentials: store)
         let auth = DeviceAuth(client: client, store: store)
         let session = Session(auth: auth, deviceName: UIDevice.current.name)
-        setup = .ready(session, address)
+        let services = AppServices(
+            address: address,
+            homeSource: APIHomeSource(client: client),
+            artwork: ArtworkLoader(address: address, credentials: store)
+        )
+        setup = .ready(session, address, services)
         sessionTask = Task { await session.run() }
     }
 }
@@ -59,12 +96,40 @@ final class AppEnvironment {
 /// - `-arcPreviewSessionEnded`: Sign in with the "You were signed out" note.
 /// - `-arcPreviewAccountSheet` (with `-arcPreviewSignedIn`): the account
 ///   sheet open.
+/// - `-arcPreviewHome <populated|failures|empty|error>` (with
+///   `-arcPreviewSignedIn`): Home from the fixtures in `HomeFixtures`
+///   (default `populated`), dated as on Saturday 26 Dec 2026; artwork is
+///   drawn as placeholders and nothing is fetched.
+///   `-arcPreviewHomeAnchor <continue|week|picks>` opens it scrolled there.
 @MainActor
 struct PreviewLaunch {
     let session: Session
 
     static var opensAccountSheet: Bool {
         ProcessInfo.processInfo.arguments.contains("-arcPreviewAccountSheet")
+    }
+
+    /// Where Home opens scrolled to (`-arcPreviewHomeAnchor continue|week|picks`).
+    static var homeAnchor: String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-arcPreviewHomeAnchor"), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
+    /// The fixture Home to show (`-arcPreviewHome <variant>`).
+    static var homeVariant: PreviewHomeSource.Variant {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-arcPreviewHome"), index + 1 < arguments.count else { return .populated }
+        return PreviewHomeSource.Variant(rawValue: arguments[index + 1]) ?? .populated
+    }
+
+    func services(address: ServerAddress) -> AppServices {
+        AppServices(
+            address: address,
+            homeSource: PreviewHomeSource(Self.homeVariant),
+            artwork: PlaceholderArtwork(),
+            preview: true
+        )
     }
 
     static let address = ServerAddress(string: "https://arc.example")!
