@@ -2695,7 +2695,7 @@ its own worktree, each server Writer with its own test database;
       a signed build on a device); nothing has run against a real server.
       **Open, the owner's call:** Keychain items this-device-only or
       restorable from a backup (unchanged for now: restorable).
-- [ ] **T5 — Shell, Sign in, Home, Show** (L, Validator; may split T5a
+- [x] **T5 — Shell, Sign in, Home, Show** (L, Validator; may split T5a
       shell/Sign in/design system, T5b Home, T5c Show) (FR-N2).
       **T5a done** (orchestrator, 2026-12-26): session model in ArcKit
       (24 tests), Sign in, five-tab shell, account sheet stub, design
@@ -2714,7 +2714,23 @@ its own worktree, each server Writer with its own test database;
       screenshots (iPhone, iPad portrait, larger text). Home sends only
       GETs (tested). **Not shown:** a real server, real artwork and its
       disk cache, pull-to-refresh and live updates by hand, VoiceOver.
-      Show and Player destinations are placeholders. T5c open.
+      The Player destination is a placeholder until T6a.
+      **T5c done** (orchestrator, 2026-12-26): Show — header, status and
+      score controls, episode rows with state chips, Play (route only), a
+      disabled Download placeholder. Reviewer (list and MAL writes): no
+      blockers; every write traces to an explicit pick of a different
+      value, body = the picked field only, same as the web; fixes applied
+      (stale-read race tests, a source tripwire for where views may
+      write, DEBUG preview arguments inert outside fixture mode); second
+      review pass on the fixes: no blockers. My own `make ios-test` on the
+      merge passed (86 Show tests among the suites). Screens looked at
+      from fixture screenshots. **Not shown:** a real server or MAL sync,
+      the rollback banner in the running app, VoiceOver. **Left for later
+      tasks:** "Fetch this show" on a dormant entry, mark watched, keep
+      offline, trips, rewatch toggle. **Backlog from the second review:**
+      re-read the page after a failed write; a write can outlive its
+      screen (per-show in-flight guard). **Open, the owner's call:** a
+      confirmation on "Not on list"; the dormant note's wording.
 - [ ] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
       writes + acquisition**; Validator) (FR-N3, FR-S3/S4, FR-A14). Ported
       ProgressReporter, the live `expected_duration` rule, a demand only on
