@@ -30,6 +30,8 @@ public protocol PlayerHandle: AnyObject {
 ///   session says "not on screen" and the model plays. The only later part
 ///   of a return is the model's one `/play` re-read, which checks again
 ///   when it runs.
+///   Whether the shown player plays is the model's: the user's intent
+///   (`PlayerModel.wantsPlay`), never the engine's late events.
 /// - Moving on (the end card's tap or the countdown) waits for the finished
 ///   player's reports to be answered. An automatic advance then goes ahead
 ///   only while the screen is on (`onScreen`) and `mayAdvanceAutomatically`
