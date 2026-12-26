@@ -4,6 +4,10 @@
 <dict>
 	<key>ArcBaseURL</key>
 	<string>$(ARC_BASE_URL)</string>
+	<key>ArcKeychainGroup</key>
+	<string>$(ARC_KEYCHAIN_GROUP)</string>
+	<key>ArcAppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIBackgroundModes</key>

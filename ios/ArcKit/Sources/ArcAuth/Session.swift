@@ -62,8 +62,10 @@ public final class Session {
     /// A session fixed in `state`, with no store, no Keychain and no network:
     /// for SwiftUI previews and the app's DEBUG-only screenshot launch
     /// argument. Signing in or out of it only changes the state.
-    public static func preview(_ state: State, deviceName: String = "Preview iPad") -> Session {
-        Session(previewState: state, deviceName: deviceName)
+    public static func preview(_ state: State, signInError: String? = nil, deviceName: String = "Preview iPad") -> Session {
+        let session = Session(previewState: state, deviceName: deviceName)
+        session.signInError = signInError
+        return session
     }
     #endif
 
