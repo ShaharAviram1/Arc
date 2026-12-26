@@ -2126,7 +2126,8 @@ is its only user, and uses it daily.
   pinned show's files.
 
 ### 4.10 Admin (phase 2 UI; the underlying settings exist from phase 1 via config)
-- FR-D1 Users & invites; deactivate a user. Since M22 also a user's password
+- FR-D1 Users & invites; deactivate a user (since M23 this also ends all of
+  the account's sessions, browser and device, FR-N1). Since M22 also a user's password
   reset link (copied or emailed), an invite sent by email, and the email
   configuration's status with a test message (FR-E1, FR-E3).
 - FR-D2 Acquisition rules (groups, resolution, N), retention (G, D), subtitle
@@ -2354,10 +2355,13 @@ acquisition, list or MyAnimeList path of its own.
   devices** — kind, label, when signed in, when last seen, and which one is
   this — are listed on the web Account page and in the app's account sheet,
   and any of them can be **revoked** there; an admin can revoke a user's
-  device from the Users tab. A revoked device is signed out on its next
+  device from the Users tab (the admin's listing of a user's devices arrives
+  with the web devices page, T14; until then an admin can revoke by handle
+  through the API only). A revoked device is signed out on its next
   request; signing out in the app ends its session on the server; a password
   reset or change ends device sessions exactly as it ends browser sessions
-  (FR-E2, FR-E4). The token's handling is §7.
+  (FR-E2, FR-E4), and so does deactivating the account (FR-D1). The token's
+  handling is §7.
 - FR-N2 **What the app does, and what stays on the web** (M23, owner
   2026-12-26). The app does everything the installed web app does for a
   viewer today: Home (with the "Picked for you" rail), Show, the Player,
@@ -2602,7 +2606,9 @@ through the same edge, without the grace period.
   bearer token; the player hands the same token to Apple's player as the
   session cookie. Only a device session's token is accepted as a bearer
   (a browser session's is refused that way), and a request authenticated by
-  bearer never gets a cookie back. Any device session can be revoked by its
+  bearer never gets a cookie back. Sign-in refuses control characters in the
+  address and the device label, and never echoes what was sent in a refusal.
+  Any device session can be revoked by its
   user (and by an admin), and revoking it, signing out, or a password reset
   or change ends it on its next request along with anything tied to it (its
   notification registration, FR-N5). The cross-site check stays as it is:
@@ -4146,3 +4152,4 @@ through the same edge, without the grace period.
 - 2026-12-25 (orchestrator, on the owner's delegation for the redesign, revertible) — M22 T7s: FR-W1's Arriving now panel made precise as built (decisions 3 and 5 of the M22 plan): Home may show that an episode is arriving, with its progress, for the viewer's **own** live wants only — searching, downloading or preparing, never ready, un-aired, failed or unavailable — ordered downloading, preparing, searching, at most 12, with the open demand and keep flags and counts by FR-A14's and FR-A17's own definitions; the Airing this week chips stay availability only. Read-only.
 - 2026-12-26 (owner; M23 T0) — **The native iPad/iPhone app is specified** (new §4.12, FR-N1–FR-N7). From the owner's M23 answers: Swift + SwiftUI with AVPlayer; private TestFlight; parity with the installed web app (Home, Show, Player, Downloads, Schedule, My list, search, trips, keep, rewatch) with background downloads; extras **AirPlay to an Apple TV, new-episode notifications ("New + asked-for") and a Home Screen widget**; picture-in-picture and lock-screen controls offered and not chosen; minimum iOS 26.0 (both devices on 27); "Start phase A" with the plan's recommendations — device sessions of 180 days, revocable (FR-N1), generated API types, no third-party packages, Admin / MyAnimeList connect / Review / Recommendations / invites / password reset web-only (FR-N2). Taken as recommended by the orchestrator, reported for objection: subtitles over AirPlay drawn by the TV as the one exception to FR-S11 (FR-N3); background audio only while AirPlaying, local playback pausing in the background, no Now Playing or remote commands (FR-N3, FR-N7); `httpx[http2]` and APNs keys by env only (§9); bundle id `dev.atomworks.arc` and store name "Arc Anime"; uploads from the build Mac on the owner's word, never from CI; an `ios` CI job on macOS runners, path-filtered; the iOS install line retired at the M23 DoD (FR-U1); the widget fetching Home itself (FR-N6). §8: AirPlay is in (from the app); Chromecast, PiP, lock-screen controls and background playback without AirPlay are out; episode email stays out, push for a ready episode is FR-N5 — the "notifications (email/push) stay out" lines in FR-W1, FR-W6 and FR-E1 now say so (failures are never notified), and the earlier log entries saying so stand as history (the FR-W6 one carries a dated note). §7 gains device tokens (hash only, Keychain, bearer, revocation, CSRF by `Origin` unchanged). §9: Native app row updated, an APNs row added, and **the AirPlay media grant recorded as open** — asked only if spike S3 shows the Apple TV does not carry the session; the "media routes require a session" rule is unchanged.
 - 2026-12-26 — §9 Mail provider closed: a relay on port 587 (owner, 2026-12-25; live since the M22 deploy, test email delivered).
+- 2026-12-26 (M23 T1 and T3 built; docs reconciled) — FR-N1 device sessions are built as written, with the review's additions: sign-in refuses control characters and never echoes input (§7 device tokens), deactivating an account ends all its sessions (FR-D1, FR-N1), and an admin's listing of a user's devices comes with the web devices page (T14), only the revoke being in the API so far. The Xcode skeleton and the `ios` CI job (T3) are built; the generator's two build-time third-party dependencies (OpenAPIKit, Yams) are not linked into the app, so the "no third-party packages" decision stands. No requirement changed.
