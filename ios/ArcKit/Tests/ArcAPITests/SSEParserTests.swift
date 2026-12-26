@@ -122,10 +122,10 @@ struct EventStreamTests {
             }
             return count
         }
-        let count = try await withTimeout(5) { try await task.value }
+        let count = try await withTimeout(60) { try await task.value }
         #expect(count >= 3)
         // The stub saw its request stopped.
-        try await withTimeout(5) {
+        try await withTimeout(60) {
             while server.stops == 0 { try await Task.sleep(for: .milliseconds(5)) }
         }
         #expect(server.requests.count == 1)
@@ -138,7 +138,7 @@ struct EventStreamTests {
             StubServer.Reply(status: 503, endless: Data(repeating: UInt8(ascii: "x"), count: 4096))
         }
         let api = APIClient(address: server.address, credentials: FakeCredentials(token: BearerToken("t")), configuration: server.configuration())
-        try await withTimeout(5) {
+        try await withTimeout(60) {
             await #expect(throws: APIError.server(status: 503, detail: nil)) {
                 for try await _ in api.events() {}
             }

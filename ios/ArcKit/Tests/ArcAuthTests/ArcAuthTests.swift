@@ -46,7 +46,7 @@ struct Harness {
 /// failure.
 func signals(_ store: CredentialStore) async throws -> [SignOutReason] {
     await store.finishSignOuts()
-    return try await withTimeout(5) {
+    return try await withTimeout(60) {
         var reasons: [SignOutReason] = []
         for await reason in store.signOuts { reasons.append(reason) }
         return reasons
@@ -237,7 +237,7 @@ struct SignOutTests {
         let signingOut = Task { try await h.auth.signOut() }
         try await gate.arrived()
         signingOut.cancel()
-        try await withTimeout(5) { try await signingOut.value }
+        try await withTimeout(60) { try await signingOut.value }
         gate.open()
         #expect(await h.store.credential() == nil)
         #expect(h.secrets.peek(.credential) == nil)

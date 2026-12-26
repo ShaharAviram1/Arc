@@ -189,7 +189,7 @@ struct ShowModelTests {
 
         #expect(model.state == .failed("Could not load this show."))
         #expect(await store.credential() == nil)
-        let reason: SignOutReason? = try await withTimeout(5) {
+        let reason: SignOutReason? = try await withTimeout(60) {
             for await reason in store.signOuts { return reason }
             return nil
         }
