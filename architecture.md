@@ -1399,6 +1399,42 @@ system draws the default legible option, and the transport is temporary
 `.playPress` sites, where they are; on the Mac a source it cannot read is a
 failure.
 
+**Player chrome as built (T6b).** `Features/Player/{Controls,SubtitleOverlay,
+CountdownCard,SpeedMenu}.swift` replace the temporary transport with the
+web's M22 chrome (top bar, centre ±10 s and play, bottom block with the
+scrubber — buffered range, live front as the limit — Skip 1:25, Watched,
+CC, speed). The chrome fades and slides, hides 1.5 s after the last
+interaction playing or paused (the web's owner rule), and is held by a
+scrub, the end card, the progress warning, the open speed menu or
+VoiceOver (`ChromeRule`). `AVPlayerEngine` attaches an
+`AVPlayerItemLegibleOutput` (`suppressesPlayerRendering`) to every item and
+emits `.cues([SubtitleCue])` (runs with italic/bold/underline, the
+orthogonal line percentage, alignment; `SubtitleCue(attributed:)` is the
+tested conversion) and `.presentationSize`; `setSubtitles` selects the
+legible default or none, `setRate` sets `defaultRate`. `CueLayout` places
+the cues (top stack 6 % below the top plus the safe area, never moved by
+the top bar; bottom stack resting at 6 % plus the safe area and lifted to
+the bar's measured top plus 12 pt while the chrome shows), laid out by a
+SwiftUI `Layout` over measured cue heights so stacked cues never overlap;
+text is 4.5 % of the screen's shorter side, no Dynamic Type (as the web).
+`PictureFit` (a port of `fitAbove`) scales and lifts a burned-in picture
+above the bar. The CC choice is remembered per account in `UserDefaults`
+under the web's key (`arc:subtitles-off:<id>`); the speed is not stored.
+`EndCardRule` ports the end card (1:30 and at the end; Next episode /
+Next season (direct only) / Keep watching / Back to the show) and the
+10 s countdown, which `PlayerModel` runs only at the media's end to a ready
+next episode (`NextEpisodeRule.autoAdvance`), never at a season's or a
+pass's end, stopping when a report says the pass ended. Moving on (the
+countdown or the card's button) closes the player and publishes a
+`NextPlayer`, whose origin is always `.link`; the screen waits for the
+finished player's report chain (`drained()`), then builds the next player
+in place as a link. Unlike the web, the card's Next on a fetchable episode
+does not demand: it opens the waiting player, whose Fetch is the press.
+A screen that disappears without a pop closes its player and, on return,
+rebuilds it for the same episode as a link. DEBUG `-arcPreviewPlayer
+<variant>` (`-arcPreviewLandscape`) draws the player over fixtures for
+screenshots.
+
 **Persistence** (replacing IndexedDB and OPFS). Codable JSON documents,
 each owned by one actor, written atomically, with a `schemaVersion`:
 `Application Support/Arc/downloads.json`, `outbox.json`,
@@ -9581,3 +9617,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 real-look fixes, Writer) — **Home loads once at launch; Show's synopsis folds** (§3 "iOS client (M23)": Home, Show). The iPad's first real run loaded Home twice: the scene became active only ~7 s after the first load, and the view's "became active" refresh fired. `HomeModel` now owns the first load (`loadIfNeeded`) and the activation rule (`activityChanged`, `refreshesOnActivation`: after a real background since the last load began, or a page 60 s old). Show puts the actions and notes above the synopsis on every width and clamps it to four lines with More / Less; DEBUG preview `long`.
 - 2026-12-26 (M23 T6a, Writer) — **The player core is built** (§3 "iOS client (M23)": Player as built, Dev sign-in). New ArcKit target `ArcPlayback` (`PlayerModel`, `ProgressReporter`, `DurationRule`, `LiveWindow`, `ResumeRule`, `PendingRules`, `NextEpisodeRule`, `AVPlayerEngine`) and `Features/Player` in the app. Differs from the web on purpose: opening a not-ready episode never demands; only the "Fetch it" press does (FR-N3). Resume is server-only until the outbox exists; failed reports are handed to a no-op outbox; `DurationRule` may return 0 (web behaviour, report withheld) rather than "never 0"; external playback off until AirPlay. DEBUG `-arcDevOpenPlayer` / `-arcDevAutoplaySeconds` added under the dev sign-in gate.
 - 2026-12-26 (M23 T6a review fixes, Writer) — **The player demands on a Play press, as the spec says, and opens with the seek first** (§3 "iOS client (M23)": Player as built, Dev sign-in). Supersedes the line above on demand: `AppRoute.player` carries `opened: .playPress | .link`; a Play press's player demands once on its opening answer (FR-N3 item 5, the web's rule), a link only reads. Playback and reports start only after the opening seek lands (no live-edge or 0 report); close/background never read a fresh item's playhead; a failed stream stops the reporter; background time around the last report; the return is a real trip to the background; Watched follows a server-counted completion; one stream per answer. A dev launch with a player argument builds read-only players.
+- 2026-12-26 (M23 T6b, Writer) — **The player's chrome, Arc-drawn subtitles above it, and the countdown** (§3 "iOS client (M23)": Player chrome as built). Legible output with rendering suppressed feeds `CueLayout`/`SubtitleOverlay`; `PictureFit` for burned-in pictures; `EndCardRule` + a countdown that opens only a ready next episode as a `.link`; Skip 1:25, speed (not stored), CC remembered per account. Differs from the web on purpose: the end card's Next on a fetchable episode opens the waiting player instead of demanding; Next season is offered only where no list touch is needed. Carried T6a review fixes: a late demand answer acts only while waiting; `flush` cancels a settling seek.
