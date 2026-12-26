@@ -66,20 +66,29 @@ public struct DeviceAuth: Sendable {
         return answer.user
     }
 
-    /// Ends this device's session on the server (`DELETE /api/auth/token`),
-    /// then forgets the token whatever the answer, offline included. The
-    /// device id is kept.
-    public func signOut() async {
-        if let token = await store.bearerToken() {
+    /// Signs this device out: forgets the token locally first (so nothing
+    /// else is sent with it and `signOuts` yields `.signedOut`, whatever 401s
+    /// in-flight requests get afterwards), then ends the session on the
+    /// server with `DELETE /api/auth/token`, that token passed explicitly and
+    /// bounded by `signOutTimeout`. The server's answer, a network failure or
+    /// cancellation change nothing locally. The device id is kept.
+    ///
+    /// Throws only when the Keychain refused to delete the token (see
+    /// `CredentialStore.clear()`): the app is signed out all the same, but
+    /// the token would be found again at the next launch, so the UI should
+    /// say so.
+    public func signOut() async throws(SecretStoreError) {
+        let (token, deleteError) = await store.signOutLocally()
+        if let token {
             let endpoint = Endpoint<EmptyResponse>(
                 .delete, "/api/auth/token", authorization: .token(token), timeout: Self.signOutTimeout)
             do {
                 _ = try await client.send(endpoint)
             } catch {
-                Self.log.notice("sign-out request failed (\(String(describing: error), privacy: .private)); clearing locally")
+                Self.log.notice("sign-out request failed (\(Self.summary(error), privacy: .public)); signed out locally")
             }
         }
-        await store.clear()
+        if let deleteError { throw deleteError }
     }
 
     static func map(_ error: APIError) -> SignInError {

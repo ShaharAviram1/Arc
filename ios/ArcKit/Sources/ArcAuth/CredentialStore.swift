@@ -19,8 +19,8 @@ public enum SignOutReason: Sendable, Equatable {
 /// one consumer (the app's root).
 public actor CredentialStore: CredentialProvider {
     private let secrets: any SecretStore
-    /// A token the server refused whose Keychain delete failed: never sent
-    /// again and never signalled twice.
+    /// A token the server refused or the user signed out of whose Keychain
+    /// delete failed: never sent again and never signalled twice.
     private var rejected: BearerToken?
     private let continuation: AsyncStream<SignOutReason>.Continuation
 
@@ -35,8 +35,16 @@ public actor CredentialStore: CredentialProvider {
 
     // MARK: Credential
 
-    /// The stored credential; `nil` when signed out or unreadable.
+    /// The stored credential; `nil` when signed out, unreadable, or holding
+    /// the token the server refused or the user signed out of (whose Keychain
+    /// delete failed: it is never handed out again in this process).
     public func credential() -> Credential? {
+        guard let credential = storedCredential(), credential.token != rejected else { return nil }
+        return credential
+    }
+
+    /// What the Keychain holds, refused or not.
+    private func storedCredential() -> Credential? {
         let data: Data?
         do {
             data = try secrets.read(.credential)
@@ -69,35 +77,66 @@ public actor CredentialStore: CredentialProvider {
     // MARK: CredentialProvider
 
     public func bearerToken() -> BearerToken? {
-        guard let token = credential()?.token, token != rejected else { return nil }
-        return token
+        credential()?.token
     }
 
     public func tokenRejected(_ token: BearerToken) {
-        guard let current = credential()?.token, current == token, rejected != token else { return }
-        remove(token: token)
+        guard credential()?.token == token else { return }
+        if let error = remove(token: token) {
+            Self.log.error("credential delete failed after a 401: \(error.status, privacy: .public); the token is not used again")
+        }
         Self.log.notice("the server refused the device token; signed out")
         continuation.yield(.sessionEnded)
     }
 
     /// Forgets the credential (sign-out). Keeps the device id. Signals
     /// `.signedOut` if there was one.
-    public func clear() {
-        guard let token = credential()?.token, token != rejected else {
-            try? secrets.delete(.credential)
-            return
-        }
-        remove(token: token)
-        continuation.yield(.signedOut)
+    ///
+    /// Throws when the Keychain refused the delete. The device is signed out
+    /// in this process all the same (the token is never sent again and the
+    /// signal is sent), but the item is still in the Keychain, so the next
+    /// launch would find it: the caller should tell the user.
+    public func clear() throws(SecretStoreError) {
+        if let error = signOutLocally().deleteError { throw error }
     }
 
-    private func remove(token: BearerToken) {
+    /// `clear()`'s work, also handing back the token it signed out of so
+    /// `DeviceAuth.signOut` can end that session on the server afterwards.
+    func signOutLocally() -> (token: BearerToken?, deleteError: SecretStoreError?) {
+        guard let token = credential()?.token else {
+            // Nothing in use; still make sure a refused leftover goes.
+            do {
+                try secrets.delete(.credential)
+                return (nil, nil)
+            } catch {
+                Self.log.error("credential delete failed: \(error.status, privacy: .public)")
+                return (nil, error)
+            }
+        }
+        let error = remove(token: token)
+        Self.log.info("signed out")
+        continuation.yield(.signedOut)
+        return (token, error)
+    }
+
+    /// Deletes the stored credential. If the Keychain refuses, `token` is
+    /// marked rejected so it is never handed out again in this process.
+    private func remove(token: BearerToken) -> SecretStoreError? {
         do {
             try secrets.delete(.credential)
+            return nil
         } catch {
             rejected = token
             Self.log.error("credential delete failed: \(error.status, privacy: .public)")
+            return error
         }
+    }
+
+    /// Ends `signOuts`. For tests: once every action under test has returned,
+    /// draining the finished stream shows every signal they sent and proves
+    /// no more is coming, without waiting on a clock.
+    func finishSignOuts() {
+        continuation.finish()
     }
 
     // MARK: Device id

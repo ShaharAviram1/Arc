@@ -40,24 +40,17 @@ struct Harness {
     }
 }
 
-/// Collects `signOuts` in the background.
-actor SignOutRecorder {
-    private(set) var reasons: [SignOutReason] = []
-    private var task: Task<Void, Never>?
-
-    func start(_ store: CredentialStore) {
-        task = Task { [weak self] in
-            for await reason in store.signOuts { await self?.append(reason) }
-        }
+/// Every sign-out signal `store` has sent. Call once every action under test
+/// has returned: the stream is finished first, so this reads exactly what was
+/// sent and returns (no clock involved); the bound only turns a hang into a
+/// failure.
+func signals(_ store: CredentialStore) async throws -> [SignOutReason] {
+    await store.finishSignOuts()
+    return try await withTimeout(5) {
+        var reasons: [SignOutReason] = []
+        for await reason in store.signOuts { reasons.append(reason) }
+        return reasons
     }
-
-    private func append(_ reason: SignOutReason) { reasons.append(reason) }
-}
-
-/// Waits for the stream's consumer to catch up.
-func settle() async {
-    for _ in 0..<20 { await Task.yield() }
-    try? await Task.sleep(for: .milliseconds(50))
 }
 
 @Suite("Sign-in")
@@ -156,66 +149,146 @@ struct SignInTests {
     }
 }
 
+let secondSecret = "tok-SECOND-zyxwvutsrq9876543210"
+let secondTokenAnswer = tokenAnswer.replacingOccurrences(of: secret, with: secondSecret)
+let notAuthenticated = StubServer.Reply.json(401, #"{"detail": "not authenticated"}"#)
+
 @Suite("Sign-out")
 struct SignOutTests {
-    @Test func deletesTheSessionThenClears() async throws {
-        let h = try await Harness { _, _ in .noContent }.signedIn()
+    @Test func forgetsTheTokenBeforeTheServerAnswers() async throws {
+        let gate = Gate()
+        let h = try await Harness { _, _ in
+            gate.pass()
+            return .noContent
+        }.signedIn()
         let deviceID = try await h.store.deviceID()
-        let recorder = SignOutRecorder()
-        await recorder.start(h.store)
 
-        await h.auth.signOut()
+        let signingOut = Task { try await h.auth.signOut() }
+        try await gate.arrived()
+        // The DELETE is on the wire and unanswered: the device is already
+        // signed out locally.
+        #expect(await h.store.credential() == nil)
+        #expect(await h.store.bearerToken() == nil)
+        #expect(h.secrets.peek(.credential) == nil)
+        gate.open()
+        try await signingOut.value
 
         let request = try #require(h.server.requests.first)
+        #expect(h.server.requests.count == 1)
         #expect(request.request.httpMethod == "DELETE")
         #expect(request.request.url?.path() == "/api/auth/token")
         #expect(request.header("Authorization") == "Bearer \(secret)")
         #expect(request.header("Origin") == "https://\(h.server.host)")
+        #expect(request.request.timeoutInterval == DeviceAuth.signOutTimeout)
+        #expect(try await h.store.deviceID() == deviceID)
+        #expect(try await signals(h.store) == [.signedOut])
+    }
+
+    @Test func a401ToAnInFlightRequestAfterSignOutIsStillSignedOut() async throws {
+        // A session request sent before sign-out is answered 401 after it
+        // (the server ended the session): the reason stays "signed out".
+        let gate = Gate()
+        let h = try await Harness { request, _ in
+            if request.url?.path() == "/api/slow" { gate.pass() }
+            return notAuthenticated
+        }.signedIn()
+        let slow = Task { try await h.client.send(Endpoint<EmptyResponse>(.get, "/api/slow")) }
+        try await gate.arrived()
+
+        try await h.auth.signOut()
+        gate.open()
+        await #expect(throws: APIError.unauthorized) { try await slow.value }
+
+        #expect(await h.store.credential() == nil)
+        #expect(try await signals(h.store) == [.signedOut])
+    }
+
+    enum Failure: CaseIterable, Sendable { case offline, serverError, refused }
+
+    @Test(arguments: Failure.allCases)
+    func endsSignedOutWhateverTheServerSays(failure: Failure) async throws {
+        let h = try await Harness { _, _ in
+            switch failure {
+            case .offline: throw URLError(.notConnectedToInternet)
+            case .serverError: return .json(500, "boom")
+            case .refused: return notAuthenticated  // already revoked
+            }
+        }.signedIn()
+        let deviceID = try await h.store.deviceID()
+        try await h.auth.signOut()
         #expect(await h.store.credential() == nil)
         #expect(h.secrets.peek(.credential) == nil)
         #expect(try await h.store.deviceID() == deviceID)
-        await settle()
-        #expect(await recorder.reasons == [.signedOut])
+        // A 401 to the explicit-token DELETE raises no second signal.
+        #expect(try await signals(h.store) == [.signedOut])
     }
 
-    @Test(arguments: [true, false])
-    func clearsEvenWhenTheServerCannotBeReached(offline: Bool) async throws {
+    @Test func cancellationStillEndsSignedOut() async throws {
+        let gate = Gate()
         let h = try await Harness { _, _ in
-            if offline { throw URLError(.notConnectedToInternet) }
-            return .json(500, "boom")
+            gate.pass()
+            return .noContent
         }.signedIn()
-        let deviceID = try await h.store.deviceID()
-        await h.auth.signOut()
+        let signingOut = Task { try await h.auth.signOut() }
+        try await gate.arrived()
+        signingOut.cancel()
+        try await withTimeout(5) { try await signingOut.value }
+        gate.open()
         #expect(await h.store.credential() == nil)
-        #expect(try await h.store.deviceID() == deviceID)
+        #expect(h.secrets.peek(.credential) == nil)
+        #expect(try await signals(h.store) == [.signedOut])
     }
 
-    @Test func aRefusedSignOutStillSignalsSignedOutOnce() async throws {
-        // The server answers 401 (the session was already revoked): the
-        // explicit-token DELETE must not fire a second "session ended".
-        let h = try await Harness { _, _ in .json(401, #"{"detail": "not authenticated"}"#) }.signedIn()
-        let recorder = SignOutRecorder()
-        await recorder.start(h.store)
-        await h.auth.signOut()
-        await settle()
-        #expect(await recorder.reasons == [.signedOut])
+    @Test func aFailedKeychainDeleteIsReportedAndTheTokenIsNeverSentAgain() async throws {
+        let h = try await Harness { _, _ in .noContent }.signedIn()
+        h.secrets.setFailing([.delete])
+        await #expect(throws: SecretStoreError(status: errSecInteractionNotAllowed)) {
+            try await h.auth.signOut()
+        }
+        // The server was still told, once.
+        #expect(h.server.requests.count == 1)
+        #expect(h.server.requests.first?.request.httpMethod == "DELETE")
+        // The Keychain still holds it, but this process never uses it again.
+        #expect(h.secrets.peek(.credential) != nil)
         #expect(await h.store.credential() == nil)
+        #expect(await h.store.bearerToken() == nil)
+        await #expect(throws: APIError.unauthorized) {
+            _ = try await h.client.send(Endpoint<EmptyResponse>(.get, "/api/home"))
+        }
+        #expect(h.server.requests.count == 1)
+        #expect(try await signals(h.store) == [.signedOut])
     }
 
-    @Test func signedOutSendsNothing() async {
+    @Test func clearReportsAFailedKeychainDelete() async throws {
+        let h = try await Harness { _, _ in .noContent }.signedIn()
+        h.secrets.setFailing([.delete])
+        await #expect(throws: SecretStoreError(status: errSecInteractionNotAllowed)) {
+            try await h.store.clear()
+        }
+        #expect(await h.store.bearerToken() == nil)
+        // Clearing again still reports it: the item is still there.
+        await #expect(throws: SecretStoreError(status: errSecInteractionNotAllowed)) {
+            try await h.store.clear()
+        }
+        h.secrets.setFailing([])
+        try await h.store.clear()
+        #expect(h.secrets.peek(.credential) == nil)
+        #expect(try await signals(h.store) == [.signedOut])
+    }
+
+    @Test func signedOutSendsNothing() async throws {
         let h = Harness { _, _ in .noContent }
-        await h.auth.signOut()
+        try await h.auth.signOut()
         #expect(h.server.requests.isEmpty)
+        #expect(try await signals(h.store) == [])
     }
 }
 
 @Suite("401 mid-session")
 struct SessionEndedTests {
     @Test func concurrent401sClearOnceAndSignalOnce() async throws {
-        let h = try await Harness { _, _ in .json(401, #"{"detail": "not authenticated"}"#) }.signedIn()
+        let h = try await Harness { _, _ in notAuthenticated }.signedIn()
         let deviceID = try await h.store.deviceID()
-        let recorder = SignOutRecorder()
-        await recorder.start(h.store)
 
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<8 {
@@ -224,12 +297,10 @@ struct SessionEndedTests {
                 }
             }
         }
-        await settle()
 
         #expect(await h.store.credential() == nil)
         #expect(await h.store.bearerToken() == nil)
         #expect(try await h.store.deviceID() == deviceID)
-        #expect(await recorder.reasons == [.sessionEnded])
 
         // Nothing more is sent with the old token.
         let sent = h.server.requests.count
@@ -237,31 +308,66 @@ struct SessionEndedTests {
             _ = try await h.client.send(Endpoint<EmptyResponse>(.get, "/api/home"))
         }
         #expect(h.server.requests.count == sent)
+        #expect(try await signals(h.store) == [.sessionEnded])
     }
 
     @Test func aFailedKeychainDeleteStillStopsTheToken() async throws {
         let h = try await Harness { _, _ in .json(401, "{}") }.signedIn()
-        let recorder = SignOutRecorder()
-        await recorder.start(h.store)
         h.secrets.setFailing([.delete])
 
         _ = try? await h.client.send(Endpoint<EmptyResponse>(.get, "/api/a"))
         await #expect(throws: APIError.unauthorized) {
             _ = try await h.client.send(Endpoint<EmptyResponse>(.get, "/api/b"))
         }
-        await settle()
         #expect(h.server.requests.count == 1)
-        #expect(await recorder.reasons == [.sessionEnded])
+        // The Keychain still holds the refused token; the store never hands
+        // it out, as a credential or as a bearer.
+        #expect(h.secrets.peek(.credential) != nil)
+        #expect(await h.store.credential() == nil)
+        #expect(await h.store.bearerToken() == nil)
+        #expect(await h.store.isSignedIn == false)
+        #expect(try await signals(h.store) == [.sessionEnded])
     }
 
     @Test func aStale401DoesNotSignOutANewerSession() async throws {
         let h = try await Harness { _, _ in .noContent }.signedIn()
-        let recorder = SignOutRecorder()
-        await recorder.start(h.store)
         await h.store.tokenRejected(BearerToken("an-older-token"))
-        await settle()
         #expect(await h.store.bearerToken() == BearerToken(secret))
-        #expect(await recorder.reasons.isEmpty)
+        #expect(try await signals(h.store) == [])
+    }
+
+    @Test func a401ToTheOldTokenAfterANewSignInKeepsTheNewOne() async throws {
+        // Request A leaves with token A and is held; the user signs in again
+        // (token B is stored); A is then answered 401. B must survive and no
+        // signal may fire.
+        let gate = Gate()
+        let h = try await Harness { request, _ in
+            switch request.url?.path() {
+            case "/api/slow":
+                gate.pass()
+                return notAuthenticated
+            case "/api/auth/token":
+                return .json(secondTokenAnswer)
+            default:
+                return .noContent
+            }
+        }.signedIn()
+
+        let slow = Task { try await h.client.send(Endpoint<EmptyResponse>(.get, "/api/slow")) }
+        try await gate.arrived()
+        #expect(h.server.requests.first?.header("Authorization") == "Bearer \(secret)")
+
+        _ = try await h.auth.signIn(email: email, password: password, deviceName: "iPad")
+        #expect(await h.store.bearerToken() == BearerToken(secondSecret))
+
+        gate.open()
+        await #expect(throws: APIError.unauthorized) { try await slow.value }
+
+        #expect(await h.store.bearerToken() == BearerToken(secondSecret))
+        #expect(h.secrets.peek(.credential) != nil)
+        _ = try await h.client.send(Endpoint<EmptyResponse>(.get, "/api/home"))
+        #expect(h.server.requests.last?.header("Authorization") == "Bearer \(secondSecret)")
+        #expect(try await signals(h.store) == [])
     }
 }
 
@@ -315,13 +421,10 @@ struct CredentialTests {
         #expect((DeviceLabel.make(family)?.unicodeScalars.count ?? 99) <= 64)
     }
 
-    @Test func clearingWhenSignedOutSignalsNothing() async {
+    @Test func clearingWhenSignedOutSignalsNothing() async throws {
         let store = CredentialStore(secrets: InMemorySecretStore())
-        let recorder = SignOutRecorder()
-        await recorder.start(store)
-        await store.clear()
-        await settle()
-        #expect(await recorder.reasons.isEmpty)
+        try await store.clear()
+        #expect(try await signals(store) == [])
     }
 }
 

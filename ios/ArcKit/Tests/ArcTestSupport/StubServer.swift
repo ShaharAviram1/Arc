@@ -110,6 +110,13 @@ public final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         self.server.withLock { $0 = server }
+        // Answered off the loading thread, so a handler held at a `Gate`
+        // does not stall the session's other requests.
+        let request = request
+        DispatchQueue.global().async { [self] in answer(request, from: server) }
+    }
+
+    private func answer(_ request: URLRequest, from server: StubServer) {
         do {
             let reply = try server.handle(request, body: Self.body(of: request))
             let response = HTTPURLResponse(
