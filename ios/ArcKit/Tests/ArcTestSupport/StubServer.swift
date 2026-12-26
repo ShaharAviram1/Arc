@@ -223,6 +223,7 @@ public final class Gate: Sendable {
 public struct TimedOut: Error {}
 
 /// Runs `body`, failing with `TimedOut` (and cancelling it) after `seconds`.
+@discardableResult
 public func withTimeout<T: Sendable>(_ seconds: Double, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
         group.addTask { try await body() }
