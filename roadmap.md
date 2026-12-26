@@ -2759,10 +2759,43 @@ its own worktree, each server Writer with its own test database;
       cancel the seek timer on the final flush; the PlayerSource comment;
       a closed player after a stray disappear. **For T8/T9:** skip the
       automatic demand when the device holds a copy.
-- [ ] **T6b — Player chrome, subtitles above the controls, countdown** (L,
+- [x] **T6b — Player chrome, subtitles above the controls, countdown** (L,
       Validator; the owner's device check) (FR-N3, FR-S11, FR-S5).
       CueLayout, PictureFit, CC, countdown only to ready, Skip 1:25, the
       1:30 card, speed.
+      Verified by the orchestrator 2026-12-26: built by a Writer, then
+      four fix rounds. My look at the first screenshots found a control
+      over a subtitle in three places (pause button over a burned-in line
+      and over a lifted cue on iPhone landscape; the end card over a cue):
+      fixed with pure layout rules (transport, cue and end-card obstacles;
+      a 22 % burned-in band) tested over five screens and two picture
+      shapes; retaken screenshots looked at. Reviewer (MAL + acquisition)
+      found the next episode could start after the screen was left, the
+      countdown ran in the background, and a late rewatch-end answer
+      still advanced: fixed with a tested `PlayerSession` coordinator.
+      Second review found a blocker (a queued return could leave a hidden
+      player playing and completing): fixed by flipping shown/hidden
+      synchronously, one play gate, and tests that fire show/hide/
+      background events with no settling, every order up to five. Third
+      review: no blockers; its usability races (stuck paused, a pause not
+      respected) fixed by one user-intent flag, property test widened to
+      six start states with engine events interleaved (8,886 runs). My
+      own `make ios-test` passed on each merged tip (255 playback tests).
+      Real look (Writer, local server, read-only dev launch): the real
+      AVPlayer engine resumed at the server's 893.6 s, not 0; only GETs
+      plus the sign-in. **Not proven:** text subtitles from a real stream
+      (no text-track episode locally; fixtures only), iPad landscape
+      (tests only), real AVPlayer timing of hide/show and seeks, that an
+      iPad tab switch fires the hide, the countdown and advance on the
+      real engine, VoiceOver, Reduce Motion, a device. **Owner calls
+      open:** a cap on untouched auto-advances; end-card Next on a
+      not-ready episode shows Fetch (the web fetches at once); chrome
+      hides while paused as on the web; nothing autoplays after an app
+      background except a player that had not started. **For T15:** an
+      episode ending over AirPlay with the app in the background loses
+      its end report under today's rule. **For T8/T9:** skip the automatic
+      demand when the device holds a copy.
+
 - [ ] **T7 — First TestFlight build** (S, orchestrator; the owner's portal
       steps once). `ios/scripts/testflight.sh`; installs on the iPad and the
       iPhone and signs in against production. **First installable build.**
