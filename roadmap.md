@@ -2697,6 +2697,15 @@ its own worktree, each server Writer with its own test database;
       restorable from a backup (unchanged for now: restorable).
 - [ ] **T5 — Shell, Sign in, Home, Show** (L, Validator; may split T5a
       shell/Sign in/design system, T5b Home, T5c Show) (FR-N2).
+      **T5a done** (orchestrator, 2026-12-26): session model in ArcKit
+      (24 tests), Sign in, five-tab shell, account sheet stub, design
+      tokens; my own `make ios-test` on the merge passed (48 ArcAuth + 40
+      ArcAPI tests, `** TEST SUCCEEDED **`, `** BUILD SUCCEEDED **`);
+      screens looked at from simulator screenshots taken with a fake
+      signed-in state (iPhone, iPad portrait, larger text). **Not shown:**
+      iPad landscape, a real sign-in against a server, the Keychain on a
+      device, autofill, VoiceOver. System font in place of Sora/Inter
+      (owner to decide). T5b and T5c open.
 - [ ] **T6a — Player core: playback, progress, demand** (L; **Reviewer: MAL
       writes + acquisition**; Validator) (FR-N3, FR-S3/S4, FR-A14). Ported
       ProgressReporter, the live `expected_duration` rule, a demand only on
