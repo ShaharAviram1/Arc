@@ -252,8 +252,15 @@ public final class PlayerModel {
     @ObservationIgnored private var isStarting = false
     /// The app is off the screen (FR-N3 item 6): nothing starts playing.
     @ObservationIgnored private var backgrounded = false
-    /// A stream became ready off the screen: it plays on the return.
+    /// A stream became ready off the screen, or was playing when the
+    /// screen hid: it plays on the return.
     @ObservationIgnored private var playOnReturn = false
+    /// `engine.play()` was asked and its `.playing` (or a `.paused`) has
+    /// not come back yet: a hide in between still resumes on the return.
+    @ObservationIgnored private var playAsked = false
+    /// A read was due while hidden (a poll, a live poll, an answer put
+    /// off): the return reads `/play` once (S1).
+    @ObservationIgnored private var readOnReturn = false
     @ObservationIgnored private var pendingIsResume = false
     @ObservationIgnored private var pendingShowsNotice = false
     @ObservationIgnored private var seenExpected: Double?
@@ -465,16 +472,45 @@ public final class PlayerModel {
         }
     }
 
-    /// Back on screen: a stream that became ready meanwhile starts; a
-    /// waiting episode is read again (it may have become ready). Never a
-    /// demand, never a write.
+    /// Back on screen, awaiting the return's `/play` re-read (the model's
+    /// own tests and `activityChanged`). As `screenShown`.
     public func enterForeground() async {
+        guard comeBack() else { return }
+        await returnRead()
+    }
+
+    /// Back on screen (`PlayerSession`, synchronously in the same call that
+    /// puts its screen back): the flag flips now, playback that was going
+    /// when the screen hid resumes now, and a player whose reads stopped
+    /// while hidden (waiting, live, or an answer put off) reads `/play`
+    /// once — the only part that runs later, and it checks again that the
+    /// player is still on screen when it does. Never a demand, never a write.
+    public func screenShown() {
+        guard comeBack() else { return }
+        track { [weak self] in await self?.returnRead() }
+    }
+
+    /// The synchronous half of the return: whether a re-read is due.
+    private func comeBack() -> Bool {
         backgrounded = false
+        guard phase != .closed else { return false }
         if phase == .playing, playOnReturn, isOpen {
             playOnReturn = false
-            engine.play()
+            startEngine()
         }
-        guard phase == .waiting else { return }
+        let due = readOnReturn || phase == .waiting
+        readOnReturn = false
+        return due
+    }
+
+    /// The return's one read, when it runs: only for a player still on
+    /// screen and open (else the next return reads).
+    private func returnRead() async {
+        guard phase != .closed else { return }
+        guard !backgrounded else {
+            readOnReturn = true
+            return
+        }
         await load()
     }
 
@@ -521,6 +557,11 @@ public final class PlayerModel {
         }
         demandAccepted = true
         cancelPoll()
+        // Off the screen nothing reads: the return does (S1).
+        guard !backgrounded else {
+            readOnReturn = true
+            return
+        }
         await load()
     }
 
@@ -529,9 +570,9 @@ public final class PlayerModel {
     public func togglePlay() {
         guard phase == .playing, isOpen else { return }
         if isPlaying {
-            engine.pause()
+            stopEngine()
         } else {
-            engine.play()
+            startEngine()
         }
     }
 
@@ -641,16 +682,23 @@ public final class PlayerModel {
         // the card stays, and Next is a tap (S1).
         if countdownLeft != nil { countdownCancelled = true }
         stopCountdown()
+        // Nothing polls off the screen (S1): the waiting poll and the live
+        // poll stop, and the return reads `/play` once instead.
+        if poll != nil || phase == .waiting || liveActive { readOnReturn = true }
+        cancelPoll()
         guard phase == .playing else { return }
         let token = background.begin(name: "Arc progress")
+        // Playing, or asked to (its `.playing` not here yet): it resumes on
+        // the return from a hide.
+        let wasPlaying = isPlaying || playAsked
         if isPlaying {
             isPlaying = false
-            if resumeOnReturn { playOnReturn = true }
             reporter?.pause(reported(playhead), duration)
         } else if let item, item.started, isOpen {
             reporter?.update(reported(playhead), duration)
         }
-        engine.pause()
+        if wasPlaying, resumeOnReturn { playOnReturn = true }
+        stopEngine()
         reporter?.flush()
         guard let token else { return }
         let chain = lastReport
@@ -674,6 +722,7 @@ public final class PlayerModel {
         }
         reporter?.close()
         engine.onEvent = nil
+        playAsked = false
         engine.unload()
         isPlaying = false
         cues = []
@@ -746,6 +795,13 @@ public final class PlayerModel {
             // The live poll: the download's numbers behind a playing video.
             info = answer
             scheduleLivePoll()
+            return
+        }
+        if backgrounded, answer.playlist_url != nil {
+            // Ready while nobody is there: loaded only on the return,
+            // which reads again (S1).
+            cancelPoll()
+            readOnReturn = true
             return
         }
         info = answer
@@ -831,10 +887,21 @@ public final class PlayerModel {
 
     private func schedulePoll(after seconds: Double) {
         cancelPoll()
+        // Off the screen nothing polls: the return reads once (S1).
+        guard !backgrounded else {
+            readOnReturn = true
+            return
+        }
         poll = clock.schedule(after: seconds) { [weak self] in
             guard let self else { return }
             self.poll = nil
-            self.track { await self.load() }
+            self.track { [weak self] in
+                guard let self, !self.backgrounded else {
+                    self?.readOnReturn = true
+                    return
+                }
+                await self.load()
+            }
         }
     }
 
@@ -864,6 +931,11 @@ public final class PlayerModel {
             return
         }
         guard phase != .closed, phase != .playing else { return }
+        // Hidden while the URL was made: loaded on the return (S1).
+        guard !backgrounded else {
+            readOnReturn = true
+            return
+        }
         if reporter == nil {
             reporter = ProgressReporter(clock: clock) { [weak self] position, duration in
                 self?.send(position: position, duration: duration)
@@ -908,9 +980,10 @@ public final class PlayerModel {
         case .playing:
             guard isOpen, !backgrounded else {
                 // Not ours to play yet (or off the screen): stop it, say nothing.
-                engine.pause()
+                stopEngine()
                 return
             }
+            playAsked = false
             guard !isPlaying else { return }
             isPlaying = true
             if hasEnded {
@@ -923,6 +996,7 @@ public final class PlayerModel {
             item = current
             reporter?.play(reported(playhead), duration)
         case .paused:
+            playAsked = false
             guard isPlaying else { return }
             isPlaying = false
             reporter?.pause(reported(playhead), duration)
@@ -932,9 +1006,19 @@ public final class PlayerModel {
             current.landed = seconds
             item = current
             position = seconds
-            if current.started { reporter?.seek(reported(seconds), duration) }
+            // Off the screen a landed seek is kept, not reported.
+            if current.started {
+                if backgrounded {
+                    reporter?.update(reported(seconds), duration)
+                } else {
+                    reporter?.seek(reported(seconds), duration)
+                }
+            }
         case .ended:
-            guard isOpen else { return }
+            // A hidden player is paused, so a real engine cannot reach the
+            // end; an end that arrives anyway sends nothing and counts
+            // nothing down (T1).
+            guard isOpen, !backgrounded else { return }
             isPlaying = false
             hasEnded = true
             if current.started {
@@ -966,7 +1050,7 @@ public final class PlayerModel {
         }
         cancelPoll()
         reporter?.suspend()
-        engine.pause()
+        stopEngine()
         phase = .failed(PendingRules.loadFailedBody)
     }
 
@@ -1034,7 +1118,7 @@ public final class PlayerModel {
         if backgrounded {
             playOnReturn = true
         } else {
-            engine.play()
+            startEngine()
         }
     }
 
@@ -1287,6 +1371,18 @@ public final class PlayerModel {
         resumeTimer?.cancel()
         resumedAt = at
         resumeTimer = clock.schedule(after: Self.resumeNoticeSeconds) { [weak self] in self?.resumedAt = nil }
+    }
+
+    /// The only `engine.play()`: never while off the screen.
+    private func startEngine() {
+        guard !backgrounded, phase == .playing else { return }
+        playAsked = true
+        engine.play()
+    }
+
+    private func stopEngine() {
+        playAsked = false
+        engine.pause()
     }
 
     // MARK: Tasks

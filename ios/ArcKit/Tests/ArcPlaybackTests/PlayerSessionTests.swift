@@ -343,11 +343,16 @@ struct SessionOffTheScreenTests {
         let s = ScreenHarness(answers())
         let five = await s.playing()
         s.session.disappear()
+        await s.settled()
+        let flushed = s.server.reports().count
         // The last frames play out somewhere nobody sees: the engine ends.
         five.engine.onEvent?(.ended)
         s.clock.advance(by: 30)
         await s.settled()
         #expect(five.model.countdownLeft == nil)
+        // A hidden player's end is ignored: no end report, no card (T1).
+        #expect(!five.model.hasEnded)
+        #expect(s.server.reports().count == flushed)
         #expect(s.builds == [.route])
         s.session.end()
         await s.settled()
@@ -366,8 +371,10 @@ struct SessionOffTheScreenTests {
         await s.settled()
         #expect(s.builds == [.route, linkTo6])
         let six = try #require(s.current)
-        six.engine.ready(duration: 1420)
-        six.engine.settle()
+        // Its `/play` is read, but a ready stream is loaded only on the
+        // return (S1, second review).
+        #expect(s.keys().filter { $0 == "GET \(playPath(1306))" }.count == 1)
+        #expect(six.engine.loaded.isEmpty)
         six.engine.tick(30, clock: s.clock)
         await s.settled()
         #expect(!six.engine.calls.contains("play"))
@@ -376,6 +383,9 @@ struct SessionOffTheScreenTests {
         s.session.activityChanged(from: .background, to: .inactive)
         s.session.activityChanged(from: .inactive, to: .active)
         await s.settled()
+        #expect(s.keys().filter { $0 == "GET \(playPath(1306))" }.count == 2)
+        #expect(six.engine.loaded.count == 1)
+        six.engine.ready(duration: 1420)
         six.engine.settle()
         await s.settled()
         #expect(six.engine.calls.contains("play"))
