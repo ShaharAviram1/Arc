@@ -5,6 +5,7 @@ import ArcHome
 import ArcShow
 import Foundation
 import ArcShared
+import Observation
 import UIKit
 import os
 
@@ -67,6 +68,9 @@ final class AppEnvironment {
     /// Runs `Session.run()` for the life of the process: owned here, not by
     /// a view, so closing one of several iPad windows does not stop it.
     private var sessionTask: Task<Void, Never>?
+    #if DEBUG
+    private var devSignInTask: Task<Void, Never>?
+    #endif
 
     private static let log = Logger(subsystem: "dev.atomworks.arc", category: "app")
 
@@ -103,8 +107,49 @@ final class AppEnvironment {
         )
         setup = .ready(session, address, services)
         sessionTask = Task { await session.run() }
+        #if DEBUG
+        startDevSignIn(session: session, arguments: arguments)
+        #endif
     }
+
+    #if DEBUG
+    /// `-arcDevSignIn` (DEBUG only): once the stored sign-in has been
+    /// checked, signs in with `ARC_DEV_EMAIL`/`ARC_DEV_PASSWORD` through the
+    /// ordinary path if the app is signed out, and only for a server on this
+    /// machine (`DevSignIn` is the gate). Logs one line, never the values.
+    private func startDevSignIn(session: Session, arguments: [String]) {
+        guard arguments.contains(DevSignIn.argument) else { return }
+        guard let dev = DevSignIn(
+            arguments: arguments, environment: ProcessInfo.processInfo.environment, baseURL: AppConfig.baseURL
+        ) else {
+            Self.log.notice("dev sign-in refused: needs a localhost server and both ARC_DEV_ variables")
+            return
+        }
+        DevLaunch.showRoute = dev.openShowID.map { .show(animeID: $0) }
+        devSignInTask = Task {
+            for await state in Observations({ session.state }) {
+                guard state != .launching else { continue }
+                if case .signedOut = state {
+                    Self.log.notice("dev sign-in: signing in to the local server")
+                    await session.signIn(email: dev.email, password: dev.password)
+                } else {
+                    Self.log.notice("dev sign-in: already signed in; nothing to do")
+                }
+                return
+            }
+        }
+    }
+    #endif
 }
+
+#if DEBUG
+/// What an allowed `-arcDevSignIn` launch asked the shell to open.
+@MainActor
+enum DevLaunch {
+    /// `-arcDevOpenShow <anime id>`: the Show route Home opens on.
+    static var showRoute: AppRoute?
+}
+#endif
 
 #if DEBUG
 /// DEBUG-only launch arguments that start the app in a fixed state with a
