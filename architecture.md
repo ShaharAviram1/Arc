@@ -1236,7 +1236,10 @@ frozen for the life of the model), Continue watching, Ready to watch, Airing
 this week beside Arriving now, Catch up, Picked for you, and the API line
 with the TMDB attribution. It keeps the last good page when a refresh fails
 (the web shows its error state instead) and says so in a banner. It refreshes
-on pull, on return to the foreground, every 30 s while an arrival bar moves,
+on pull, on return to the foreground (after a real trip to the background,
+or once the page is 60 s old; the first activation after launch does not
+repeat the launch's load, and the model, owned by the shell, loads once
+however often its view is re-created), every 30 s while an arrival bar moves,
 and 300 ms after the first `episode_state` event of a burst on `/api/events`;
 the Home view owns that stream for now (reconnecting after 2, 5, 15, 30, then
 every 60 s; it stops on a 401), until one app-wide owner is decided. Airing
@@ -1266,7 +1269,10 @@ header (eyebrow, alt titles, meta line, rewatch badge and note, watched
 line, MAL sync line, dormant and waiting notes, fallback notice, next
 airing, AniList/MAL links), the header Play and the episode rows (state
 label and tone, progress, problem, demanded chip, est. dates, Play or
-Fetch-and-play, the demand-cap and other refusals said in place). It keeps
+Fetch-and-play, the demand-cap and other refusals said in place). The
+header puts Play, the list controls and their notes above the synopsis,
+which is clamped to four lines with a More / Less toggle when the clamp
+hides text (alt titles clamped to two lines on compact width). It keeps
 the last good page when a refresh fails, refreshes on pull, on return to the
 foreground and every 15 s while an episode is moving, and uses the device's
 time zone (the profile has none). **The only writes are the list status and
@@ -1282,10 +1288,10 @@ placeholder ("Downloads arrive in a later build"). Not ported: the dormant
 note's "Fetch this show" (a write that starts acquisition), franchise, Made
 by, admin override, retry transcode, few-seeders pin, change release,
 withdraw demand, keep offline, trips, the watched control and the rewatch
-toggles (later tasks). DEBUG adds `-arcPreviewShow airing|rewatch|error`
+toggles (later tasks). DEBUG adds `-arcPreviewShow airing|rewatch|error|long`
 (opens that fixture Show over Home, at the fixture clock in UTC; a pick is
 answered locally), `-arcPreviewShowMenu status|score` and
-`-arcPreviewShowAnchor episodes`.
+`-arcPreviewShowAnchor episodes` and `-arcPreviewSynopsisOpen`.
 
 **Dev sign-in (DEBUG).** `-arcDevSignIn` signs a simulator build in to a
 server on this machine through the ordinary `Session.signIn`, with
@@ -9497,3 +9503,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T5c, Writer) — **The Show screen is built** (§3 "iOS client (M23)": Show, layout). New ArcKit target `ArcShow`; `.show` now opens it (the Player stays a placeholder). Its only writes are list status and score, one PUT (exactly the changed field, `"score": null` to clear) or DELETE per explicit pick, none for the value already set. Differs from the web: the pick is shown optimistically and rolled back on failure, a successful write is followed by a GET, dates use the device time zone, and the dormant note has no "Fetch this show" button. No server or pbxproj change; the generator filter already had the paths.
 - 2026-12-26 (M23 T5c review fixes, Writer) — **Show pick drawn over the latest answer; preview arguments gated** (§3 "iOS client (M23)": Show, Session and shell). `ShowModel.show` is built on every read from the current page plus the pick in flight (`writing`, observed), so progress and MAL sync follow reads during a write and a rollback alone redraws; no stored overlay. DEBUG screenshot arguments are parsed once by `ArcShared.PreviewLaunchOptions`: the screen options (`-arcPreviewShow…`, `-arcPreviewHome…`, `-arcPreviewAccountSheet`) do nothing unless `-arcPreviewSignedIn` puts the app on its fixture session, so they never act against a real server. A source tripwire test checks the Show views call `pickStatus`/`pickScore` only from a choice's Button.
 - 2026-12-26 (M23 real look, Writer) — **DEBUG dev sign-in for a local server** (§3 "iOS client (M23)": Show). `-arcDevSignIn` / `-arcDevOpenShow`, gated by `ArcShared.DevSignIn` to loopback hosts and env credentials, Release-free; used for the first look at Sign in, Home and Show against the local dev API (read-only).
+- 2026-12-26 (M23 real-look fixes, Writer) — **Home loads once at launch; Show's synopsis folds** (§3 "iOS client (M23)": Home, Show). The iPad's first real run loaded Home twice: the scene became active only ~7 s after the first load, and the view's "became active" refresh fired. `HomeModel` now owns the first load (`loadIfNeeded`) and the activation rule (`activityChanged`, `refreshesOnActivation`: after a real background since the last load began, or a page 60 s old). Show puts the actions and notes above the synopsis on every width and clamps it to four lines with More / Less; DEBUG preview `long`.
