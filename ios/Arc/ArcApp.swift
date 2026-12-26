@@ -12,8 +12,8 @@ struct ArcApp: App {
         WindowGroup {
             Group {
                 switch environment.setup {
-                case .ready(let session, let address):
-                    RootView(session: session, address: address)
+                case .ready(let session, let address, let services):
+                    RootView(session: session, address: address, services: services)
                 case .misconfigured(let value):
                     MisconfiguredView(value: value)
                 }
@@ -28,6 +28,7 @@ struct ArcApp: App {
 struct RootView: View {
     let session: Session
     let address: ServerAddress
+    let services: AppServices
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -42,7 +43,8 @@ struct RootView: View {
                 SignInView(session: session, address: address, notice: notice)
                     .transition(.opacity)
             case .signedIn(let account):
-                ShellView(session: session, account: account, address: address)
+                ShellView(session: session, account: account, address: address, services: services)
+                    .environment(\.artwork, services.artwork)
                     .transition(.opacity)
             }
         }

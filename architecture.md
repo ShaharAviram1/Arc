@@ -1129,11 +1129,13 @@ ios/
     Package.swift
     Sources/
       ArcAPI/              # generated types, APIClient, Endpoint, APIError, ServerAddress (the Origin header), BearerToken, SSE reader (T4)
-      ArcAuth/             # KeychainStore, CredentialStore (token + user id; device id), DeviceIdentity, DeviceAuth (sign-in/out), PlayerCookie (T4)
+      ArcAuth/             # KeychainStore, CredentialStore (token + user id; device id), DeviceIdentity, DeviceAuth (sign-in/out), PlayerCookie (T4); Session (T5a)
+      ArcArtwork/          # ArtworkLoader: own URLSession + disk URLCache, bearer only to the Arc origin, ImageIO downsampling, in-memory decode cache (T5b)
+      ArcHome/             # HomeModel, HomeSource (GET only), the web Home rules ported (episodes, hero, airing, season picks, arriving, failures), DEBUG fixtures (T5b)
       ArcPlayback/         # ProgressReporter, DurationRule, NextEpisodeRule, LiveWindow, CueLayout, PictureFit
       ArcOffline/          # DownloadStore, DownloadEngine (background URLSession), Outbox, SyncReplayer,
                            #   Holdings, WatchedSweeper, TripAutoKeep, KeepClient, FileVault, SHA-256 check
-      ArcShared/           # WidgetSnapshot, App Group paths, deep-link enum (app and widget)
+      ArcShared/           # AppRoute (T5b: .show, .player; opening one never writes), WidgetSnapshot, App Group paths, deep-link enum (app and widget)
     Tests/                 # Swift Testing, one target per module; ArcTestSupport (stub URLProtocol server, not in the product)
   Arc/                     # app target: ArcApp, AppDelegate (background-session events, APNs token),
                            #   Features/{SignIn,Home,Show,Player,Downloads,Schedule,MyList,Search,Trips,Account},
@@ -1148,8 +1150,8 @@ ios/
 class (not an actor: it holds no mutable state) over one **ephemeral**
 `URLSession` with cookies off (`httpCookieStorage = nil`,
 `httpShouldSetCookies = false`, accept policy `.never`) and no response
-cache, so the API neither sends nor keeps a cookie or a cached body; an image
-cache, when T5 needs one, is a separate session. Every authenticated request
+cache, so the API neither sends nor keeps a cookie or a cached body; images
+have their own session (`ArcArtwork`, below). Every authenticated request
 carries `Authorization: Bearer <device token>`, set per request (not in
 `httpAdditionalHeaders`); unsafe methods (POST, PUT, PATCH, DELETE) also
 carry `Origin: <base URL origin>`, canonicalised as `origin_of` does, which
@@ -1221,6 +1223,40 @@ arguments (`-arcPreviewSignedIn`, `-arcPreviewSignedOut`,
 `-arcPreviewSignInError`, `-arcPreviewSessionEnded`,
 `-arcPreviewAccountSheet`) that use a fixed session with no Keychain and no
 network; they are compiled out of Release.
+
+**Home (built in T5b).** `ArcHome.HomeModel` (`@MainActor`, `@Observable`)
+loads what the web Home loads — `GET /api/home`, `/api/schedule`,
+`/api/recs`, `/api/list` and `/api/health` (the last without a credential) —
+and derives the web's blocks in the web's order with pure ports of
+`client/src/pages/home/*` and the Home.tsx helpers: failures (three, then a
+fold; dismissals kept per account in `UserDefaults`, never sent), the
+next-episode hero or, with nothing to watch, the season hero (its order
+frozen for the life of the model), Continue watching, Ready to watch, Airing
+this week beside Arriving now, Catch up, Picked for you, and the API line
+with the TMDB attribution. It keeps the last good page when a refresh fails
+(the web shows its error state instead) and says so in a banner. It refreshes
+on pull, on return to the foreground, every 30 s while an arrival bar moves,
+and 300 ms after the first `episode_state` event of a burst on `/api/events`;
+the Home view owns that stream for now (reconnecting after 2, 5, 15, 30, then
+every 60 s; it stops on a 401), until one app-wide owner is decided. Airing
+times use the schedule answer's `timezone` (the viewer's zone on the
+server), as the web shows them. **Home never writes**: every request is a
+GET, and a tap only pushes an `AppRoute` (`.show`, `.player`) through the
+one `navigationDestination` in `Features/Navigation/AppRoutes.swift`, switches
+tab, or opens a web-only page (sync log, Recommendations) in Safari. A
+not-ready episode opens the player without a demand; the season hero has no
+"Add to list". Show and Player are placeholder screens until T5c and T6a.
+`ArcArtwork.ArtworkLoader` fetches artwork on its own `URLSession` (200 MB
+disk `URLCache` in Caches/Artwork, cookies off), resolves `/path` URLs
+under the server, sends the bearer only to the Arc origin (scheme, host and
+port) and strips it from any redirect that leaves it (today all artwork is
+on AniList and TMDB, so it carries none), downsamples with ImageIO, keeps
+160 decoded images in memory, and is cancelled when a view goes away; views
+draw a placeholder coloured from the title meanwhile. DEBUG adds
+`-arcPreviewHome populated|failures|empty|error` and
+`-arcPreviewHomeAnchor continue|week|picks` (with `-arcPreviewSignedIn`):
+fixture JSON produced by the server's own response models, a fixed clock of
+Saturday 26 Dec 2026, placeholder artwork and no network.
 
 **Player.** `AVPlayer` + `AVPlayerLayer` in a `UIViewRepresentable` with
 Arc's own SwiftUI controls (no `AVPlayerViewController`, whose controls
@@ -9417,3 +9453,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T4 review fixes) — **The API client refuses redirects, and sign-out clears locally first** (§3 "iOS client (M23)", Networking). A 3xx is `APIError.redirected` and is never followed, for requests and the event stream (a redirect could carry the bearer to another host, or a hop without it could answer 401 and end the session). Sign-out now forgets the token before sending `DELETE /api/auth/token` (explicit token, 10 s), so its signal is always `.signedOut`; a refused Keychain delete is reported (thrown) instead of swallowed, and the refused token is hidden from `credential()` as from `bearerToken()`.
 - 2026-12-26 (M23 T5a) — **The app's session, Sign in, shell and design system are built** (§3 "iOS client (M23)", Session and shell). `Session` in ArcAuth consumes `signOuts`; an offline or 5xx launch stays signed in with the profile unknown; the Keychain group comes from two new Info.plist keys (no team id written anywhere). Differs from the earlier text: the Sora and Inter fonts are not bundled yet (system face behind `ArcFont`); the account sheet's devices list, notifications and Safari links stay for T13.
 - 2026-12-26 (M23 T5b prep, Writer) — **Nullable fields come through in the generated Swift types** (§3 "iOS client (M23)", OpenAPI flow and layout). `export_openapi.py` folds `anyOf: [X, null]` into `X`'s `type` (OpenAPIKit's own encoding of a nullable schema; an `enum` keeps its values without `null`), so the build no longer prints `Schema "null" is not supported` (68 before, 0 after) and properties it used to drop are optionals. The generator filter adds the Home and Show paths. Found: the generated `ListEntryPatch` omits a nil `score`, so it cannot send the `"score": null` that clears a score.
+- 2026-12-26 (M23 T5b, Writer) — **The Home screen is built, read-only** (§3 "iOS client (M23)": Home, layout, Networking). New ArcKit targets `ArcHome` and `ArcArtwork` and `AppRoute` in `ArcShared`; Show and Player are placeholders. Differs from the web: a failed refresh keeps the last good page; the season hero has no "Add to list" and a not-ready card does not demand (both would write from Home); the outbox's problem rows and the banner-shape probe are not ported (no outbox until T10; a banner of unknown shape is framed as a poster). The `/api/events` stream is owned by the Home view until an app-wide owner is decided. No server or pbxproj change; the generator filter already had the paths.
