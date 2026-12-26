@@ -1287,6 +1287,17 @@ toggles (later tasks). DEBUG adds `-arcPreviewShow airing|rewatch|error`
 answered locally), `-arcPreviewShowMenu status|score` and
 `-arcPreviewShowAnchor episodes`.
 
+**Dev sign-in (DEBUG).** `-arcDevSignIn` signs a simulator build in to a
+server on this machine through the ordinary `Session.signIn`, with
+`ARC_DEV_EMAIL`/`ARC_DEV_PASSWORD` passed only as `SIMCTL_CHILD_…`
+variables on `xcrun simctl launch`; `-arcDevOpenShow <anime id>` then opens
+that Show over Home. `ArcShared.DevSignIn` is the gate: the base URL's host
+must be exactly `localhost`, `127.0.0.1` or `::1` and both variables set,
+else nothing happens. Compiled out of Release. The build must be ad-hoc
+signed (`CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-`): an unsigned
+simulator build (`CODE_SIGNING_ALLOWED=NO`) gets Keychain error -34018 and
+cannot sign in at all.
+
 **Player.** `AVPlayer` + `AVPlayerLayer` in a `UIViewRepresentable` with
 Arc's own SwiftUI controls (no `AVPlayerViewController`, whose controls
 would sit over the subtitles). Text cues come from an
@@ -9485,3 +9496,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T5b, Writer) — **The Home screen is built, read-only** (§3 "iOS client (M23)": Home, layout, Networking). New ArcKit targets `ArcHome` and `ArcArtwork` and `AppRoute` in `ArcShared`; Show and Player are placeholders. Differs from the web: a failed refresh keeps the last good page; the season hero has no "Add to list" and a not-ready card does not demand (both would write from Home); the outbox's problem rows and the banner-shape probe are not ported (no outbox until T10; a banner of unknown shape is framed as a poster). The `/api/events` stream is owned by the Home view until an app-wide owner is decided. No server or pbxproj change; the generator filter already had the paths.
 - 2026-12-26 (M23 T5c, Writer) — **The Show screen is built** (§3 "iOS client (M23)": Show, layout). New ArcKit target `ArcShow`; `.show` now opens it (the Player stays a placeholder). Its only writes are list status and score, one PUT (exactly the changed field, `"score": null` to clear) or DELETE per explicit pick, none for the value already set. Differs from the web: the pick is shown optimistically and rolled back on failure, a successful write is followed by a GET, dates use the device time zone, and the dormant note has no "Fetch this show" button. No server or pbxproj change; the generator filter already had the paths.
 - 2026-12-26 (M23 T5c review fixes, Writer) — **Show pick drawn over the latest answer; preview arguments gated** (§3 "iOS client (M23)": Show, Session and shell). `ShowModel.show` is built on every read from the current page plus the pick in flight (`writing`, observed), so progress and MAL sync follow reads during a write and a rollback alone redraws; no stored overlay. DEBUG screenshot arguments are parsed once by `ArcShared.PreviewLaunchOptions`: the screen options (`-arcPreviewShow…`, `-arcPreviewHome…`, `-arcPreviewAccountSheet`) do nothing unless `-arcPreviewSignedIn` puts the app on its fixture session, so they never act against a real server. A source tripwire test checks the Show views call `pickStatus`/`pickScore` only from a choice's Button.
+- 2026-12-26 (M23 real look, Writer) — **DEBUG dev sign-in for a local server** (§3 "iOS client (M23)": Show). `-arcDevSignIn` / `-arcDevOpenShow`, gated by `ArcShared.DevSignIn` to loopback hosts and env credentials, Release-free; used for the first look at Sign in, Home and Show against the local dev API (read-only).
