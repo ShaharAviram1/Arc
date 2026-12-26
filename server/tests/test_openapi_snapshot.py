@@ -64,7 +64,9 @@ def test_nested_schemas_are_normalised() -> None:
     out = export.normalise(node)
     a = out["components"]["schemas"]["A"]
     assert type(a["properties"]["n"]["minimum"]) is int
-    assert type(a["anyOf"][0]["maximum"]) is int
+    # The nullable anyOf is folded into ``type`` first (test_openapi_nullable.py).
+    assert a["type"] == ["integer", "null"]
+    assert type(a["maximum"]) is int
 
 
 def test_non_whole_floats_are_left_alone() -> None:
