@@ -22,3 +22,10 @@ filter:
     # the path's DELETE, removing the entry, comes with it).
     - /api/anime/{anime_id}
     - /api/list/{anime_id}
+    # Player (M23 T6a): what the player opens with, its progress reports,
+    # the explicit Fetch press (demand; the path's DELETE comes with it) and
+    # the explicit mark watched / un-mark.
+    - /api/episodes/{episode_id}/play
+    - /api/progress
+    - /api/episodes/{episode_id}/demand
+    - /api/episodes/{episode_id}/watched
