@@ -1128,13 +1128,13 @@ ios/
   ArcKit/                  # local Swift package: all logic, unit-tested without the app
     Package.swift
     Sources/
-      ArcAPI/              # generated types, APIClient, Endpoint, APIError, Origin header, SSE reader
-      ArcAuth/             # Keychain, CredentialStore (token + user + device id), DeviceIdentity, SignIn
+      ArcAPI/              # generated types, APIClient, Endpoint, APIError, ServerAddress (the Origin header), BearerToken, SSE reader (T4)
+      ArcAuth/             # KeychainStore, CredentialStore (token + user id; device id), DeviceIdentity, DeviceAuth (sign-in/out), PlayerCookie (T4)
       ArcPlayback/         # ProgressReporter, DurationRule, NextEpisodeRule, LiveWindow, CueLayout, PictureFit
       ArcOffline/          # DownloadStore, DownloadEngine (background URLSession), Outbox, SyncReplayer,
                            #   Holdings, WatchedSweeper, TripAutoKeep, KeepClient, FileVault, SHA-256 check
       ArcShared/           # WidgetSnapshot, App Group paths, deep-link enum (app and widget)
-    Tests/                 # Swift Testing, one target per module
+    Tests/                 # Swift Testing, one target per module; ArcTestSupport (stub URLProtocol server, not in the product)
   Arc/                     # app target: ArcApp, AppDelegate (background-session events, APNs token),
                            #   Features/{SignIn,Home,Show,Player,Downloads,Schedule,MyList,Search,Trips,Account},
                            #   DesignSystem/, Resources
@@ -1144,15 +1144,36 @@ ios/
   scripts/testflight.sh    # (planned) archive, export, upload; run on the build Mac on the owner's word
 ```
 
-**Networking.** `APIClient` is an actor over one default-configuration
-`URLSession` (with a large `URLCache` for images). Every request carries
-`Authorization: Bearer <device token>`, set per request (not in
-`httpAdditionalHeaders`); unsafe methods also carry `Origin: <base URL
-origin>`, which satisfies `OriginCheckMiddleware` unchanged (§7). A 401
-clears the credential and returns to Sign in; 409 and 422 `{"detail"}`
-bodies decode to typed refusals, as `client/src/lib/api.ts` does. One
-`URLSession.bytes` stream reads `/api/events` (§5.9) while the app is in the
-foreground and nudges the stores; every screen also polls. How each channel
+**Networking** (built in T4). `APIClient` is a stateless `Sendable` final
+class (not an actor: it holds no mutable state) over one **ephemeral**
+`URLSession` with cookies off (`httpCookieStorage = nil`,
+`httpShouldSetCookies = false`, accept policy `.never`) and no response
+cache, so the API neither sends nor keeps a cookie or a cached body; an image
+cache, when T5 needs one, is a separate session. Every authenticated request
+carries `Authorization: Bearer <device token>`, set per request (not in
+`httpAdditionalHeaders`); unsafe methods (POST, PUT, PATCH, DELETE) also
+carry `Origin: <base URL origin>`, canonicalised as `origin_of` does, which
+satisfies `OriginCheckMiddleware` unchanged (§7); GET carries none. A 401 to
+a request sent with the stored token clears the credential and `CredentialStore.signOuts`
+yields `.sessionEnded` once per credential (the app returns to Sign in); 403,
+404, 409, 422 and 5xx `{"detail"}` bodies decode to typed `APIError` cases
+(string, `{code, message}`, validation list without `input`, or field map),
+as `client/src/lib/api.ts` does, and 429 carries `Retry-After`. The token is
+a `BearerToken` whose description and mirror are redacted; the generated
+`TokenOut` is not used for the sign-in answer, because it would hold the
+token as a printable `String`. Redirects are never followed: a 3xx ends
+the request (and the event stream) as `APIError.redirected`, so the bearer
+never travels to another host and a 3xx never clears the credential.
+Sign-out first forgets the token locally (`signOuts` yields `.signedOut`,
+whatever 401s in-flight requests get afterwards), then sends `DELETE
+/api/auth/token` with that token passed explicitly, bounded by a 10 s
+timeout; the answer, an offline device or cancellation change nothing, and
+the device UUID is kept. If the Keychain refuses the delete, sign-out
+throws so the app can say so: the token is never used again in this
+process, but the item is still there at the next launch. One
+`URLSession.bytes` stream reads `/api/events` (§5.9) through a pure
+`SSEParser` while the app is in the foreground and nudges the stores; it
+does not reconnect by itself, and every screen also polls. How each channel
 authenticates:
 
 | Channel | Credential |
@@ -9354,3 +9375,5 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-25 (M22 T16, Writer) — **The M22 end-to-end test** (§10). `tests/slow/test_m22_flow.py`, tests only. qBittorrent is stubbed at its HTTP boundary rather than real, following the M20 and M21 flows rather than the plan's "real qBittorrent in slow mode", so the file needs no container; the media are generated with `lavfi` rather than cloned from a library episode, so it runs on any machine with ffmpeg. The app in the email flow is built in a fixture: `create_app` → `setup_logging` removes the root logger's handlers, so an app made inside a test body silently drops `caplog`'s and a "no token in the logs" check made after it sees nothing.
 - 2026-12-26 (M23 T0, docs first; owner's M23 answers) — **The native iPad/iPhone app is designed, not built** (new §3 "iOS client (M23)"; §1 stack rows; §4 `sessions` columns, `push_registrations`, `push_deliveries`, planned for T1 and T16; new §5.10 device sign-in, §5.11 new-episode push, §5.12 AirPlay; §5b planned rows for `/api/auth/token`, `/api/auth/sessions`, the admin session revoke and `/api/devices/{id}/push`; §7 device sessions and the APNs key; §8 the `.p8` mount and TestFlight from the build Mac; §9 `DEVICE_SESSION_TTL_DAYS` and `APNS_*`; §10 the path-filtered `ios` CI job). Swift 6 + SwiftUI, minimum iOS 26.0, no third-party packages beyond Apple's OpenAPI generator and runtime in types-only mode, Codable JSON persistence, logic in `ArcKit`. Device tokens ride as bearer for the API and as the `arc_session` cookie for AVPlayer, so `csrf.py` and the media routes need no change; `httpx[http2]` is the one new server dependency (T16). The AirPlay media grant is **not** designed in: it stays an open decision (spec §9), asked only if spike S3 fails.
 - 2026-12-26 (M23 T1 and T3 built; docs reconciled) — **Device sessions and the iOS skeleton are as built, and the "planned" markers on them are gone** (§1 Auth and Native app rows, §3 "iOS client (M23)" and its layout, §4 `sessions`, §5.10, §5b auth/session rows, §7 device sessions, §9 `DEVICE_SESSION_TTL_DAYS`, §10 the `ios-changes` and `ios` jobs). T1: revision `90bf3dfe37c8`; `POST`/`DELETE /api/auth/token`, `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{ref}`, admin `DELETE /api/users/{id}/sessions/{ref}`. Changes the review drove, now documented: sign-in refuses control characters (and a NUL in the password) and its 422 never echoes input, so `/login` and `/token` parse their body by hand; deactivating an account ends all its sessions; the Bearer scheme is case-insensitive with any whitespace after it, and a present Bearer header is the only credential read (the cookie is ignored even when the bearer fails; this replaces the earlier "the bearer wins" wording). An admin listing of a user's sessions is not built: planned for T14 with the web devices page. T3: `ios/Arc.xcodeproj` (targets Arc and ArcWidget), `ios/Config`, the `ArcKit` package with five nearly empty modules, `make ios-test` and the CI jobs. **Build-time third-party packages, recorded honestly:** swift-openapi-generator 1.14.4 pulls OpenAPIKit and Yams; they run in the build plugin only and are not linked into the app, so the app itself still ships only Apple's runtime. Still planned: T2 (export script), T14, T15, T16 and every feature of the app.
+- 2026-12-26 (M23 T4, Writer) — **ArcKit networking and auth are built** (§3 "iOS client (M23)": Networking, layout). As built and differing from the earlier text: `APIClient` is a `Sendable` final class rather than an actor, over an ephemeral session with cookie handling and the response cache off (no "large URLCache for images" on the API session; images get their own session when T5 needs one); `ArcAuth` depends on `ArcAPI`; a non-product `ArcTestSupport` target holds the stub `URLProtocol` server the tests share. The Keychain items are generic passwords (service `dev.atomworks.arc`, accounts `device-session` and `device-id`, `kSecAttrAccessibleAfterFirstUnlock`, not synchronised), with the access group passed in by the app. The `arc_session` player cookie is built by `PlayerCookie` (host-only, path `/`, Secure on https, session-only) for `AVURLAssetHTTPCookiesKey` only. No server change.
+- 2026-12-26 (M23 T4 review fixes) — **The API client refuses redirects, and sign-out clears locally first** (§3 "iOS client (M23)", Networking). A 3xx is `APIError.redirected` and is never followed, for requests and the event stream (a redirect could carry the bearer to another host, or a hop without it could answer 401 and end the session). Sign-out now forgets the token before sending `DELETE /api/auth/token` (explicit token, 10 s), so its signal is always `.signedOut`; a refused Keychain delete is reported (thrown) instead of swallowed, and the refused token is hidden from `credential()` as from `bearerToken()`.
