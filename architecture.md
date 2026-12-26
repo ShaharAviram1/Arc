@@ -1426,24 +1426,47 @@ a sign stays at its height and steps aside), inside the side safe areas;
 the top bar (and a one-line sign band) and the nearest of the bar, the
 bottom stack's reserved two-line band and, for a burned-in picture, the
 fitted picture's bottom 22 %, 8 pt clear of each, shrinking it to no less
-than 44 pt buttons where that room is short.
+than 44 pt buttons where that room is short. `EndCardLayout` places the
+end card: on a short screen (under 600 pt tall, an iPhone held sideways)
+one 68 pt row (ring, heading, Next, Keep watching, "Back to the show" as a
+text button) in the top-trailing area under the top bar; elsewhere two rows
+(126 pt) above the bar on the trailing side, or at the top where that would
+meet a burned-in picture's bottom 22 %; the cues treat it as an obstacle,
+and the centre transport is hidden while it shows
+(`ChromeRule.transportShown`).
 `PictureFit` (a port of `fitAbove`) scales and lifts a burned-in picture
 above the bar. The CC choice is remembered per account in `UserDefaults`
 under the web's key (`arc:subtitles-off:<id>`); the speed is not stored.
 `EndCardRule` ports the end card (1:30 and at the end; Next episode /
 Next season (direct only) / Keep watching / Back to the show) and the
-10 s countdown, which `PlayerModel` runs only at the media's end to a ready
-next episode (`NextEpisodeRule.autoAdvance`), never at a season's or a
-pass's end, stopping when a report says the pass ended. Moving on (the
-countdown or the card's button) closes the player and publishes a
-`NextPlayer`, whose origin is always `.link`; the screen waits for the
-finished player's report chain (`drained()`), then builds the next player
-in place as a link. Unlike the web, the card's Next on a fetchable episode
-does not demand: it opens the waiting player, whose Fetch is the press.
-A screen that disappears without a pop closes its player and, on return,
-rebuilds it for the same episode as a link. DEBUG `-arcPreviewPlayer
-<variant>` (`-arcPreviewLandscape`) draws the player over fixtures for
-screenshots.
+10 s countdown, which `PlayerModel` runs only at the media's end, on
+screen, to a ready next episode (`NextEpisodeRule.autoAdvance`), never at a
+season's or a pass's end, stopping when a report says the pass ended or the
+end report failed, and stopping for good when the app or the screen goes
+away (the card stays; Next is a tap). Moving on publishes a `NextPlayer`,
+whose origin is always `.link`: the card's tap closes the player at once;
+the countdown leaves it open. **`PlayerSession`** (ArcPlayback, tested) is
+the screen's coordinator and `PlayerScreen` a thin view over it reporting
+appear/disappear, the scene's activity and its dismissals (`end()` from ✕,
+Back to the show, and the session's isolated deinit on a pop). It builds
+every player through the injected factory (the app's goes through
+`AppServices.makePlayer`, so DEBUG dev launches stay read-only): the
+route's own origin once, every other player `.link`. A disappearance that
+is not a dismissal hides the player (`screenHidden`: paused, one flush, no
+countdown; resumed on return), never closes or rebuilds it, so a Play
+press's demand survives. On a hand-off it waits for the finished player's
+reports (`drained()`), declines an automatic advance unless
+`mayAdvanceAutomatically` still holds (on screen, end report answered,
+pass not ended, next still ready), closes, drains again, and builds the
+next player only while visible (else when the screen is back); after
+`end()` nothing is built or opened again. A player built while the app is
+in the background starts backgrounded. While a user seek is in flight the
+model reads neither `.time` nor the playhead (AVPlayer reports the target
+early); `AVPlayerEngine` gives each item its own cue receiver and the model
+draws cues only from the current, ready item. Unlike the web, the card's
+Next on a fetchable episode does not demand: it opens the waiting player,
+whose Fetch is the press. DEBUG `-arcPreviewPlayer <variant>`
+(`-arcPreviewLandscape`) draws the player over fixtures for screenshots.
 
 **Persistence** (replacing IndexedDB and OPFS). Codable JSON documents,
 each owned by one actor, written atomically, with a `schemaVersion`:
@@ -9628,3 +9651,4 @@ asked*, so `make test` is exactly as fast as it was.
 - 2026-12-26 (M23 T6a, Writer) — **The player core is built** (§3 "iOS client (M23)": Player as built, Dev sign-in). New ArcKit target `ArcPlayback` (`PlayerModel`, `ProgressReporter`, `DurationRule`, `LiveWindow`, `ResumeRule`, `PendingRules`, `NextEpisodeRule`, `AVPlayerEngine`) and `Features/Player` in the app. Differs from the web on purpose: opening a not-ready episode never demands; only the "Fetch it" press does (FR-N3). Resume is server-only until the outbox exists; failed reports are handed to a no-op outbox; `DurationRule` may return 0 (web behaviour, report withheld) rather than "never 0"; external playback off until AirPlay. DEBUG `-arcDevOpenPlayer` / `-arcDevAutoplaySeconds` added under the dev sign-in gate.
 - 2026-12-26 (M23 T6a review fixes, Writer) — **The player demands on a Play press, as the spec says, and opens with the seek first** (§3 "iOS client (M23)": Player as built, Dev sign-in). Supersedes the line above on demand: `AppRoute.player` carries `opened: .playPress | .link`; a Play press's player demands once on its opening answer (FR-N3 item 5, the web's rule), a link only reads. Playback and reports start only after the opening seek lands (no live-edge or 0 report); close/background never read a fresh item's playhead; a failed stream stops the reporter; background time around the last report; the return is a real trip to the background; Watched follows a server-counted completion; one stream per answer. A dev launch with a player argument builds read-only players.
 - 2026-12-26 (M23 T6b, Writer) — **The player's chrome, Arc-drawn subtitles above it, and the countdown** (§3 "iOS client (M23)": Player chrome as built). Legible output with rendering suppressed feeds `CueLayout`/`SubtitleOverlay`; `PictureFit` for burned-in pictures; `EndCardRule` + a countdown that opens only a ready next episode as a `.link`; Skip 1:25, speed (not stored), CC remembered per account. Differs from the web on purpose: the end card's Next on a fetchable episode opens the waiting player instead of demanding; Next season is offered only where no list touch is needed. Carried T6a review fixes: a late demand answer acts only while waiting; `flush` cancels a settling seek.
+- 2026-12-26 (M23 T6b review fixes, Writer) — **The player screen gets a tested coordinator, and the chrome's layout rules are fixed** (§3 "iOS client (M23)": Player chrome as built). `PlayerSession` owns the current player, visibility and scene activity: next players are built only while the screen is visible and never after a dismissal, an automatic advance waits for the end report's answer and is declined if the pass ended, the report failed or the screen left, a disappearance hides instead of closing (the rebuild path is gone), and a player born in the background starts backgrounded; the countdown never runs off the screen; a tick during a seek in flight reports the landed position; stale cues are dropped per item. Layout rules, as pure functions with tests over five screens and two aspects: the centre transport keeps 8 pt clear of the top bar, a one-line sign band, the bar, the bottom cue stack's two-line band and a burned-in picture's bottom **22 %** band; cues keep clear of the transport, the close button and the end card; the end card (`EndCardLayout`) never meets the burned-in band and hides the transport while it shows.
