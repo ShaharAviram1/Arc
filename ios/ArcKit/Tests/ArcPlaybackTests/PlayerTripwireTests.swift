@@ -19,6 +19,14 @@ import Testing
 //   the type itself; every other player route (and the DEBUG dev launch's)
 //   is a `.link`; the dev launch's code calls nothing that writes but the
 //   sign-in.
+// - (T6b) moving to the next episode — the countdown or the end card —
+//   builds a `NextPlayer` only in the model's `moveOn`, whose origin is the
+//   constant `.link`, and hands it on only there (`onNext`);
+// - (T6b review fixes) every player of a screen is built by `PlayerSession`
+//   through one `make(` in `build`, asked for the route (`.route`) once and
+//   otherwise only for `.link(`; the screen's factory has exactly two
+//   builds — `.route` with the route's origin, `.link` with `opened: .link`
+//   — and there is no rebuild path.
 // It catches a call added somewhere automatic by someone not thinking about
 // it; a determined rename or indirection gets past it. Review still has to
 // look.
@@ -240,5 +248,47 @@ struct PlayerTripwireTests {
         #expect(all.contains("let source = Self.devGated(base)"))
         #expect(all.contains("if DevLaunch.playerIsReadOnly { return ReadOnlyPlayerSource(base: base) }"))
         #expect(all.filter { $0.contains("PlayerModel(") }.count == 1)
+    }
+
+    /// The countdown and the end card hand over a `NextPlayer`, built only in
+    /// `moveOn`, whose origin is always a link.
+    @Test func theAdvanceBuildsOnlyALink() throws {
+        #expect(try callers(of: "NextPlayer(") == ["moveOn"])
+        #expect(try callers(of: "moveOn(") == ["playNext", "countdownTick", "moveOn"])
+        #expect(try callers(of: "onNext?(") == ["moveOn"])
+        let lines = try PlayerSources.code(PlayerSources.model).map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(lines.contains("public var opened: Opening { .link }"))
+    }
+
+    /// The screen's factory builds the route's player with the route's
+    /// origin and every other player as a link; nothing else builds one.
+    @Test func theScreenBuildsEveryOtherPlayerAsALink() throws {
+        let screen = try PlayerSources.code(PlayerSources.app.appending(path: "Features/Player/PlayerScreen.swift"))
+        let builds = screen.filter { $0.contains("opened:") && $0.contains("episodeID:") }
+        #expect(builds.count == 2)
+        #expect(builds.filter { $0.contains("opened: opened,") }.count == 1)
+        #expect(builds.filter { $0.contains("opened: .link,") }.count == 1)
+        let trimmed = screen.map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(trimmed.filter { $0.hasPrefix("case .route:") }.count == 1)
+        #expect(trimmed.filter { $0.hasPrefix("case .link(") }.count == 1)
+        var calls = 0
+        for file in try PlayerSources.appFiles() {
+            calls += file.lines.filter { $0.contains("makePlayer(") && !$0.contains("func makePlayer(") }.count
+        }
+        #expect(calls == 2)
+        #expect(!screen.contains { $0.contains("rebuild") })
+    }
+
+    /// The session asks its factory for the route at most once, guarded,
+    /// and otherwise only for links.
+    @Test func theSessionBuildsTheRouteOnceAndOtherwiseLinks() throws {
+        let lines = try PlayerSources.code(PlayerSources.kitSources.appending(path: "ArcPlayback/PlayerSession.swift"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(lines.filter { $0.contains("make(") }.map { $0 } == ["guard let made = make(request) else { return }"])
+        let builds = lines.filter { $0.contains("build(") && !$0.contains("func build(") }
+        #expect(builds.filter { $0 == "build(.route)" }.count == 1)
+        #expect(builds.filter { $0.hasPrefix("build(.link(episodeID:") }.count == 2)
+        #expect(builds.count == 3)
+        #expect(lines.contains("guard !routeBuilt else { return }"))
     }
 }

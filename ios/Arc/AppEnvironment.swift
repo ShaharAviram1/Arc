@@ -1,3 +1,4 @@
+import AVFoundation
 import ArcAPI
 import ArcArtwork
 import ArcAuth
@@ -60,19 +61,49 @@ struct AppServices {
     }
 
     /// One player: its model over an AVPlayer engine. Each push of
-    /// `.player` gets its own; nil without a player source. `opened` is the
-    /// route's origin: only a Play press may demand (FR-N3 item 5).
+    /// `.player` gets its own, and so does each episode the player moves on
+    /// to; nil without a player source. `opened` is the route's origin:
+    /// only a Play press may demand (FR-N3 item 5). `userID` keys the
+    /// remembered CC choice (FR-S10).
     @MainActor
-    func makePlayer(episodeID: Int, title: String?, number: Int?, opened: AppRoute.PlayerOrigin) -> PlayerBundle? {
+    func makePlayer(
+        episodeID: Int, title: String?, number: Int?, opened: AppRoute.PlayerOrigin, userID: Int?
+    ) -> PlayerBundle? {
+        guard let parts = playerParts() else { return nil }
+        let model = PlayerModel(
+            episodeID: episodeID, title: title, number: number, opened: Self.opening(opened),
+            source: parts.source, engine: parts.engine, clock: parts.clock,
+            backgroundTime: AppBackgroundTime.shared,
+            subtitlePreference: userID.map { StoredSubtitlePreference(userID: $0) } ?? UnrememberedSubtitles()
+        )
+        return PlayerBundle(model: model, engine: parts.engine, player: parts.player)
+    }
+
+    /// Whether this build can open a player at all.
+    @MainActor
+    var canPlay: Bool {
+        #if DEBUG
+        if preview, PreviewLaunch.playerVariant != nil { return true }
+        #endif
+        return playerSource != nil
+    }
+
+    /// The player's source, engine, clock and picture: Arc's server through
+    /// AVPlayer, or — in the DEBUG screenshot launch only — fixtures with no
+    /// network and no picture.
+    @MainActor
+    private func playerParts() -> (
+        source: any PlayerSource, engine: any PlaybackEngine, clock: any PlaybackClock, player: AVPlayer?
+    )? {
+        #if DEBUG
+        if preview, let variant = PreviewLaunch.playerVariant {
+            return (PreviewPlayerSource(variant), PreviewPlaybackEngine(variant), FrozenPlaybackClock(), nil)
+        }
+        #endif
         guard let base = playerSource else { return nil }
         let source = Self.devGated(base)
         let engine = AVPlayerEngine()
-        let model = PlayerModel(
-            episodeID: episodeID, title: title, number: number, opened: Self.opening(opened),
-            source: source, engine: engine, clock: SystemPlaybackClock(),
-            backgroundTime: AppBackgroundTime.shared
-        )
-        return PlayerBundle(model: model, engine: engine)
+        return (source, engine, SystemPlaybackClock(), engine.player)
     }
 
     /// The player's source: in a DEBUG dev launch that opens or times the
@@ -127,16 +158,18 @@ final class AppBackgroundTime: BackgroundTime {
     }
 }
 
-/// A player's model and the AVPlayer engine it drives (the view needs the
-/// engine's `AVPlayer` for the picture).
+/// A player's model, the engine it drives, and the `AVPlayer` the picture
+/// shows (nil only in the DEBUG screenshot launch, which draws a stand-in).
 @MainActor
-final class PlayerBundle {
+final class PlayerBundle: PlayerHandle {
     let model: PlayerModel
-    let engine: AVPlayerEngine
+    let engine: any PlaybackEngine
+    let player: AVPlayer?
 
-    init(model: PlayerModel, engine: AVPlayerEngine) {
+    init(model: PlayerModel, engine: any PlaybackEngine, player: AVPlayer?) {
         self.model = model
         self.engine = engine
+        self.player = player
     }
 }
 
@@ -271,6 +304,10 @@ enum DevLaunch {
 ///   dated as on Saturday 26 Dec 2026 in UTC; a list pick is answered
 ///   locally. `-arcPreviewShowMenu <status|score>` opens that list menu;
 ///   `-arcPreviewShowAnchor episodes` opens it scrolled to the episodes.
+/// - `-arcPreviewPlayer <cues|cues-hidden|sign|stacked|countdown|skip|speed|burned|countdown-burned>`
+///   (with `-arcPreviewSignedIn`): opens the player on fixtures
+///   (`PreviewPlayerVariant`): a still stand-in for the picture, fixed cues,
+///   a clock that never moves. `-arcPreviewLandscape` turns it sideways.
 @MainActor
 struct PreviewLaunch {
     let session: Session
@@ -295,6 +332,23 @@ struct PreviewLaunch {
 
     /// `-arcPreviewShowAnchor episodes`: open the Show scrolled there.
     static var showAnchor: String? { active?.showAnchor }
+
+    /// `-arcPreviewPlayer <variant>`: the fixture player to open, if any.
+    static var playerVariant: PreviewPlayerVariant? {
+        active?.player.flatMap(PreviewPlayerVariant.init(rawValue:))
+    }
+
+    /// `-arcPreviewLandscape` (with a fixture session): the player asks to
+    /// be turned sideways, since `simctl` cannot rotate a simulator.
+    static var landscape: Bool {
+        active != nil && ProcessInfo.processInfo.arguments.contains("-arcPreviewLandscape")
+    }
+
+    /// The Player route the Home tab opens on, for `-arcPreviewPlayer`: a
+    /// link, as every route but a Play control's.
+    static var playerRoute: AppRoute? {
+        playerVariant.map { _ in .player(episodeID: 1305, title: "Dandadan", number: 5, opened: .link) }
+    }
 
     /// The Show route the Home tab opens on, for `-arcPreviewShow`.
     static var showRoute: AppRoute? {

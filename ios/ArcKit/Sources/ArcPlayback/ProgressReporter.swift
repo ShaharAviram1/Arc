@@ -113,6 +113,9 @@ public final class ProgressReporter {
     /// Leaving the app (the web's `pagehide`): the last position, unless the
     /// server already has it.
     public func flush() {
+        // A settling seek must not report after this: the app may be
+        // suspended once the flush's background time ends.
+        cancelSeek()
         guard !stopped, let sample, sample.position != lastReportedPosition else { return }
         final(sample)
     }

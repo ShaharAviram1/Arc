@@ -8,13 +8,13 @@ import Testing
 struct PreviewLaunchOptionsTests {
     static let screenOptions = [
         "-arcPreviewShow", "airing", "-arcPreviewShowMenu", "status", "-arcPreviewShowAnchor", "episodes",
-        "-arcPreviewHome", "failures", "-arcPreviewHomeAnchor", "week", "-arcPreviewAccountSheet",
+        "-arcPreviewHome", "failures", "-arcPreviewHomeAnchor", "week", "-arcPreviewAccountSheet", "-arcPreviewPlayer", "cues",
     ]
 
     @Test func screenOptionsAloneAreIgnored() {
         #expect(PreviewLaunchOptions(arguments: ["Arc"] + Self.screenOptions) == nil)
         for option in ["-arcPreviewShow", "-arcPreviewShowMenu", "-arcPreviewShowAnchor",
-                       "-arcPreviewHomeAnchor", "-arcPreviewAccountSheet", "-arcPreviewHome"] {
+                       "-arcPreviewHomeAnchor", "-arcPreviewAccountSheet", "-arcPreviewHome", "-arcPreviewPlayer"] {
             #expect(PreviewLaunchOptions(arguments: ["Arc", option, "x"]) == nil, "\(option)")
         }
     }
@@ -28,6 +28,7 @@ struct PreviewLaunchOptionsTests {
         #expect(options.showAnchor == "episodes")
         #expect(options.home == "failures")
         #expect(options.homeAnchor == "week")
+        #expect(options.player == "cues")
     }
 
     @Test func signedOutFixturesIgnoreTheScreenOptions() throws {
@@ -39,6 +40,7 @@ struct PreviewLaunchOptionsTests {
             #expect(!options.opensAccountSheet)
             #expect(options.show == nil && options.showMenu == nil && options.showAnchor == nil)
             #expect(options.home == nil && options.homeAnchor == nil)
+            #expect(options.player == nil)
         }
     }
 

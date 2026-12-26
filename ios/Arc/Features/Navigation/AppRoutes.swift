@@ -5,6 +5,9 @@ extension EnvironmentValues {
     /// The signed-in services, for destinations that build their own model
     /// (set by the shell).
     @Entry var services: AppServices?
+    /// The signed-in account's id (set by the shell): keys what this device
+    /// remembers per account, such as the CC choice.
+    @Entry var accountID: Int?
 }
 
 /// The one place an `AppRoute` becomes a screen. Every tab's navigation stack
