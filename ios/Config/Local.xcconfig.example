@@ -2,5 +2,6 @@
 // device or TestFlight. Simulator builds do not need it.
 //
 // DEVELOPMENT_TEAM is the 10-character Apple Developer Team ID
-// (developer.apple.com → Membership details).
+// (developer.apple.com → Membership details). ios/scripts/testflight.sh
+// refuses to run without it, and refuses if this file overrides ARC_BASE_URL.
 DEVELOPMENT_TEAM =

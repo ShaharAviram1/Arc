@@ -124,6 +124,98 @@ two test groups that reach a real one are deselected: `slow` (real ffmpeg) and
 the run summary and uploads its report as an artifact — `server-coverage`
 (`coverage.xml`, Cobertura) and `client-coverage` (`lcov.info`).
 
+## iOS app
+
+The native iPad/iPhone app lives in `ios/` (architecture §3 "iOS client
+(M23)"). It is distributed only through private TestFlight builds uploaded
+from the build Mac.
+
+**Requirements.** macOS with Xcode 26 or newer and an iOS 26+ simulator
+runtime (`xcodebuild -downloadPlatform iOS`). No third-party tools.
+
+```bash
+make ios-test       # ArcKit tests + an unsigned simulator build of the app and widget
+make ios-openapi    # regenerate ios/openapi.json after a server API change
+```
+
+**Against a local server in the simulator.** Run `make dev`, then build for
+the simulator with the base URL on the command line (on the command line
+`//` is fine; in an xcconfig it must be written `/$()/`). The build must be
+**ad-hoc signed**: an unsigned build (`CODE_SIGNING_ALLOWED=NO`, what
+`make ios-test` makes) cannot use the Keychain (error -34018) and so cannot
+sign in.
+
+```bash
+cd ios
+xcodebuild -skipPackagePluginValidation build -project Arc.xcodeproj -scheme Arc \
+  -destination 'platform=iOS Simulator,id=<udid>' -derivedDataPath .build/DerivedData \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- ARC_BASE_URL=http://localhost:8000
+xcrun simctl install booted .build/DerivedData/Build/Products/Debug-iphonesimulator/Arc.app
+SIMCTL_CHILD_ARC_DEV_EMAIL=<email> SIMCTL_CHILD_ARC_DEV_PASSWORD=<password> \
+  xcrun simctl launch booted dev.atomworks.arc -arcDevSignIn
+```
+
+`-arcDevSignIn` exists only in Debug builds. It reads the two credentials
+from the environment, and signs in only when the base URL's host is
+`localhost`, `127.0.0.1` or `::1`. Without it, sign in by hand in the app.
+
+### TestFlight
+
+`ios/scripts/testflight.sh` archives the Release build (app and widget,
+automatically signed), stamps `CFBundleVersion` with the UTC time
+(`YYYYMMDDHHMM`) on the command line, and exports it with an App Store
+Connect API key. Nothing secret is in the repo or in CI. It runs on the
+build Mac only, on the owner's word.
+
+```bash
+make ios-testflight            # archive + export a local .ipa under ios/build/testflight/<build>/; uploads nothing
+make ios-testflight-upload     # archive + upload to App Store Connect (internal testing only)
+make ios-testflight-selftest   # the script's refusal cases, xcodebuild stubbed (also run in CI)
+```
+
+The script refuses to start if any of these is true: a value is missing, the
+`.p8` key is inside the repo, the tree is dirty, HEAD is not on
+`origin/main`, the base URL is not the production https origin in
+`ios/Config/Base.xcconfig`, or the configuration is not Release. A dry run
+may pass `--allow-dirty`; an upload may not. Each run writes
+`build-info.txt` (commit, build number, version, bundle id) next to the
+archive. Logs are written there with the key values redacted.
+
+**The owner's one-time steps** (in order):
+
+- [ ] Xcode → Settings → Accounts: sign in with the Apple Developer account
+      (2FA).
+- [ ] Register the identifiers, if automatic signing does not do it on the
+      first archive. App IDs:
+  - `dev.atomworks.arc` (the app), with capabilities **Push Notifications**
+    and **App Groups**.
+  - `dev.atomworks.arc.widget` (the widget), with **App Groups**.
+
+  App Group: `group.dev.atomworks.arc`, assigned to both App IDs. Keychain
+  Sharing (`<Team ID>.dev.atomworks.arc.shared`, app and widget) and
+  Background Modes (`audio`, `fetch`; app only) are set by the project and
+  need no portal registration.
+- [ ] App Store Connect → Apps → New App: iOS, name **Arc Anime**, bundle id
+      `dev.atomworks.arc`, any SKU.
+- [ ] App Store Connect → Users and Access → Integrations → App Store Connect
+      API: create a Team key with the **App Manager** role. Download
+      `AuthKey_<KEY ID>.p8` (it can be downloaded only once) and save it
+      **outside the repo**, e.g. `~/.appstoreconnect/private_keys/`.
+- [ ] `cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig` and set
+      `DEVELOPMENT_TEAM` (developer.apple.com → Membership details).
+- [ ] `cp ios/.testflight.env.example ios/.testflight.env` and fill in the key
+      id, the issuer id and the `.p8` path. Both files are gitignored.
+- [ ] `make ios-testflight`: a dry run that proves signing and export without
+      uploading.
+- [ ] App Store Connect → the app → TestFlight: create an internal testing
+      group and add yourself.
+- [ ] Install TestFlight on the iPad and the iPhone.
+
+**An upload.** From a clean checkout of a pushed `main`, run
+`make ios-testflight-upload`. App Store Connect then processes the build
+(minutes to an hour), the internal group gets it in TestFlight, and it
+expires after 90 days.
+
 ## Layout
 
 ```

@@ -31,7 +31,8 @@ COMPOSE_ANY := COMPOSE_PROFILES=vpn,novpn docker compose --env-file .env -f depl
 LOAD_ENV := set -a; if [ -f .env ]; then . ./.env; fi; set +a; case "$${DATA_DIR:-}" in ""|/*) ;; *) export DATA_DIR="$$PWD/$${DATA_DIR\#./}";; esac;
 
 .PHONY: help dev dev-db test lint fmt migrate revision up down logs ps clean \
-	backup backups restore ios-test ios-openapi
+	backup backups restore ios-test ios-openapi \
+	ios-testflight ios-testflight-upload ios-testflight-selftest
 
 help:
 	@echo "Arc — make targets"
@@ -49,6 +50,9 @@ help:
 	@echo "  make restore file=<name.sql.gz> [db=<database>]   put one back"
 	@echo "  make ios-test ArcKit tests + unsigned Arc build on an iOS simulator (needs Xcode)"
 	@echo "  make ios-openapi Export the server OpenAPI schema to ios/openapi.json"
+	@echo "  make ios-testflight        Signed Release archive + local .ipa for TestFlight; uploads nothing"
+	@echo "  make ios-testflight-upload The same, uploaded to App Store Connect (owner's word only)"
+	@echo "  make ios-testflight-selftest The upload script's refusal cases, xcodebuild stubbed (seconds)"
 
 # --- Development ------------------------------------------------------------
 
@@ -114,6 +118,21 @@ ios-test:
 		-derivedDataPath ../.build/DerivedData-ArcKit; \
 	cd .. && $(IOS_XCODEBUILD) build -project Arc.xcodeproj -scheme Arc -destination "$$dest" \
 		-derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO
+
+# TestFlight (ios/scripts/testflight.sh; README "iOS app"). Build Mac only, on
+# the owner's word, never in CI: needs ios/Config/Local.xcconfig (team id) and
+# ios/.testflight.env (App Store Connect API key values; the .p8 outside the
+# repo). `ios-testflight` archives and exports a local .ipa and stops;
+# `ios-testflight-upload` uploads. The self-test needs no account or Xcode
+# signing and runs in CI.
+ios-testflight:
+	ios/scripts/testflight.sh --dry-run
+
+ios-testflight-upload:
+	ios/scripts/testflight.sh --upload
+
+ios-testflight-selftest:
+	ios/scripts/testflight-selftest.sh
 
 # --- Database ---------------------------------------------------------------
 
