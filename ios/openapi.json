@@ -83,17 +83,13 @@
         "description": "The optional body of ``POST /api/trips/{id}/episodes/{eid}/again``.\n\n``device_id`` as on :class:`DeliveredIn`.",
         "properties": {
           "device_id": {
-            "anyOf": [
-              {
-                "maxLength": 45,
-                "minLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Id"
+            "maxLength": 45,
+            "minLength": 32,
+            "title": "Device Id",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "AgainIn",
@@ -103,59 +99,39 @@
         "description": "Everything the show page renders.\n\n``episodes`` here is the episode *list*, not the count \u2014 that is what the\nshow page needs under that name, and it is what the M3 API contract\nspecifies. The count is still available, as ``episode_count``.\n\n``source`` here is the *detail* source: which catalogue filled the synopsis,\ngenres and relations, and therefore whether the air dates below are\npublished or estimated (FR-C6).",
         "properties": {
           "anilist_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anilist Id"
+            "title": "Anilist Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "backdrop_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backdrop Url"
+            "title": "Backdrop Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "banner_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Banner Url"
+            "title": "Banner Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_large_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Large Url"
+            "title": "Cover Large Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
+            "title": "Cover Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "credits": {
             "items": {
@@ -168,15 +144,11 @@
             "$ref": "#/components/schemas/ShowDemandOut"
           },
           "episode_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Count"
+            "title": "Episode Count",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "episodes": {
             "items": {
@@ -186,15 +158,11 @@
             "type": "array"
           },
           "format": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Format"
+            "title": "Format",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "genres": {
             "items": {
@@ -211,55 +179,27 @@
             "$ref": "#/components/schemas/ShowKeepOut"
           },
           "list_entry": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ListEntryOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ListEntryOut",
+            "type": "null"
           },
           "list_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ListStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ListStatus",
+            "type": "null"
           },
           "mal_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mal Id"
+            "title": "Mal Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "next_airing": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NextAiringOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/NextAiringOut",
+            "type": "null"
           },
           "override": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OverrideOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/OverrideOut",
+            "type": "null"
           },
           "pinned": {
             "default": false,
@@ -274,90 +214,54 @@
             "type": "array"
           },
           "rewatch": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RewatchOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/RewatchOut",
+            "type": "null"
           },
           "sample": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SampleOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SampleOut",
+            "type": "null"
           },
           "season": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season"
+            "title": "Season",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "season_year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Year"
+            "title": "Season Year",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
+            "title": "Source",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
+            "title": "Status",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "studio": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Studio"
+            "title": "Studio",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "synopsis": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Synopsis"
+            "title": "Synopsis",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "$ref": "#/components/schemas/TitleOut"
@@ -368,14 +272,8 @@
             "type": "boolean"
           },
           "trip": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TripOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/TripOut",
+            "type": "null"
           },
           "trip_limits": {
             "$ref": "#/components/schemas/TripLimits"
@@ -393,92 +291,60 @@
         "description": "A search result or a list row: enough for a card.\n\nFour of these fields \u2014 ``genres``, ``banner_url``, ``backdrop_url`` and\n``studio`` \u2014 are filled from columns no search payload carries, and are the\none place this schema is not a straight reading of \"what a search returned\"\n(M15: Home's hero needs the banner, Browse's chips need the genres, My\nList's rows credit the studio). Three of them are **detail** columns;\n``backdrop_url`` is the TMDB enrichment's alone (\u00a75.8), which is why it is\nthe one field here that no catalogue write path can blank.\n\nThey are read off the stored row, which is the only reason it is safe: the\nAPI renders ``anime`` rows, not payloads, so a row that has ever been\ndetail-fetched carries them however the caller arrived at it. A row that\nhas only ever been seen in a search page carries none \u2014 an empty list and\ntwo nulls \u2014 until somebody opens it or a refresh sweep reaches it. That is\nthe honest answer and the client renders the card without them; the\nalternative, asking AniList for genres and studios on every keystroke, is\ntwenty extra fields per search page and two hundred per season sweep for a\nchip.\n\nWhat must *not* happen is these moving into the summary write path: a\nsearch payload carries no genres, no banner and no studio, so writing them\nas summary values would blank the detail columns of every row a search\nresult passes over (rule 2 in :mod:`arc.services.catalog.cache`).",
         "properties": {
           "anilist_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anilist Id"
+            "title": "Anilist Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "average_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Score"
+            "title": "Average Score",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "backdrop_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backdrop Url"
+            "title": "Backdrop Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "banner_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Banner Url"
+            "title": "Banner Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_large_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Large Url"
+            "title": "Cover Large Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
+            "title": "Cover Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "episodes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episodes"
+            "title": "Episodes",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "format": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Format"
+            "title": "Format",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "genres": {
             "items": {
@@ -492,91 +358,57 @@
             "type": "integer"
           },
           "list_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ListStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ListStatus",
+            "type": "null"
           },
           "mal_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mal Id"
+            "title": "Mal Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "popularity": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Popularity"
+            "title": "Popularity",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "season": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season"
+            "title": "Season",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "season_year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Year"
+            "title": "Season Year",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
+            "title": "Source",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
+            "title": "Status",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "studio": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Studio"
+            "title": "Studio",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "$ref": "#/components/schemas/TitleOut"
@@ -609,26 +441,18 @@
             "type": "boolean"
           },
           "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "title": "Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "seeders": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
+            "title": "Seeders",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/EpisodeState"
@@ -654,15 +478,11 @@
             "type": "integer"
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Title",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -704,16 +524,12 @@
             "$ref": "#/components/schemas/ListEntryOut"
           },
           "latest_aired_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Latest Aired At"
+            "format": "date-time",
+            "title": "Latest Aired At",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -734,36 +550,22 @@
             "type": "boolean"
           },
           "anime": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AnimeSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/AnimeSummary",
+            "type": "null"
           },
           "episode_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Number"
+            "title": "Episode Number",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reasons": {
             "items": {
@@ -773,15 +575,11 @@
             "type": "array"
           },
           "score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
+            "title": "Score",
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "title": "CandidateOut",
@@ -939,15 +737,11 @@
             "$ref": "#/components/schemas/AnimeSummary"
           },
           "duration_s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration S"
+            "title": "Duration S",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "episode": {
             "$ref": "#/components/schemas/EpisodeOut"
@@ -1011,37 +805,25 @@
             "type": "boolean"
           },
           "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "title": "Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "State"
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Title",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1055,64 +837,42 @@
         "description": "The body of ``POST /api/trips/{id}/episodes/{eid}/delivered``.\n\n``etag`` is the copy's ETag as the device downloaded it. Optional and only\nlogged when it differs: the device has already checked the length.\n``sha256`` and ``size`` are what the device computed over the bytes it\nholds (owner, 2026-10-30): when the copy is ready and either differs from\nit, the confirmation is refused with 409 ``copy_mismatch`` and nothing\nchanges. Optional, so a client from before still confirms on the length.",
         "properties": {
           "device_id": {
-            "anyOf": [
-              {
-                "maxLength": 45,
-                "minLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Id"
+            "maxLength": 45,
+            "minLength": 32,
+            "title": "Device Id",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "etag": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Etag"
+            "maxLength": 200,
+            "title": "Etag",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "sha256": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-fA-F]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sha256"
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "size": {
-            "anyOf": [
-              {
-                "maximum": 1099511627776,
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
+            "maximum": 1099511627776,
+            "minimum": 0,
+            "title": "Size",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "variant": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeldVariant"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/HeldVariant",
+            "type": "null"
           }
         },
         "title": "DeliveredIn",
@@ -1127,15 +887,11 @@
             "type": "boolean"
           },
           "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
+            "title": "Message",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/EpisodeState"
@@ -1228,26 +984,18 @@
             "type": "boolean"
           },
           "from": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From"
+            "title": "From",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "host": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Host"
+            "title": "Host",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "port": {
             "title": "Port",
@@ -1285,16 +1033,12 @@
         "description": "One row of the show page's episode list.",
         "properties": {
           "air_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Air At"
+            "format": "date-time",
+            "title": "Air At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "air_at_estimated": {
             "default": false,
@@ -1316,37 +1060,25 @@
             "type": "boolean"
           },
           "download_progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Download Progress"
+            "title": "Download Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "download_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Download Url"
+            "title": "Download Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "failure_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Failure Reason"
+            "title": "Failure Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "fetchable": {
             "default": false,
@@ -1377,102 +1109,58 @@
             "type": "integer"
           },
           "offline": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OfflineOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/OfflineOut",
+            "type": "null"
           },
           "prepare_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prepare Note"
+            "title": "Prepare Note",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "prepare_progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prepare Progress"
+            "title": "Prepare Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "release": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReleaseOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ReleaseOut",
+            "type": "null"
           },
           "rendition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RenditionOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/RenditionOut",
+            "type": "null"
           },
           "search": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SearchOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SearchOut",
+            "type": "null"
           },
           "seeders": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
+            "title": "Seeders",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/EpisodeState"
           },
           "still_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Still Url"
+            "title": "Still Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Title",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "trip_only": {
             "default": false,
@@ -1480,15 +1168,11 @@
             "type": "boolean"
           },
           "unavailable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unavailable Reason"
+            "title": "Unavailable Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "wanted_by_me": {
             "default": false,
@@ -1501,19 +1185,15 @@
             "type": "boolean"
           },
           "watched_source": {
-            "anyOf": [
-              {
-                "enum": [
-                  "arc",
-                  "progress"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "arc",
+              "progress"
             ],
-            "title": "Watched Source"
+            "title": "Watched Source",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1583,37 +1263,25 @@
             "$ref": "#/components/schemas/AnimeSummary"
           },
           "episode_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Id"
+            "title": "Episode Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "episode_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Number"
+            "title": "Episode Number",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "field": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Field"
+            "title": "Field",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "key": {
             "title": "Key",
@@ -1623,15 +1291,11 @@
             "$ref": "#/components/schemas/FailureKind"
           },
           "log_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Log Id"
+            "title": "Log Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "new_value": {
             "title": "New Value"
@@ -1644,26 +1308,16 @@
             "type": "string"
           },
           "since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Since"
+            "format": "date-time",
+            "title": "Since",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "state": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EpisodeState"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/EpisodeState",
+            "type": "null"
           }
         },
         "required": [
@@ -1717,15 +1371,11 @@
       "Health": {
         "properties": {
           "config_warnings": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Config Warnings"
+            "title": "Config Warnings",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "env": {
             "title": "Env",
@@ -1764,51 +1414,33 @@
             "type": "integer"
           },
           "etag": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Etag"
+            "maxLength": 200,
+            "title": "Etag",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "sha256": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-fA-F]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sha256"
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "size": {
-            "anyOf": [
-              {
-                "maximum": 1099511627776,
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
+            "maximum": 1099511627776,
+            "minimum": 0,
+            "title": "Size",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "variant": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeldVariant"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/HeldVariant",
+            "type": "null"
           }
         },
         "required": [
@@ -1829,36 +1461,28 @@
         "description": "The body of ``PUT /api/devices/{device_id}/holdings``: one of the two shapes.",
         "properties": {
           "episode_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "maximum": 9223372036854775807,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                "maxItems": 500,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Ids"
+            "items": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "title": "Episode Ids",
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "episodes": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/HeldEpisode"
-                },
-                "maxItems": 500,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episodes"
+            "items": {
+              "$ref": "#/components/schemas/HeldEpisode"
+            },
+            "maxItems": 500,
+            "title": "Episodes",
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "title": "HoldingsIn",
@@ -1889,14 +1513,8 @@
             "type": "array"
           },
           "demand": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpenCount"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/OpenCount",
+            "type": "null"
           },
           "failures": {
             "items": {
@@ -1906,14 +1524,8 @@
             "type": "array"
           },
           "keep": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpenCount"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/OpenCount",
+            "type": "null"
           },
           "new_this_week": {
             "items": {
@@ -1938,16 +1550,12 @@
         "description": "Setting up the account behind an invite.",
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "maxLength": 320,
+            "title": "Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "password": {
             "minLength": 1,
@@ -1972,16 +1580,12 @@
         "description": "What an admin may choose when issuing an invite.",
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "maxLength": 320,
+            "title": "Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires_in_hours": {
             "default": 168,
@@ -2003,15 +1607,11 @@
         "description": "The response to creating an invite \u2014 the only sight of the token.\n\n``token`` and ``url`` appear here and nowhere else, ever: the database\nholds only ``sha256(token)``, so an admin who loses the link must issue a\nnew invite. Both are ``None`` for an emailed invite (``emailed``): the\n``invite_email`` job mints the token and nobody but the invitee sees it.",
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "title": "Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "emailed": {
             "default": false,
@@ -2028,26 +1628,18 @@
             "type": "integer"
           },
           "token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token"
+            "title": "Token",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
+            "title": "Url",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2064,15 +1656,11 @@
         "description": "What the accept page may know before anyone has authenticated.",
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "title": "Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires_at": {
             "format": "date-time",
@@ -2096,26 +1684,18 @@
             "type": "string"
           },
           "created_by": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
+            "title": "Created By",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "title": "Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "emailed": {
             "title": "Emailed",
@@ -2131,16 +1711,12 @@
             "type": "integer"
           },
           "sent_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sent At"
+            "format": "date-time",
+            "title": "Sent At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "enum": [
@@ -2152,16 +1728,12 @@
             "type": "string"
           },
           "used_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Used At"
+            "format": "date-time",
+            "title": "Used At",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2183,15 +1755,11 @@
         "description": "What a caller may set when queueing work.",
         "properties": {
           "dedupe_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dedupe Key"
+            "title": "Dedupe Key",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "max_attempts": {
             "default": 3,
@@ -2201,16 +1769,12 @@
             "type": "integer"
           },
           "payload": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payload"
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "priority": {
             "default": 100,
@@ -2220,16 +1784,12 @@
             "type": "integer"
           },
           "run_after": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run After"
+            "format": "date-time",
+            "title": "Run After",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "maxLength": 64,
@@ -2257,65 +1817,45 @@
             "type": "string"
           },
           "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "title": "Id",
             "type": "integer"
           },
           "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
+            "title": "Last Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "locked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked At"
+            "format": "date-time",
+            "title": "Locked At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "locked_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked By"
+            "title": "Locked By",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "log_tail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Log Tail"
+            "title": "Log Tail",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "max_attempts": {
             "title": "Max Attempts",
@@ -2336,16 +1876,12 @@
             "type": "boolean"
           },
           "release_opens_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Release Opens At"
+            "format": "date-time",
+            "title": "Release Opens At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "run_after": {
             "format": "date-time",
@@ -2353,53 +1889,37 @@
             "type": "string"
           },
           "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
+            "format": "date-time",
+            "title": "Started At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
           },
           "stop_requested_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested At"
+            "format": "date-time",
+            "title": "Stop Requested At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stop_requested_by": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested By"
+            "title": "Stop Requested By",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "stop_requested_by_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested By Email"
+            "title": "Stop Requested By Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "title": "Type",
@@ -2441,54 +1961,38 @@
             "type": "string"
           },
           "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "title": "Id",
             "type": "integer"
           },
           "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
+            "title": "Last Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "locked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked At"
+            "format": "date-time",
+            "title": "Locked At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "locked_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked By"
+            "title": "Locked By",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "max_attempts": {
             "title": "Max Attempts",
@@ -2509,16 +2013,12 @@
             "type": "boolean"
           },
           "release_opens_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Release Opens At"
+            "format": "date-time",
+            "title": "Release Opens At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "run_after": {
             "format": "date-time",
@@ -2526,53 +2026,37 @@
             "type": "string"
           },
           "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
+            "format": "date-time",
+            "title": "Started At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
           },
           "stop_requested_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested At"
+            "format": "date-time",
+            "title": "Stop Requested At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stop_requested_by": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested By"
+            "title": "Stop Requested By",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "stop_requested_by_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested By Email"
+            "title": "Stop Requested By Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "title": "Type",
@@ -2661,86 +2145,58 @@
             "type": "string"
           },
           "last_run": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LastRunOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/LastRunOut",
+            "type": "null"
           },
           "manual_enqueue": {
             "title": "Manual Enqueue",
             "type": "boolean"
           },
           "next_run_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Run At"
+            "format": "date-time",
+            "title": "Next Run At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "pausable": {
             "title": "Pausable",
             "type": "boolean"
           },
           "pause_refusal": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pause Refusal"
+            "title": "Pause Refusal",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "pause_warning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pause Warning"
+            "title": "Pause Warning",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "paused": {
             "title": "Paused",
             "type": "boolean"
           },
           "paused_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Paused At"
+            "format": "date-time",
+            "title": "Paused At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "pending": {
             "title": "Pending",
             "type": "integer"
           },
           "recurring": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RecurringOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/RecurringOut",
+            "type": "null"
           },
           "release_warning": {
             "title": "Release Warning",
@@ -2759,26 +2215,18 @@
             "type": "string"
           },
           "stop_cleanup": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Cleanup"
+            "title": "Stop Cleanup",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stop_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Reason"
+            "title": "Stop Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "title": "Type",
@@ -2815,26 +2263,18 @@
             "$ref": "#/components/schemas/EpisodeState"
           },
           "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "title": "Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "seeders": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
+            "title": "Seeders",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "state": {
             "enum": [
@@ -2856,16 +2296,12 @@
         "description": "The newest finished (``done`` or ``failed``) row of a type.",
         "properties": {
           "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
@@ -2911,16 +2347,12 @@
         "description": "(user, anime) \u2192 status, progress, score (FR-W2).",
         "properties": {
           "activated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Activated At"
+            "format": "date-time",
+            "title": "Activated At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "anime_id": {
             "title": "Anime Id",
@@ -2937,29 +2369,19 @@
             "type": "integer"
           },
           "mal_sync": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MalSyncOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/MalSyncOut",
+            "type": "null"
           },
           "progress": {
             "title": "Progress",
             "type": "integer"
           },
           "score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
+            "title": "Score",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "slot_cap": {
             "default": 0,
@@ -2980,20 +2402,16 @@
             "type": "boolean"
           },
           "waiting_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "paused",
-                  "held",
-                  "slot"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "paused",
+              "held",
+              "slot"
             ],
-            "title": "Waiting Reason"
+            "title": "Waiting Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3010,39 +2428,25 @@
         "description": "The body of ``PUT /api/list/{anime_id}``.\n\nEvery field is optional so the same endpoint serves \"add as watching\",\n\"set my score\" and \"I'm on episode 4\". ``status`` is required only when\nthe entry does not exist yet, which no schema can express \u2014 the service\nraises and the router answers 422.",
         "properties": {
           "progress": {
-            "anyOf": [
-              {
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "minimum": 0,
+            "title": "Progress",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "score": {
-            "anyOf": [
-              {
-                "maximum": 10,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
+            "maximum": 10,
+            "minimum": 1,
+            "title": "Score",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ListStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ListStatus",
+            "type": "null"
           }
         },
         "title": "ListEntryPatch",
@@ -3098,15 +2502,11 @@
             "type": "number"
           },
           "seeders": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
+            "title": "Seeders",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3139,16 +2539,12 @@
             "type": "boolean"
           },
           "expires_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires At"
+            "format": "date-time",
+            "title": "Expires At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "failed_writes": {
             "default": 0,
@@ -3156,31 +2552,23 @@
             "type": "integer"
           },
           "last_import_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Import At"
+            "format": "date-time",
+            "title": "Last Import At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "linked": {
             "title": "Linked",
             "type": "boolean"
           },
           "mal_username": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mal Username"
+            "title": "Mal Username",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "needs_relink": {
             "default": false,
@@ -3204,27 +2592,19 @@
         "description": "How one show stands with MyAnimeList (FR-M6).\n\nThe badge on the show page. ``state`` is ``synced``, ``pending``,\n``failed`` or ``unlinked``;\n:func:`arc.services.mal.writelog.sync_state` decides which, and its\ndocstring explains the precedence between them.",
         "properties": {
           "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_write_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Write At"
+            "format": "date-time",
+            "title": "Last Write At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "state": {
             "title": "State",
@@ -3252,14 +2632,8 @@
         "description": "One row of the user's write log (FR-M5).",
         "properties": {
           "anime": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AnimeSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/AnimeSummary",
+            "type": "null"
           },
           "cause": {
             "$ref": "#/components/schemas/MalWriteCause"
@@ -3270,15 +2644,11 @@
             "type": "string"
           },
           "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "field": {
             "title": "Field",
@@ -3445,62 +2815,42 @@
         "description": "One episode's small copy, as the device decides what to download.\n\n* ``state`` \u2014 ``none`` (ask for one), ``queued``/``preparing`` (the server\n  is making it; poll or listen for ``offline_copy``), ``available`` (fetch\n  ``url``), ``failed`` (ask again), ``unavailable`` (no copy and no source\n  left: take the full-size ``download_url`` instead).\n* ``progress`` \u2014 0..1 while ``queued`` or ``preparing``, else null.\n* ``size`` \u2014 bytes, once ``available``.\n* ``url`` \u2014 ``/media/{id}/offline.mp4``, once ``available``; built beside\n  the route that answers it, so the client never assembles a media path.\n* ``codecs`` \u2014 the RFC 6381 video codec string (``avc1.640028``,\n  ``hvc1.1.6.L120.B0``, \u2026 \u2014 by codec and height,\n  :func:`~arc.services.media.copies.codec_string`) for ``canPlayType``:\n  the copy's own once it exists, what the server would make otherwise;\n  null when there is nothing to make.\n* ``sha256`` \u2014 the copy's SHA-256 (lower-case hex) once ``available``,\n  when the server has one (copies made before 2026-10-30 have none): the\n  device checks the bytes it downloaded against it before it trusts them.",
         "properties": {
           "codecs": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Codecs"
+            "title": "Codecs",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "title": "Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "sha256": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sha256"
+            "title": "Sha256",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
+            "title": "Size",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/OfflineState"
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
+            "title": "Url",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3513,15 +2863,11 @@
         "description": "One row of ``offline_imports``.",
         "properties": {
           "checksum": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Checksum"
+            "title": "Checksum",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "imported_at": {
             "format": "date-time",
@@ -3537,15 +2883,11 @@
             "type": "string"
           },
           "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
+            "title": "Version",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3620,29 +2962,21 @@
         "description": "The body of ``PUT /api/settings/overrides/{anime_id}`` (FR-A3).\n\nBoth fields are optional, and ``null`` means \"take this show back to the\nglobal rule\" \u2014 which, when it is said about both at once, is a deletion.",
         "properties": {
           "preferred_groups": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preferred Groups"
+            "items": {
+              "type": "string"
+            },
+            "title": "Preferred Groups",
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "resolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution"
+            "title": "Resolution",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "OverrideIn",
@@ -3656,29 +2990,21 @@
             "type": "integer"
           },
           "preferred_groups": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preferred Groups"
+            "items": {
+              "type": "string"
+            },
+            "title": "Preferred Groups",
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "resolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution"
+            "title": "Resolution",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "title": "Title",
@@ -3700,15 +3026,11 @@
             "type": "integer"
           },
           "parsed_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Parsed Number"
+            "title": "Parsed Number",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "path": {
             "title": "Path",
@@ -3739,15 +3061,11 @@
             "type": "integer"
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Title",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3807,70 +3125,46 @@
         "description": "The part of ``media_files.parsed`` the review UI renders.\n\nA projection, not the whole blob: the stored parse also holds the codec,\nthe source, the checksum-bearing raw name and \u2014 when there is an ffprobe \u2014\na stream summary, none of which helps somebody decide which show this is.",
         "properties": {
           "episode": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode"
+            "title": "Episode",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group"
+            "title": "Group",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
+            "title": "Kind",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "resolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution"
+            "title": "Resolution",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "season": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season"
+            "title": "Season",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Title",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "ParsedOut",
@@ -3935,15 +3229,11 @@
             "type": "string"
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
+            "title": "Url",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3982,37 +3272,25 @@
             "type": "boolean"
           },
           "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
+            "title": "Note",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "title": "Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "seeders": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
+            "title": "Seeders",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/EpisodeState"
@@ -4106,34 +3384,16 @@
             "$ref": "#/components/schemas/EpisodeOut"
           },
           "live": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LiveOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/LiveOut",
+            "type": "null"
           },
           "next": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EpisodeRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/EpisodeRef",
+            "type": "null"
           },
           "next_season": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NextSeasonRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/NextSeasonRef",
+            "type": "null"
           },
           "offline_only": {
             "default": false,
@@ -4141,68 +3401,38 @@
             "type": "boolean"
           },
           "pending": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PendingOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/PendingOut",
+            "type": "null"
           },
           "playlist_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Playlist Url"
+            "title": "Playlist Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "previous": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EpisodeRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/EpisodeRef",
+            "type": "null"
           },
           "resume_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resume At"
+            "format": "date-time",
+            "title": "Resume At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "resume_position": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resume Position"
+            "title": "Resume Position",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "subtitles": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SubtitlesOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SubtitlesOut",
+            "type": "null"
           }
         },
         "required": [
@@ -4239,15 +3469,11 @@
             "type": "boolean"
           },
           "list_progress": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "List Progress"
+            "title": "List Progress",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "newly_completed": {
             "title": "Newly Completed",
@@ -4275,15 +3501,11 @@
         "description": "``GET /api/acquisition/qbit`` \u2014 is the client there, and what has it?\n\nNever an error response. An unreachable client is ``reachable: false`` with\nthe reason in ``error``, because \"qBittorrent is down\" is the answer the\nadmin came for, not a failure of the endpoint that was asked.",
         "properties": {
           "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reachable": {
             "title": "Reachable",
@@ -4298,15 +3520,11 @@
             "type": "array"
           },
           "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
+            "title": "Version",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4323,30 +3541,22 @@
             "type": "integer"
           },
           "episode_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Id"
+            "title": "Episode Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "hash": {
             "title": "Hash",
             "type": "string"
           },
           "kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
+            "title": "Kind",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "name": {
             "title": "Name",
@@ -4369,15 +3579,11 @@
             "type": "integer"
           },
           "wanted_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Wanted Bytes"
+            "title": "Wanted Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4396,16 +3602,12 @@
         "description": "The refresh button's body: an optional mood prompt (FR-R1).",
         "properties": {
           "prompt": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt"
+            "maxLength": 300,
+            "title": "Prompt",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "RecRunCreate",
@@ -4436,15 +3638,11 @@
             "type": "integer"
           },
           "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
+            "title": "Model",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "picks": {
             "items": {
@@ -4454,15 +3652,11 @@
             "type": "array"
           },
           "prompt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt"
+            "title": "Prompt",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4480,18 +3674,14 @@
         "description": "What the page needs on load: the last run and the day's budget.\n\n``chain`` is **admin-only and omitted entirely for everyone else** \u2014 it\nnames the providers and models a deployment pays for, which is operator\ninformation rather than product information. The omission is done by\n``response_model_exclude_unset``: every other field is set explicitly on\nevery path, so leaving ``chain`` at its default is what drops it from the\nbody. Anything added here must be set explicitly too, or it will vanish.",
         "properties": {
           "chain": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ChainEntryOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Chain"
+            "items": {
+              "$ref": "#/components/schemas/ChainEntryOut"
+            },
+            "title": "Chain",
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "configured": {
             "title": "Configured",
@@ -4507,14 +3697,8 @@
             "type": "integer"
           },
           "run": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RecRunOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/RecRunOut",
+            "type": "null"
           }
         },
         "required": [
@@ -4567,54 +3751,38 @@
             "type": "string"
           },
           "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "title": "Id",
             "type": "integer"
           },
           "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
+            "title": "Last Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "locked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked At"
+            "format": "date-time",
+            "title": "Locked At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "locked_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked By"
+            "title": "Locked By",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "max_attempts": {
             "title": "Max Attempts",
@@ -4635,16 +3803,12 @@
             "type": "boolean"
           },
           "release_opens_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Release Opens At"
+            "format": "date-time",
+            "title": "Release Opens At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "run_after": {
             "format": "date-time",
@@ -4652,53 +3816,37 @@
             "type": "string"
           },
           "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
+            "format": "date-time",
+            "title": "Started At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
           },
           "stop_requested_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested At"
+            "format": "date-time",
+            "title": "Stop Requested At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stop_requested_by": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested By"
+            "title": "Stop Requested By",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "stop_requested_by_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop Requested By Email"
+            "title": "Stop Requested By Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "title": "Type",
@@ -4730,96 +3878,64 @@
         "description": "A sequel/prequel/side story, as the show page links to it.\n\n``id`` is Arc's internal id and is **null** until Arc has a row for the\nrelated show \u2014 which is most of them, since a relation is a title nobody\nhas necessarily opened yet. The client links only the ones that have one\nand renders the rest as plain text; the external ids are there so a future\n\"add this\" can resolve them.\n\nThe artwork and the counts (M15's \"The franchise, in order\" rail) come from\nthat local row and are therefore **null on exactly the relations ``id`` is\nnull on**. Nothing is fetched to fill them: a relation is a title nobody\nhas necessarily asked for, and a show page that fetched a dozen of them\nwould cost twelve upstream requests against a 30/min budget to render a\nrail nobody may scroll to. They fill in when somebody opens the related\nshow, or when a sweep reaches it.\n\n``format`` is the exception: it is a fact the *source* stated about the\nrelation, so it is in the stored blob and is present whether or not Arc has\na row. The local row only fills it in when the blob did not carry one.",
         "properties": {
           "anilist_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anilist Id"
+            "title": "Anilist Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "cover_large_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Large Url"
+            "title": "Cover Large Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
+            "title": "Cover Url",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "episodes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episodes"
+            "title": "Episodes",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "format": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Format"
+            "title": "Format",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
+            "title": "Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "mal_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mal Id"
+            "title": "Mal Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "relation_type": {
             "title": "Relation Type",
             "type": "string"
           },
           "season_year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Year"
+            "title": "Season Year",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "title": {
             "$ref": "#/components/schemas/TitleOut"
@@ -4840,18 +3956,14 @@
             "type": "boolean"
           },
           "covers": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Covers"
+            "items": {
+              "type": "integer"
+            },
+            "title": "Covers",
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "current": {
             "default": false,
@@ -4859,15 +3971,11 @@
             "type": "boolean"
           },
           "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group"
+            "title": "Group",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "title": "Id",
@@ -4886,41 +3994,29 @@
             "type": "integer"
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "resolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution"
+            "title": "Resolution",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "seeders": {
             "title": "Seeders",
             "type": "integer"
           },
           "size": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
+            "title": "Size",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "title": "Title",
@@ -4947,28 +4043,20 @@
         "description": "``POST \u2026/release``: a listed candidate, or a pasted link \u2014 one of the two.",
         "properties": {
           "candidate_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Candidate Id"
+            "maxLength": 64,
+            "title": "Candidate Id",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "link": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Link"
+            "maxLength": 4096,
+            "title": "Link",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "ReleaseChoiceIn",
@@ -5038,15 +4126,11 @@
             "type": "boolean"
           },
           "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group"
+            "title": "Group",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "manual": {
             "default": false,
@@ -5054,37 +4138,25 @@
             "type": "boolean"
           },
           "resolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution"
+            "title": "Resolution",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "seeders": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seeders"
+            "title": "Seeders",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Title",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "ReleaseOut",
@@ -5106,14 +4178,8 @@
             "type": "array"
           },
           "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CurrentReleaseOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/CurrentReleaseOut",
+            "type": "null"
           },
           "number": {
             "title": "Number",
@@ -5150,37 +4216,25 @@
         "description": "The browser-ready output for an episode (FR-P1, FR-P2).\n\nPresent only once the episode is ``ready``, and deliberately not a URL:\nM8's ``/media/{episode_id}/index.m3u8`` is derived from the episode id, so\na path here would be a second way to address the same file and the one a\nclient would be tempted to trust (spec \u00a77).\n\n``subtitle_lang`` is null when the source had no usable text track and the\nepisode was prepared without subtitles \u2014 which FR-P2 allows and asks to be\nflagged, and this is the flag. ``notes`` is the sentence behind the flag.",
         "properties": {
           "audio_lang": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Audio Lang"
+            "title": "Audio Lang",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duration": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration"
+            "title": "Duration",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "height": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Height"
+            "title": "Height",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "kind": {
             "default": "transcode",
@@ -5195,15 +4249,11 @@
             "type": "array"
           },
           "subtitle_lang": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtitle Lang"
+            "title": "Subtitle Lang",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "subtitles": {
             "default": false,
@@ -5211,15 +4261,11 @@
             "type": "boolean"
           },
           "width": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Width"
+            "title": "Width",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "title": "RenditionOut",
@@ -5309,15 +4355,11 @@
             "type": "integer"
           },
           "hold": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hold"
+            "title": "Hold",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "number": {
             "title": "Number",
@@ -5328,26 +4370,18 @@
             "type": "string"
           },
           "rendition_dir": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rendition Dir"
+            "title": "Rendition Dir",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "source_dir": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Dir"
+            "title": "Source Dir",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/EpisodeState"
@@ -5466,15 +4500,11 @@
             "type": "string"
           },
           "job_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Id"
+            "title": "Job Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "value": {
             "title": "Value"
@@ -5498,15 +4528,11 @@
             "type": "array"
           },
           "confidence": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
+            "title": "Confidence",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "created_at": {
             "format": "date-time",
@@ -5518,15 +4544,11 @@
             "type": "string"
           },
           "episode_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Id"
+            "title": "Episode Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "id": {
             "title": "Id",
@@ -5543,25 +4565,15 @@
             "$ref": "#/components/schemas/ReviewState"
           },
           "size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
+            "title": "Size",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "suggestion": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SuggestionOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SuggestionOut",
+            "type": "null"
           }
         },
         "required": [
@@ -5695,16 +4707,12 @@
         "description": "One column of the grid, in the user's timezone.",
         "properties": {
           "date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Date"
+            "format": "date",
+            "title": "Date",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "entries": {
             "items": {
@@ -5730,15 +4738,11 @@
         "description": "One show in the week (FR-C3).",
         "properties": {
           "air_time_local": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Air Time Local"
+            "title": "Air Time Local",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "anime": {
             "$ref": "#/components/schemas/AnimeSummary"
@@ -5754,37 +4758,23 @@
             "type": "boolean"
           },
           "last_episode": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Episode"
-          },
-          "list_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ListStatus"
-              },
-              {
-                "type": "null"
-              }
+            "title": "Last Episode",
+            "type": [
+              "integer",
+              "null"
             ]
           },
+          "list_status": {
+            "$ref": "#/components/schemas/ListStatus",
+            "type": "null"
+          },
           "next_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next At"
+            "format": "date-time",
+            "title": "Next At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "next_at_estimated": {
             "default": false,
@@ -5792,38 +4782,26 @@
             "type": "boolean"
           },
           "next_episode": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Episode"
+            "title": "Next Episode",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "starts_on": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Starts On"
+            "format": "date",
+            "title": "Starts On",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "watched": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Watched"
+            "title": "Watched",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5898,16 +4876,12 @@
             "type": "integer"
           },
           "next_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next At"
+            "format": "date-time",
+            "title": "Next At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "results": {
             "title": "Results",
@@ -6004,15 +4978,11 @@
             "$ref": "#/components/schemas/SessionKind"
           },
           "label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
+            "title": "Label",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_seen_at": {
             "format": "date-time",
@@ -6079,14 +5049,8 @@
             "type": "array"
           },
           "refusal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DemandRefusalOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/DemandRefusalOut",
+            "type": "null"
           }
         },
         "title": "ShowDemandOut",
@@ -6108,14 +5072,8 @@
             "type": "array"
           },
           "refusal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DemandRefusalOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/DemandRefusalOut",
+            "type": "null"
           }
         },
         "title": "ShowKeepOut",
@@ -6130,39 +5088,27 @@
             "type": "boolean"
           },
           "failed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Failed At"
+            "format": "date-time",
+            "title": "Failed At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "healthy_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Healthy At"
+            "format": "date-time",
+            "title": "Healthy At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "state": {
             "title": "State",
@@ -6213,97 +5159,63 @@
         "description": "What a model made of an unsure file, if it was asked (FR-L5).\n\n**A suggestion, never a decision.** The client renders it next to the\ncandidates as something a person may act on, and nothing in the API turns\nit into a link \u2014 confirming is the same\n``POST /api/review/{id}/confirm`` it always was, with the same body,\nwhether or not a suggestion exists.\n\n``error`` is the other half of the contract: a file can have been asked\nabout and got nothing back (the model declined, nothing was configured,\nthe shortlist was empty). Then ``error`` is set, every other field may be\nnull, and the client says \"no suggestion: <error>\" rather than showing an\nempty card. Every field is optional so that both shapes are the same type.\n\n**The two are never both set.** A failed re-ask does not destroy a good\nsuggestion \u2014 the job files it under ``last_error`` beside the answer\n(:func:`arc.services.library.jobs._store_error`) \u2014 so a row that has an\nanswer renders as the answer, and ``error`` is populated only when there\nis no answer to show. The client therefore never has to decide which of\nthe two to believe.",
         "properties": {
           "anime": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AnimeSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/AnimeSummary",
+            "type": "null"
           },
           "anime_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anime Id"
+            "title": "Anime Id",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "confidence": {
-            "anyOf": [
-              {
-                "enum": [
-                  "high",
-                  "medium",
-                  "low"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "high",
+              "medium",
+              "low"
             ],
-            "title": "Confidence"
+            "title": "Confidence",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "created_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
+            "format": "date-time",
+            "title": "Created At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "episode_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Number"
+            "title": "Episode Number",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
+            "title": "Model",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "SuggestionOut",
@@ -6342,26 +5254,18 @@
       "SyncItemOut": {
         "properties": {
           "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
+            "title": "Client Id",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/SyncStatus"
@@ -6406,41 +5310,29 @@
         "description": "The three titles plus the one to render.",
         "properties": {
           "english": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "English"
+            "title": "English",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "native": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Native"
+            "title": "Native",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "preferred": {
             "title": "Preferred",
             "type": "string"
           },
           "romaji": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Romaji"
+            "title": "Romaji",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6486,15 +5378,11 @@
             "type": "integer"
           },
           "etag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Etag"
+            "title": "Etag",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "number": {
             "title": "Number",
@@ -6504,48 +5392,32 @@
             "$ref": "#/components/schemas/TripPhase"
           },
           "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
+            "title": "Progress",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "sha256": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sha256"
+            "title": "Sha256",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
+            "title": "Size",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
+            "title": "Url",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6623,15 +5495,11 @@
             "type": "string"
           },
           "device_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Id"
+            "title": "Device Id",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "episodes": {
             "items": {
@@ -6722,16 +5590,12 @@
             "type": "boolean"
           },
           "last_reset_sent_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Reset Sent At"
+            "format": "date-time",
+            "title": "Last Reset Sent At",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "role": {
             "$ref": "#/components/schemas/UserRole"
@@ -6797,25 +5661,15 @@
         "description": "Fields an admin may change. Omitted fields are left alone.",
         "properties": {
           "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active"
+            "title": "Is Active",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "role": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserRole"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/UserRole",
+            "type": "null"
           }
         },
         "title": "UserPatch",
@@ -6893,26 +5747,18 @@
             "$ref": "#/components/schemas/EpisodeState"
           },
           "unavailable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unavailable Reason"
+            "title": "Unavailable Reason",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "user_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Email"
+            "title": "User Email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "user_id": {
             "title": "User Id",
@@ -6938,16 +5784,12 @@
             "type": "boolean"
           },
           "heartbeat_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Heartbeat At"
+            "format": "date-time",
+            "title": "Heartbeat At",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8075,16 +6917,12 @@
                     "type": "string"
                   },
                   "label": {
-                    "anyOf": [
-                      {
-                        "maxLength": 64,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "title": "Label"
+                    "maxLength": 64,
+                    "title": "Label",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "password": {
                     "minLength": 1,
@@ -8272,29 +7110,21 @@
                         "type": "string"
                       },
                       "detail": {
-                        "anyOf": [
-                          {
-                            "additionalProperties": true,
-                            "type": "object"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Detail"
+                        "additionalProperties": true,
+                        "title": "Detail",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
                       },
                       "episode_id": {
-                        "anyOf": [
-                          {
-                            "maximum": 9223372036854775807,
-                            "minimum": 1,
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Episode Id"
+                        "maximum": 9223372036854775807,
+                        "minimum": 1,
+                        "title": "Episode Id",
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
                       },
                       "kind": {
                         "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
@@ -9003,20 +7833,16 @@
             "name": "mode",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "remux",
-                    "transcode"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "``remux`` copies the video and carries the subtitles as a text track (the default for new episodes since M20; it hands over to the burn-in encode itself when the source cannot be copied). ``transcode`` is the burn-in encode. Omitted: ``transcode`` with ``force``, else ``remux``.",
-              "title": "Mode"
+              "enum": [
+                "remux",
+                "transcode"
+              ],
+              "title": "Mode",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -9437,15 +8263,9 @@
             "name": "status",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/JobStatus"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
+              "$ref": "#/components/schemas/JobStatus",
+              "title": "Status",
+              "type": "null"
             }
           },
           {
@@ -9453,16 +8273,12 @@
             "name": "type",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Type"
+              "maxLength": 64,
+              "title": "Type",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -10099,15 +8915,9 @@
             "name": "status",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/ListStatus"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
+              "$ref": "#/components/schemas/ListStatus",
+              "title": "Status",
+              "type": "null"
             }
           }
         ],
@@ -10249,15 +9059,11 @@
             "name": "code",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Code"
+              "title": "Code",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -10265,15 +9071,11 @@
             "name": "state",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "State"
+              "title": "State",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -10281,15 +9083,11 @@
             "name": "error",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Error"
+              "title": "Error",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -10415,15 +9213,9 @@
             "name": "status",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/MalWriteStatus"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
+              "$ref": "#/components/schemas/MalWriteStatus",
+              "title": "Status",
+              "type": "null"
             }
           }
         ],
@@ -11259,17 +10051,13 @@
             "name": "year",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "maximum": 2200,
-                  "minimum": 1900,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Year"
+              "maximum": 2200,
+              "minimum": 1900,
+              "title": "Year",
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           {
@@ -11277,15 +10065,9 @@
             "name": "season",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/SeasonName"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Season"
+              "$ref": "#/components/schemas/SeasonName",
+              "title": "Season",
+              "type": "null"
             }
           }
         ],
@@ -11445,15 +10227,9 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/OverrideOut"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Put Override Api Settings Overrides  Anime Id  Put"
+                  "$ref": "#/components/schemas/OverrideOut",
+                  "title": "Response Put Override Api Settings Overrides  Anime Id  Put",
+                  "type": "null"
                 }
               }
             },
@@ -11622,15 +10398,9 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/AgainIn"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/AgainIn",
+                "title": "Body",
+                "type": "null"
               }
             }
           }
@@ -11705,18 +10475,14 @@
             "name": "device_id",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 45,
-                  "minLength": 32,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The calling device's own UUID (v4).",
-              "title": "Device Id"
+              "maxLength": 45,
+              "minLength": 32,
+              "title": "Device Id",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
