@@ -19,7 +19,6 @@ struct HomeView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var hasLoaded = false
 
     init(model: HomeModel, address: ServerAddress, selectTab: @escaping (AppTab) -> Void) {
         self.model = model
@@ -49,21 +48,30 @@ struct HomeView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(hasHero ? .inline : .large)
-        .task {
-            guard !hasLoaded else { return }
-            hasLoaded = true
-            await model.refresh()
-        }
+        // The model, owned by the shell, loads once however often this view
+        // is created again (the iPad's adaptable sidebar re-creates it).
+        .task { await model.loadIfNeeded() }
         // Live while the app is in front; the stream closes when it leaves.
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             await model.live()
         }
         .task(id: model.isArrivalMoving) { await model.poll() }
-        .onChange(of: scenePhase) { old, new in
-            if new == .active, old != .active, hasLoaded {
-                Task { await model.refresh() }
-            }
+        // The model decides whether becoming active is worth a reload: not
+        // the first activation after launch (the iPad's scene becomes active
+        // only after the first load has gone out), yes after a real trip to
+        // the background.
+        .onChange(of: scenePhase, initial: true) { old, new in
+            let from = Self.activity(old), to = Self.activity(new)
+            Task { await model.activityChanged(from: from, to: to) }
+        }
+    }
+
+    private static func activity(_ phase: ScenePhase) -> HomeModel.Activity {
+        switch phase {
+        case .active: .active
+        case .background: .background
+        default: .inactive
         }
     }
 

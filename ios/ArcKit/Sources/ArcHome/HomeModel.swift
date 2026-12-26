@@ -128,9 +128,68 @@ public final class HomeModel {
 
     // MARK: Loading
 
+    /// The app's foreground state, as the view sees it (SwiftUI's
+    /// `ScenePhase`, without importing SwiftUI here).
+    public enum Activity: Sendable, Equatable {
+        case active, inactive, background
+    }
+
+    /// When the last full load (`refresh`) started; nil until the first.
+    @ObservationIgnored private var loadStartedAt: Date?
+    /// When the app last went to the background after having been in front.
+    @ObservationIgnored private var backgroundedAt: Date?
+    @ObservationIgnored private var hasBeenActive = false
+
+    /// Without a real trip to the background, becoming active refreshes only
+    /// a page loaded at least this long ago.
+    public static let activationFreshness: TimeInterval = 60
+
+    /// Home's first load: once per model, however often the view that shows
+    /// it is created again (the iPad's adaptable sidebar re-creates its tabs).
+    public func loadIfNeeded() async {
+        guard loadStartedAt == nil else { return }
+        await refresh()
+    }
+
+    /// Tells the model the app's foreground state changed; call it with the
+    /// state the view starts in too (`old == new`). Becoming active refreshes
+    /// only when `refreshesOnActivation` says the page may be out of date, so
+    /// the first activation after launch does not repeat the load the launch
+    /// has just made. Only a trip to the background after the app has been
+    /// in front counts as one (a launch can pass through the background).
+    public func activityChanged(from old: Activity, to new: Activity) async {
+        switch new {
+        case .background:
+            if hasBeenActive { backgroundedAt = now() }
+        case .active:
+            hasBeenActive = true
+            guard old != .active else { return }
+            if Self.refreshesOnActivation(
+                loadStartedAt: loadStartedAt, inFlight: isRefreshing, backgroundedAt: backgroundedAt, now: now()
+            ) {
+                await refresh()
+            }
+        case .inactive:
+            break
+        }
+    }
+
+    /// Whether becoming active should load Home again: not before the first
+    /// load or while a load is on its way; yes after a real trip to the
+    /// background since the last load began; otherwise only once the last
+    /// load is `activationFreshness` old (a long spell inactive).
+    public static func refreshesOnActivation(
+        loadStartedAt: Date?, inFlight: Bool, backgroundedAt: Date?, now: Date
+    ) -> Bool {
+        guard let started = loadStartedAt, !inFlight else { return false }
+        if let backgroundedAt, backgroundedAt >= started { return true }
+        return now.timeIntervalSince(started) >= activationFreshness
+    }
+
     /// Loads (or reloads) everything Home reads, at once. Pull to refresh and
     /// a return to the foreground call this too.
     public func refresh() async {
+        loadStartedAt = now()
         isRefreshing = true
         defer { isRefreshing = false }
         async let home: Void = refreshHome()
