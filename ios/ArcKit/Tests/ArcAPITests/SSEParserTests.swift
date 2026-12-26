@@ -107,20 +107,41 @@ struct EventStreamTests {
         #expect(await credentials.rejections == [BearerToken("t")])
     }
 
-    @Test func cancellingTheConsumerEndsTheStream() async throws {
+    @Test func cancellingTheConsumerStopsTheRequest() async throws {
+        // A stream that never ends: cancelling the consumer must end the
+        // loop and cancel the request itself, not just stop delivering.
         let server = StubServer { _, _ in
-            StubServer.Reply(body: Data("data: a\n\n".utf8))
+            StubServer.Reply(headers: ["Content-Type": "text/event-stream"], endless: Data("data: a\n\n".utf8))
         }
         let api = APIClient(address: server.address, credentials: FakeCredentials(token: BearerToken("t")), configuration: server.configuration())
         let task = Task {
             var count = 0
             for try await _ in api.events() {
                 count += 1
-                withUnsafeCurrentTask { $0?.cancel() }
+                if count == 3 { withUnsafeCurrentTask { $0?.cancel() } }
             }
             return count
         }
-        let count = try await task.value
-        #expect(count <= 1)
+        let count = try await withTimeout(5) { try await task.value }
+        #expect(count >= 3)
+        // The stub saw its request stopped.
+        try await withTimeout(5) {
+            while server.stops == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func anEndlessErrorBodyIsCutAtTheCap() async throws {
+        // A non-2xx whose body never ends: the reader stops at 64 KiB and
+        // reports the status instead of reading forever.
+        let server = StubServer { _, _ in
+            StubServer.Reply(status: 503, endless: Data(repeating: UInt8(ascii: "x"), count: 4096))
+        }
+        let api = APIClient(address: server.address, credentials: FakeCredentials(token: BearerToken("t")), configuration: server.configuration())
+        try await withTimeout(5) {
+            await #expect(throws: APIError.server(status: 503, detail: nil)) {
+                for try await _ in api.events() {}
+            }
+        }
     }
 }

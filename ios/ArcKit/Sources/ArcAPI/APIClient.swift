@@ -194,6 +194,9 @@ public final class APIClient: Sendable {
         }
     }
 
+    /// The most of a non-2xx event-stream body read for its `detail`.
+    static let errorBodyLimit = 65_536
+
     private func streamEvents(path: String, yield: (SSEMessage) -> Void) async throws {
         let endpoint = Endpoint<EmptyResponse>(.get, path)
         let token = try await token(for: endpoint.authorization)
@@ -203,8 +206,13 @@ public final class APIClient: Sendable {
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.transport(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
+            // Read at most `errorBodyLimit` bytes, then stop: a body that never
+            // ends must not keep the call open.
             var body = Data()
-            for try await byte in bytes where body.count < 65_536 { body.append(byte) }
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count >= Self.errorBodyLimit { break }
+            }
             if http.statusCode == 401 { await handleUnauthorized(endpoint.authorization, token: token) }
             throw APIError.from(
                 status: http.statusCode,
