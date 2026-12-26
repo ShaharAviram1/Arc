@@ -117,3 +117,56 @@ public struct APIPlayerSource: PlayerSource {
         return parts.url
     }
 }
+
+#if DEBUG
+import os
+import Synchronization
+
+/// DEBUG only: a `PlayerSource` that reads through `base` and sends no
+/// write. A dev launch that opens or times the player
+/// (`DevSignIn.playerIsReadOnly`) builds every player over it, so an
+/// automated open against the local server, which may hold a real
+/// MyAnimeList link, can never report progress, demand, mark or un-mark.
+/// Each write fails as an invalid request (never queued, never retried) and
+/// the first one is logged.
+public final class ReadOnlyPlayerSource: PlayerSource {
+    private let base: any PlayerSource
+    private let logged = Mutex(false)
+    private static let log = Logger(subsystem: "dev.atomworks.arc", category: "player")
+
+    public init(base: any PlayerSource) {
+        self.base = base
+    }
+
+    public func play(_ episodeID: Int) async throws(APIError) -> PlayInfo {
+        try await base.play(episodeID)
+    }
+
+    public func stream(for playlistPath: String) async -> PlayerStream? {
+        await base.stream(for: playlistPath)
+    }
+
+    public func report(_ report: ProgressReport) async throws(APIError) -> ProgressResult {
+        throw refuse("progress report")
+    }
+
+    public func demand(_ episodeID: Int) async throws(APIError) -> DemandResult {
+        throw refuse("demand")
+    }
+
+    public func setWatched(_ episodeID: Int, _ watched: Bool) async throws(APIError) -> ProgressResult {
+        throw refuse(watched ? "mark watched" : "un-mark")
+    }
+
+    private func refuse(_ what: String) -> APIError {
+        let first = logged.withLock { done in
+            defer { done = true }
+            return !done
+        }
+        if first {
+            Self.log.notice("dev launch: the player is read-only; a \(what, privacy: .public) and every later write is not sent")
+        }
+        return .invalidRequest
+    }
+}
+#endif

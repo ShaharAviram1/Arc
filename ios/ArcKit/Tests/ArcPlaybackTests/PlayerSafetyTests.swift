@@ -7,21 +7,21 @@ import Testing
 
 // The player's two non-negotiables, tested at the wire.
 //
-// Acquisition (FR-A14, FR-N3 item 5): only the waiting view's explicit Fetch
-// press sends `POST /api/episodes/{id}/demand`, once per press. Opening the
-// player (every route — Home card, Show row, the header's Play, a widget or
-// notification link, the DEBUG `-arcDevOpenPlayer` — pushes
-// `AppRoute.player`, whose only call is `open()`), a poll, a retry and a
-// return to the foreground only read.
+// Acquisition (FR-A14, FR-N3 item 5): a player opened by anything but a
+// Play press — a widget or notification link, the DEBUG `-arcDevOpenPlayer`,
+// any programmatic route (`opened: .link`, these suites' default) — only
+// reads: opening, a poll, a retry and a return to the foreground send GETs,
+// and only the waiting view's explicit Fetch press sends
+// `POST /api/episodes/{id}/demand`, once per press. A Play press's player
+// (`opened: .playPress`) demands once on its opening answer: that rule's
+// matrix is `PlayPressDemand` (PlayPressDemandTests.swift).
 //
 // MAL (FR-S4, FR-W7): nothing but the reporter's progress reports, the
-// explicit mark / un-mark press and the Fetch press can send a non-GET.
+// explicit mark / un-mark press and a demand can send a non-GET.
 //
 // Partly translated from client/src/pages/Player.demand.test.tsx (the
 // waiting view's labels and polling, the refusal's sentence and no spinner,
-// the 404 retries after an accepted demand) — with the app's difference that
-// opening never demands: the web player posts the demand on open, the app
-// waits for the press.
+// the 404 retries after an accepted demand).
 
 private let notFetched: [String: StubServer.Reply] = [
     "GET \(playPath(1309))": .json(PlaybackFixtures.playNotFetched),
@@ -368,6 +368,7 @@ struct WriteSafety {
         let h = makePlayer(readyAnswers())
         await h.model.open()
         h.engine.ready(duration: 1420)
+        h.engine.settle()
         h.engine.tick(30, clock: h.clock)
         h.engine.currentTime = 1420
         h.engine.end()

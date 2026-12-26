@@ -5,12 +5,14 @@
 ///
 /// **What differs from the web, and why.** The web's last report goes out as
 /// a `sendBeacon` because a closing tab cannot wait for `fetch`; its fate is
-/// unknown, so past the mark it is also queued as a position only. The app
-/// has no such limit: the last report (on close or on leaving the app) is an
-/// ordinary request through the same `report` closure, whose failure the
-/// player sees and hands to the outbox. So `flush` and `close` call `report`
-/// like any other write, and only when the server has not already been told
-/// that position.
+/// unknown, so past the mark it is also queued as a position only. The app's
+/// last report (on close or on leaving the app) is an ordinary request
+/// through the same `report` closure, whose failure the player sees and
+/// hands to the outbox. An app leaving the screen is suspended within
+/// seconds, so the player holds background time (`BackgroundTime`) around
+/// the flush and the delivery of that report. So `flush` and `close` call
+/// `report` like any other write, and only when the server has not already
+/// been told that position.
 ///
 /// **MAL non-negotiable.** Every report is a consequence of the user
 /// watching: the player calls `play`/`pause`/`seek`/`end` only from the
@@ -88,6 +90,14 @@ public final class ProgressReporter {
             self.seekTimer = nil
             self.emit(force: true)
         }
+    }
+
+    /// Playback failed: the timer and a settling seek stop and nothing is
+    /// sent. The last sample stays (for `flush` and `close`), and the next
+    /// `play` starts the timer again.
+    public func suspend() {
+        stopTicking()
+        cancelSeek()
     }
 
     /// The final report when the media ends. Everything after it is ignored.

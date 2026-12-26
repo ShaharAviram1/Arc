@@ -47,14 +47,15 @@ public final class AVPlayerEngine: PlaybackEngine {
 
     public func pause() { player.pause() }
 
-    public func seek(to seconds: Double) {
+    public func seek(to seconds: Double, then done: (@MainActor @Sendable (_ finished: Bool) -> Void)?) {
         let mine = generation
         let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
-            guard finished else { return }
             Task { @MainActor [weak self] in
+                // A seek of an item since let go of tells nobody anything.
                 guard let self, self.generation == mine else { return }
-                self.onEvent?(.seeked(self.currentTime))
+                if finished { self.onEvent?(.seeked(self.currentTime)) }
+                done?(finished)
             }
         }
     }

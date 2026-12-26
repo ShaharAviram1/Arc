@@ -54,8 +54,16 @@ final class ManualClock: PlaybackClock {
     var pending: Int { timers.filter { !$0.cancelled }.count }
 }
 
-/// An engine the test drives. `play`, `pause` and `seek` answer at once with
-/// the event a real player would send; time moves only through `tick`.
+/// An engine the test drives, as asynchronous as AVPlayer:
+/// - `load` puts the playhead at 0, or at `loadsAt` (an EVENT playlist opens
+///   at its live edge);
+/// - `seek` completes only when the test releases it (`completeSeek`), with
+///   a success flag; a seek issued while another is pending ends the earlier
+///   one unfinished, as AVPlayer does;
+/// - `play` and `pause` change the engine at once but their `.playing` /
+///   `.paused` events arrive only when the test delivers them (`deliver`,
+///   `settle`, or a `tick`);
+/// - time moves only through `tick`.
 @MainActor
 final class FakeEngine: PlaybackEngine {
     var onEvent: (@MainActor (EngineEvent) -> Void)?
@@ -68,49 +76,98 @@ final class FakeEngine: PlaybackEngine {
     private(set) var playing = false
     /// Autoplay refused: `play` starts nothing.
     var refusesPlay = false
+    /// Where `load` puts the playhead (a live playlist: its edge).
+    var loadsAt: Double = 0
+
+    private struct PendingSeek {
+        let target: Double
+        let done: (@MainActor @Sendable (Bool) -> Void)?
+    }
+    private var seeks: [PendingSeek] = []
+    private var queued: [EngineEvent] = []
+
+    /// Seeks not yet completed.
+    var pendingSeeks: [Double] { seeks.map(\.target) }
 
     func load(_ stream: PlayerStream) {
         loaded.append(stream)
         calls.append("load")
         playing = false
+        currentTime = loadsAt
+        seeks = []
+        queued = []
     }
 
     func play() {
         calls.append("play")
         guard !playing, !refusesPlay else { return }
         playing = true
-        onEvent?(.playing)
+        queued.append(.playing)
     }
 
     func pause() {
         calls.append("pause")
         guard playing else { return }
         playing = false
-        onEvent?(.paused)
+        queued.append(.paused)
     }
 
-    func seek(to seconds: Double) {
+    func seek(to seconds: Double, then done: (@MainActor @Sendable (Bool) -> Void)?) {
         calls.append("seek \(seconds)")
-        currentTime = seconds
-        onEvent?(.seeked(seconds))
+        // AVPlayer ends a seek still in flight, unfinished, when a new one starts.
+        let interrupted = seeks
+        seeks = []
+        for seek in interrupted { seek.done?(false) }
+        seeks.append(PendingSeek(target: seconds, done: done))
     }
 
     func unload() {
         calls.append("unload")
         unloaded += 1
         playing = false
+        seeks = []
+        queued = []
     }
 
-    /// The item became ready with this duration (NaN for a live playlist).
-    func ready(duration: Double, at start: Double = 0) {
+    /// Completes the oldest pending seek: the playhead moves and `.seeked`
+    /// is sent when it finished; its caller is told either way.
+    func completeSeek(finished: Bool = true) {
+        guard !seeks.isEmpty else { return }
+        let seek = seeks.removeFirst()
+        if finished {
+            currentTime = seek.target
+            onEvent?(.seeked(seek.target))
+        }
+        seek.done?(finished)
+    }
+
+    /// Delivers the queued `.playing` / `.paused` events, in order.
+    func deliver() {
+        while !queued.isEmpty {
+            onEvent?(queued.removeFirst())
+        }
+    }
+
+    /// Completes every pending seek and delivers every event, until quiet.
+    func settle() {
+        while !seeks.isEmpty || !queued.isEmpty {
+            while !seeks.isEmpty { completeSeek() }
+            deliver()
+        }
+    }
+
+    /// The item became ready with this duration (NaN for a live playlist),
+    /// the playhead where `load` (or `start`) put it.
+    func ready(duration: Double, at start: Double? = nil) {
         self.duration = duration
-        currentTime = start
+        if let start { currentTime = start }
         onEvent?(.ready(duration: duration))
     }
 
     /// Plays on for `seconds` in half-second time updates, moving `clock`
-    /// with it.
+    /// with it; queued events arrive first.
     func tick(_ seconds: Double, clock: ManualClock) {
+        deliver()
         var left = seconds
         while left > 0 {
             let step = min(0.5, left)
@@ -122,6 +179,7 @@ final class FakeEngine: PlaybackEngine {
     }
 
     func end() {
+        deliver()
         playing = false
         onEvent?(.paused)
         onEvent?(.ended)
@@ -199,18 +257,23 @@ func makePlayer(
     episodeID: Int = 1305,
     _ answers: [String: StubServer.Reply],
     hold: (key: String, gate: Gate)? = nil,
+    opened: PlayerModel.Opening = .link,
     outbox: any OutboxHandoff = NoOutbox(),
-    devicePositions: any DevicePositions = NoDevicePositions()
+    devicePositions: any DevicePositions = NoDevicePositions(),
+    backgroundTime: any BackgroundTime = NoBackgroundTime(),
+    source: ((APIPlayerSource) -> any PlayerSource)? = nil
 ) -> Harness {
     let server = PlayerServer(answers, hold: hold)
     let credentials = FakeCredentials(token: BearerToken(secret))
     let client = APIClient(address: server.server.address, credentials: credentials, configuration: server.server.configuration())
     let engine = FakeEngine()
     let clock = ManualClock()
+    let api = APIPlayerSource(client: client, credentials: credentials)
     let model = PlayerModel(
-        episodeID: episodeID, title: "Dandadan", number: nil,
-        source: APIPlayerSource(client: client, credentials: credentials),
-        engine: engine, clock: clock, outbox: outbox, devicePositions: devicePositions
+        episodeID: episodeID, title: "Dandadan", number: nil, opened: opened,
+        source: source?(api) ?? api,
+        engine: engine, clock: clock, outbox: outbox, devicePositions: devicePositions,
+        backgroundTime: backgroundTime
     )
     return Harness(model: model, engine: engine, clock: clock, server: server, credentials: credentials)
 }

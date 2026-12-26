@@ -23,11 +23,13 @@ private func opened(_ answers: [String: StubServer.Reply] = readyAnswers, episod
     return h
 }
 
-/// Opens playReady and starts playback from the resume (612.5 s).
+/// Opens playReady and starts playback from the resume (612.5 s): the
+/// opening seek lands, then `.playing` arrives.
 @MainActor
 private func playing(_ answers: [String: StubServer.Reply] = readyAnswers, outbox: any OutboxHandoff = NoOutbox()) async -> Harness {
     let h = await opened(answers, outbox: outbox)
     h.engine.ready(duration: 1420)
+    h.engine.settle()
     await h.model.settled()
     return h
 }
@@ -85,6 +87,8 @@ struct PlayerModelLoadingTests {
         let h = makePlayer(readyAnswers, devicePositions: Newer())
         await h.model.open()
         h.engine.ready(duration: 1420)
+        #expect(h.engine.calls == ["load", "seek 900.0"])
+        h.engine.settle()
         #expect(h.engine.calls == ["load", "seek 900.0", "play"])
         h.model.close()
         await h.model.settled()
@@ -138,6 +142,7 @@ struct PlayerModelLoadingTests {
         await h.model.retry()
         #expect(h.model.phase == .playing)
         h.engine.ready(duration: 1420)
+        h.engine.settle()
         #expect(h.engine.calls.suffix(3) == ["load", "seek 616.5", "play"])
         h.model.close()
         await h.model.settled()
@@ -168,7 +173,9 @@ struct ReportTiming {
         let h = await playing()
         h.engine.tick(10.5, clock: h.clock)       // the 10 s report
         h.model.togglePlay()                      // pause
+        h.engine.deliver()
         h.model.seek(to: 700)                     // a settled seek
+        h.engine.settle()
         h.clock.advance(by: ProgressReporter.seekDebounce)
         h.model.enterBackground()                 // nothing new to say
         h.model.close()                           // nothing new to say
@@ -190,8 +197,10 @@ struct ReportTiming {
         h.engine.refusesPlay = true
         await h.model.open()
         h.engine.ready(duration: 1420)            // the resume seek happens
+        h.engine.settle()
         h.engine.tick(30, clock: h.clock)
         h.model.seek(to: 800)
+        h.engine.settle()
         h.clock.advance(by: 1)
         h.model.enterBackground()
         h.model.close()
@@ -219,6 +228,7 @@ struct ReportTiming {
     @Test func noReportWhilePausedBeyondThePauseReport() async {
         let h = await playing()
         h.model.togglePlay()
+        h.engine.deliver()
         await h.model.settled()
         let sent = h.server.reports().count
         h.engine.tick(60, clock: h.clock)
@@ -374,6 +384,7 @@ struct OutboxHandoffTests {
         ], outbox: outbox)
         h.server.answer("POST \(progressPath)", .json(503, #"{"detail":"down"}"#))
         h.model.seek(to: 1350)
+        h.engine.settle()
         h.clock.advance(by: ProgressReporter.seekDebounce)
         await h.model.settled()
         h.model.close()
@@ -398,9 +409,11 @@ struct LiveStreamTests {
         // AVPlayer opens an EVENT playlist at the live edge, with a finite
         // duration as long as what has downloaded.
         h.engine.seekableEnds = [300]
-        h.engine.ready(duration: 300, at: 299)
+        h.engine.loadsAt = 299
+        h.engine.ready(duration: 300)
         #expect(h.model.liveActive)
         #expect(h.model.duration == 1440)
+        h.engine.settle()
         h.engine.tick(10.5, clock: h.clock)
         await h.model.settled()
         let reports = h.server.reports()
@@ -416,15 +429,19 @@ struct LiveStreamTests {
         await h.model.open()
         h.engine.seekableEnds = [300]
         h.engine.ready(duration: .nan, at: 299)
+        // The opening goes as far as the front allows; the resume waits.
+        #expect(h.engine.calls == ["load", "seek 299.0"])
         #expect(h.model.pendingSeek == 750)
         #expect(h.model.resumedAt == nil)
         #expect(h.model.liveLine == "Downloading — 43 % · 12 seeders · will jump to 12:30")
+        h.engine.settle()
         await h.model.settled()
         #expect(h.server.reports().first?["position_s"] == 750)
 
         // The front passes the target by six seconds: the jump, with its notice.
         h.engine.seekableEnds = [756]
         h.engine.tick(0.5, clock: h.clock)
+        h.engine.settle()
         #expect(h.model.pendingSeek == nil)
         #expect(h.model.resumedAt == 750)
         #expect(h.engine.calls.contains("seek 750.0"))
@@ -437,6 +454,9 @@ struct LiveStreamTests {
         await h.model.open()
         h.engine.seekableEnds = [900]
         h.engine.ready(duration: .nan, at: 899)
+        #expect(h.engine.calls == ["load", "seek 750.0"])
+        #expect(h.model.resumedAt == nil)
+        h.engine.settle()
         #expect(h.engine.calls == ["load", "seek 750.0", "play"])
         #expect(h.model.resumedAt == 750)
         h.model.close()
@@ -449,6 +469,8 @@ struct LiveStreamTests {
         await h.model.open()
         h.engine.seekableEnds = [300]
         h.engine.ready(duration: .nan, at: 299)
+        #expect(h.engine.calls == ["load", "seek 0.0"])
+        h.engine.settle()
         #expect(h.engine.calls == ["load", "seek 0.0", "play"])
         h.model.close()
         await h.model.settled()
@@ -459,8 +481,10 @@ struct LiveStreamTests {
         await h.model.open()
         h.engine.seekableEnds = [300]
         h.engine.ready(duration: .nan, at: 299)
+        h.engine.settle()
         h.engine.seekableEnds = [900]
         h.engine.tick(0.5, clock: h.clock)          // the resume jumps to 750
+        h.engine.settle()
         h.model.seek(to: 1000)
         #expect(h.model.pendingSeek == 1000)
         // Never past the episode's expected length.
@@ -478,6 +502,7 @@ struct LiveStreamTests {
         await h.model.open()
         h.engine.seekableEnds = [900]
         h.engine.ready(duration: .nan, at: 899)
+        h.engine.settle()
         await h.model.settled()
         for _ in 0..<3 {
             h.engine.tick(5, clock: h.clock)

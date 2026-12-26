@@ -11,7 +11,8 @@ public enum EngineEvent: Sendable, Equatable {
     case playing
     /// Playback stopped (a pause, or the end).
     case paused
-    /// A seek finished at this position.
+    /// A seek finished at this position (sent only for a seek that
+    /// finished; its caller is also told, finished or not).
     case seeked(Double)
     /// The media played to its end.
     case ended
@@ -29,7 +30,10 @@ public protocol PlaybackEngine: AnyObject {
     func load(_ stream: PlayerStream)
     func play()
     func pause()
-    func seek(to seconds: Double)
+    /// Starts a seek. It completes later: `done` is called once with
+    /// whether it finished (false when it failed or a later seek
+    /// interrupted it), after `.seeked` for a finished one.
+    func seek(to seconds: Double, then done: (@MainActor @Sendable (_ finished: Bool) -> Void)?)
     /// Stops and lets go of the item; no event follows.
     func unload()
     var currentTime: Double { get }
@@ -37,4 +41,9 @@ public protocol PlaybackEngine: AnyObject {
     var duration: Double { get }
     /// The ends of the seekable ranges, in order (the live front is the last).
     var seekableEnds: [Double] { get }
+}
+
+extension PlaybackEngine {
+    /// A seek whose outcome the caller does not need (`.seeked` still comes).
+    public func seek(to seconds: Double) { seek(to: seconds, then: nil) }
 }

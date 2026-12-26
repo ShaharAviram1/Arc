@@ -24,7 +24,7 @@ public struct WaitingView: Sendable, Equatable {
     public var seeders: String?
     /// The server's note, or "It plays here as soon as it is ready."
     public var note: String?
-    /// The explicit Fetch button (the only thing that demands).
+    /// The explicit Fetch button (the waiting view's only write).
     public var offersFetch: Bool
     public var isFetching: Bool
     /// The cap refusal, said above the wait while the episode is still on
@@ -41,18 +41,31 @@ public struct WaitingView: Sendable, Equatable {
 /// **The writes it can send, and the only things that send them**
 /// (MAL and acquisition non-negotiables):
 /// - `POST /api/progress` — the reporter, from the user's own playback after
-///   it started: every 10 s while playing, on pause, on a settled seek, at
-///   the end, when the app leaves the screen, and on close;
-/// - `POST /api/episodes/{id}/demand` — `pressFetch`, the waiting view's
-///   explicit Fetch button; one request per press, none while one is in
-///   flight, never repeated by itself after a refusal;
+///   it started on the current stream (after the opening seek landed): every
+///   10 s while playing, on pause, on a settled seek, at the end, when the
+///   app leaves the screen, and on close;
+/// - `POST /api/episodes/{id}/demand` — the waiting view's explicit Fetch
+///   press (`pressFetch`), or, once, the first `/play` answer of a player
+///   opened by an explicit Play press (`opened == .playPress`) on an episode
+///   the server lacks and the viewer has not asked for (FR-N3 item 5, as the
+///   web player demands on open). One request per press, none while one is
+///   in flight, never repeated by itself after a refusal;
 /// - `POST`/`DELETE /api/episodes/{id}/watched` — `toggleWatched`, the
 ///   explicit mark watched / un-mark button; one request per press.
 ///
-/// Opening (from any route), polling, retrying and returning to the
-/// foreground only ever read `/play`. The model never decides completion and
-/// never changes a list entry: completion and rewatch are the server's
+/// Opening from a link (`.link`: a widget or notification, a DEBUG launch,
+/// anything that is not a Play press), polling, retrying and returning to
+/// the foreground only ever read `/play`. The model never decides completion
+/// and never changes a list entry: completion and rewatch are the server's
 /// answers, shown as the web shows them.
+///
+/// **The opening seek.** AVPlayer opens an EVENT playlist at its live edge
+/// and a VOD at 0, and its seeks complete later. So a stream starts playing,
+/// and its reports start, only after the seek to where the viewer is (the
+/// resume, or the start) has completed; until then the model's `position` is
+/// that target and nothing the engine says about its playhead is read. An
+/// opening seek that fails plays and reports nothing: the stream is failed,
+/// with Retry.
 @MainActor
 @Observable
 public final class PlayerModel {
@@ -89,9 +102,23 @@ public final class PlayerModel {
     public static let rewatchFinishedSeconds = 6.0
     public static let resumeNoticeSeconds = 5.0
 
+    /// How the player was opened (FR-N3 item 5).
+    public enum Opening: Sendable, Equatable {
+        /// An explicit Play press on that episode: may demand once.
+        case playPress
+        /// Anything else: never demands.
+        case link
+    }
+
+    /// The app's scene activity, as `HomeModel` takes it.
+    public enum Activity: Sendable, Equatable {
+        case active, inactive, background
+    }
+
     public let episodeID: Int
     public let routeTitle: String?
     public let routeNumber: Int?
+    public let opened: Opening
 
     public private(set) var phase: Phase = .loading
     /// The last answer from `/play`.
@@ -130,14 +157,42 @@ public final class PlayerModel {
     @ObservationIgnored private let outbox: any OutboxHandoff
     @ObservationIgnored private let devicePositions: any DevicePositions
 
+    @ObservationIgnored private let background: any BackgroundTime
+
+    /// One stream loaded into the engine: whether it became ready, its
+    /// opening seek, and whether its playback started. Each load is a new
+    /// one, so a stream rebuilt by Retry starts over.
+    private struct Item {
+        enum Opening: Equatable {
+            /// Not ready yet.
+            case notYet
+            /// The seek to the opening position is in flight.
+            case seeking
+            /// Landed (or none was needed): the engine's playhead is real.
+            case done
+            case failed
+        }
+
+        let id: Int
+        var ready = false
+        var opening = Opening.notYet
+        /// Playback of this stream started: only then are its events reports.
+        var started = false
+    }
+
     @ObservationIgnored private var reporter: ProgressReporter?
     @ObservationIgnored private var hasOpened = false
-    /// Playback has started at least once: only then are the engine's
-    /// events reports (no report before the user is actually watching).
-    @ObservationIgnored private var started = false
-    /// The opening resume is done (a later `ready` is a rebuilt stream).
-    @ObservationIgnored private var resumed = false
+    @ObservationIgnored private var item: Item?
+    @ObservationIgnored private var items = 0
+    /// A stream is being started (`startPlayback` awaits its URL): a second
+    /// `/play` answer with a playlist starts nothing.
+    @ObservationIgnored private var isStarting = false
+    /// The app is off the screen (FR-N3 item 6): nothing starts playing.
+    @ObservationIgnored private var backgrounded = false
+    /// A stream became ready off the screen: it plays on the return.
+    @ObservationIgnored private var playOnReturn = false
     @ObservationIgnored private var pendingIsResume = false
+    @ObservationIgnored private var pendingShowsNotice = false
     @ObservationIgnored private var seenExpected: Double?
     @ObservationIgnored private var mediaDuration = Double.nan
     /// The server answered `completed` for this episode on this player.
@@ -155,20 +210,24 @@ public final class PlayerModel {
         episodeID: Int,
         title: String? = nil,
         number: Int? = nil,
+        opened: Opening,
         source: any PlayerSource,
         engine: any PlaybackEngine,
         clock: any PlaybackClock,
         outbox: any OutboxHandoff = NoOutbox(),
-        devicePositions: any DevicePositions = NoDevicePositions()
+        devicePositions: any DevicePositions = NoDevicePositions(),
+        backgroundTime: any BackgroundTime = NoBackgroundTime()
     ) {
         self.episodeID = episodeID
         self.routeTitle = title
         self.routeNumber = number
+        self.opened = opened
         self.source = source
         self.engine = engine
         self.clock = clock
         self.outbox = outbox
         self.devicePositions = devicePositions
+        self.background = backgroundTime
     }
 
     // MARK: Reading
@@ -220,6 +279,10 @@ public final class PlayerModel {
         return watched ? Self.markUnwatchedLabel : Self.markWatchedLabel
     }
 
+    /// The current stream's opening seek has landed: transport works and the
+    /// engine's playhead is the viewer's.
+    private var isOpen: Bool { item?.opening == .done }
+
     /// The explicit Fetch button is offered: an episode the server lacks,
     /// with no open demand of the viewer's, no refusal, nothing in flight.
     public var offersFetch: Bool {
@@ -245,17 +308,18 @@ public final class PlayerModel {
         )
     }
 
-    // MARK: Opening (reads only)
+    // MARK: Opening
 
-    /// Loads `/play` once. Opening the player from any route comes here, and
-    /// it never demands: an episode the server lacks gets the waiting view.
+    /// Loads `/play` once. Its answer is the only one that may demand, and
+    /// only for a Play press (`demandOnPlayPress`); a link only reads.
     public func open() async {
         guard !hasOpened else { return }
         hasOpened = true
-        await load()
+        await load(opening: true)
     }
 
-    /// The Retry on a failure or a "not ready": reads `/play` again.
+    /// The Retry on a failure or a "not ready": reads `/play` again. Never a
+    /// demand.
     public func retry() async {
         switch phase {
         case .failed, .notFound: break
@@ -265,14 +329,37 @@ public final class PlayerModel {
         await load()
     }
 
-    /// Back on screen: a waiting episode is read again (it may have become
-    /// ready meanwhile). Never a demand, never a write.
+    /// The scene's activity changed (the view passes `scenePhase`): leaving
+    /// for the background pauses and saves; becoming active after a real
+    /// trip to the background (it passes through inactive both ways) is the
+    /// return. An inactive moment alone (a notification banner, the app
+    /// switcher) is neither.
+    public func activityChanged(from old: Activity, to new: Activity) async {
+        switch new {
+        case .background:
+            enterBackground()
+        case .active:
+            guard backgrounded else { return }
+            await enterForeground()
+        case .inactive:
+            break
+        }
+    }
+
+    /// Back on screen: a stream that became ready meanwhile starts; a
+    /// waiting episode is read again (it may have become ready). Never a
+    /// demand, never a write.
     public func enterForeground() async {
+        backgrounded = false
+        if phase == .playing, playOnReturn, isOpen {
+            playOnReturn = false
+            engine.play()
+        }
         guard phase == .waiting else { return }
         await load()
     }
 
-    // MARK: The explicit Fetch press (the only demand)
+    // MARK: Demand (the Fetch press, or the Play press that opened the player)
 
     /// The waiting view's Fetch button (FR-A14, FR-N3 item 5): one
     /// `POST /api/episodes/{id}/demand` per press. A press while one is in
@@ -280,6 +367,21 @@ public final class PlayerModel {
     /// nothing. A refusal is said and never retried by itself.
     public func pressFetch() async {
         guard offersFetch else { return }
+        await requestDemand()
+    }
+
+    /// The first `/play` answer of a player opened by a Play press: the press
+    /// is the demand (FR-N3 item 5; the web's "pressing play is the demand"),
+    /// with the Fetch button's guards — an episode the server lacks, that
+    /// the viewer has not asked for, nothing in flight, no refusal — and its
+    /// state, so a Fetch press cannot double it.
+    private func demandOnPlayPress() async {
+        guard opened == .playPress, offersFetch else { return }
+        await requestDemand()
+    }
+
+    /// The one demand request (`pressFetch` and `demandOnPlayPress` only).
+    private func requestDemand() async {
         isFetching = true
         fetchError = nil
         let accepted: Bool
@@ -300,7 +402,7 @@ public final class PlayerModel {
     // MARK: Transport (no request of its own; the reporter reports)
 
     public func togglePlay() {
-        guard phase == .playing else { return }
+        guard phase == .playing, isOpen else { return }
         if isPlaying {
             engine.pause()
         } else {
@@ -310,13 +412,13 @@ public final class PlayerModel {
 
     /// ± seconds from the playhead.
     public func skip(by seconds: Double) {
-        guard phase == .playing else { return }
+        guard phase == .playing, isOpen else { return }
         seekTo(engine.currentTime + seconds, fromResume: false)
     }
 
     /// A seek the user asked for (the scrubber).
     public func seek(to seconds: Double) {
-        guard phase == .playing else { return }
+        guard phase == .playing, isOpen else { return }
         seekTo(seconds, fromResume: false)
     }
 
@@ -335,26 +437,37 @@ public final class PlayerModel {
     public func dismissFewSeeders() { fewSeedersDismissed = true }
 
     /// The app left the screen (FR-N3 item 6): playback pauses, and the
-    /// position goes out once if the server does not have it yet.
+    /// position goes out once if the server does not have it yet, inside
+    /// background time that lasts until the report chain has drained.
     public func enterBackground() {
+        backgrounded = true
         guard phase == .playing else { return }
+        let token = background.begin(name: "Arc progress")
         if isPlaying {
             isPlaying = false
             reporter?.pause(reported(engine.currentTime), duration)
-        } else if started {
+        } else if let item, item.started, isOpen {
             reporter?.update(reported(engine.currentTime), duration)
         }
         engine.pause()
         reporter?.flush()
+        guard let token else { return }
+        let chain = lastReport
+        track { [background] in
+            await chain?.value
+            background.end(token)
+        }
     }
 
     /// The player closes: the last unsaved position goes out, then nothing.
+    /// The engine's playhead is read only from a stream whose playback
+    /// started; otherwise the reporter's last sample stands.
     public func close() {
         guard phase != .closed else { return }
         cancelPoll()
         receiptTimer?.cancel()
         resumeTimer?.cancel()
-        if phase == .playing, started {
+        if phase == .playing, let item, item.started, isOpen {
             reporter?.update(reported(engine.currentTime), duration)
         }
         reporter?.close()
@@ -403,7 +516,9 @@ public final class PlayerModel {
 
     // MARK: Loading
 
-    private func load() async {
+    /// Reads `/play`. `opening`: the answer to `open()`'s read, the only
+    /// one a Play press may demand on.
+    private func load(opening: Bool = false) async {
         let answer: PlayInfo
         do {
             answer = try await source.play(episodeID)
@@ -412,10 +527,10 @@ public final class PlayerModel {
             return
         }
         guard phase != .closed else { return }
-        await apply(answer)
+        await apply(answer, opening: opening)
     }
 
-    private func apply(_ answer: PlayInfo) async {
+    private func apply(_ answer: PlayInfo, opening: Bool) async {
         if let live = answer.live, live.expected_duration > 0 { seenExpected = live.expected_duration }
         if phase == .playing {
             // The live poll: the download's numbers behind a playing video.
@@ -437,6 +552,7 @@ public final class PlayerModel {
             } else {
                 cancelPoll()
             }
+            if opening { await demandOnPlayPress() }
         } else {
             cancelPoll()
             phase = .notFound
@@ -485,6 +601,8 @@ public final class PlayerModel {
     }
 
     private func demandFailed(_ error: APIError) {
+        // Answered after the player closed: nothing to say, nothing to poll.
+        guard phase != .closed else { return }
         guard case .conflict(.some(.coded(let code, let message))) = error else {
             if error != .cancelled { fetchError = PendingRules.demandFailed }
             return
@@ -526,18 +644,27 @@ public final class PlayerModel {
     // MARK: Playback
 
     private func startPlayback(_ path: String) async {
+        // A poll and a press (or the return) can both answer with the
+        // playlist: one stream only.
+        guard !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         guard let stream = await source.stream(for: path) else {
-            phase = .failed(PendingRules.loadFailedBody)
+            if phase != .closed { phase = .failed(PendingRules.loadFailedBody) }
             return
         }
-        guard phase != .closed else { return }
+        guard phase != .closed, phase != .playing else { return }
         if reporter == nil {
             reporter = ProgressReporter(clock: clock) { [weak self] position, duration in
                 self?.send(position: position, duration: duration)
             }
         }
+        items += 1
+        item = Item(id: items)
         hasEnded = false
         isPlaying = false
+        playOnReturn = false
+        setPending(nil, resume: false)
         phase = .playing
         engine.onEvent = { [weak self] event in self?.handle(event) }
         engine.load(stream)
@@ -545,68 +672,133 @@ public final class PlayerModel {
     }
 
     private func handle(_ event: EngineEvent) {
-        guard phase == .playing else { return }
+        guard phase == .playing, var current = item else { return }
         switch event {
         case .ready(let duration):
+            guard !current.ready else { return }
+            current.ready = true
+            item = current
             mediaDuration = duration
-            onReady()
+            beginOpening()
         case .time(let seconds):
+            // Before the opening seek lands the playhead is AVPlayer's (the
+            // live edge, or 0), not the viewer's.
+            guard isOpen else { return }
             position = seconds
             mediaDuration = engine.duration
-            if started { reporter?.update(reported(seconds), duration) }
+            if current.started { reporter?.update(reported(seconds), duration) }
             settleLive()
         case .playing:
+            guard isOpen, !backgrounded else {
+                // Not ours to play yet (or off the screen): stop it, say nothing.
+                engine.pause()
+                return
+            }
             guard !isPlaying else { return }
             isPlaying = true
             hasEnded = false
-            started = true
+            current.started = true
+            item = current
             reporter?.play(reported(engine.currentTime), duration)
         case .paused:
             guard isPlaying else { return }
             isPlaying = false
             reporter?.pause(reported(engine.currentTime), duration)
         case .seeked(let seconds):
+            // The opening seek's own `.seeked` arrives before it is done.
+            guard isOpen else { return }
             position = seconds
-            if started { reporter?.seek(reported(seconds), duration) }
+            if current.started { reporter?.seek(reported(seconds), duration) }
         case .ended:
+            guard isOpen else { return }
             isPlaying = false
             hasEnded = true
-            if started { reporter?.end(reported(engine.currentTime), duration) }
+            if current.started { reporter?.end(reported(engine.currentTime), duration) }
         case .failed:
-            isPlaying = false
-            cancelPoll()
-            phase = .failed(PendingRules.loadFailedBody)
+            streamFailed()
         }
     }
 
-    /// The item can play: the resume (or, live, the start: AVPlayer opens
-    /// an EVENT playlist at the live edge), then playback starts on its own
-    /// (FR-S1).
-    private func onReady() {
-        if resumed {
-            // A rebuilt stream (Retry after a failure) goes back to where the
-            // reporter last was, with no notice.
-            if let last = reporter?.lastPosition, last > 0 {
-                engine.seek(to: last)
-                position = last
-            }
-            engine.play()
+    /// The stream (or its opening seek) failed: nothing more is reported
+    /// from it, the reporter's timer stops, Retry builds a new one.
+    private func streamFailed() {
+        isPlaying = false
+        playOnReturn = false
+        if var current = item, current.opening != .done {
+            current.opening = .failed
+            item = current
+        }
+        cancelPoll()
+        reporter?.suspend()
+        engine.pause()
+        phase = .failed(PendingRules.loadFailedBody)
+    }
+
+    /// The item can play: the seek to where the viewer is — the resume, or
+    /// for a live stream the start (AVPlayer opens an EVENT playlist at the
+    /// live edge) — and only once it lands, playback (FR-S1, FR-S2, FR-N3
+    /// item 2). A stream rebuilt by Retry goes back to where the reporter
+    /// last was, with no notice.
+    private func beginOpening() {
+        guard let info, var current = item else { return }
+        let target: Double?
+        let notice: Bool
+        if let last = reporter?.lastPosition, last > 0 {
+            target = last
+            notice = false
+        } else {
+            let start = ResumeRule.start(
+                info: info, device: devicePositions.position(for: episodeID), queued: devicePositions.isQueued(episodeID))
+            target = ResumeRule.shouldResume(start, duration: duration) ? start : nil
+            notice = target != nil
+        }
+        let seekTo: Double
+        if liveActive {
+            // Planned from the start, never from the edge AVPlayer opened at.
+            let plan = LiveWindow.planSeek(target ?? 0, front: engineFront, current: 0)
+            setPending(plan.pending, resume: plan.pending != nil, notice: notice)
+            seekTo = plan.now
+        } else if let target {
+            setPending(nil, resume: false)
+            seekTo = target
+        } else {
+            // A VOD opens at 0, which is where it starts: nothing to wait for.
+            position = 0
+            current.opening = .done
+            item = current
+            openingLanded(notice: nil)
             return
         }
-        resumed = true
-        guard let info else { return }
-        let start = ResumeRule.start(
-            info: info, device: devicePositions.position(for: episodeID), queued: devicePositions.isQueued(episodeID))
-        let resume = ResumeRule.shouldResume(start, duration: duration) ? start : nil
-        if liveActive {
-            seekTo(resume ?? 0, fromResume: resume != nil)
-            if let resume, pendingSeek == nil { showResume(resume) }
-        } else if let resume {
-            engine.seek(to: resume)
-            position = resume
-            showResume(resume)
+        position = seekTo
+        current.opening = .seeking
+        item = current
+        let id = current.id
+        let noticeAt = notice && pendingSeek == nil ? seekTo : nil
+        engine.seek(to: seekTo) { [weak self] finished in
+            self?.openingSeekEnded(item: id, finished: finished, notice: noticeAt)
         }
-        engine.play()
+    }
+
+    private func openingSeekEnded(item id: Int, finished: Bool, notice: Double?) {
+        guard phase == .playing, var current = item, current.id == id, current.opening == .seeking else { return }
+        guard finished else {
+            streamFailed()
+            return
+        }
+        current.opening = .done
+        item = current
+        openingLanded(notice: notice)
+    }
+
+    /// The playhead is where the viewer is: playback starts, unless the app
+    /// is off the screen (then on the return).
+    private func openingLanded(notice: Double?) {
+        if let notice { showResume(notice) }
+        if backgrounded {
+            playOnReturn = true
+        } else {
+            engine.play()
+        }
     }
 
     /// The web's `seekTo`: held to the episode's length, and while live to
@@ -618,7 +810,7 @@ public final class PlayerModel {
             let current = engine.currentTime
             let plan = LiveWindow.planSeek(clamped, front: engineFront, current: current)
             if let pending = plan.pending {
-                setPending(pending, resume: fromResume)
+                setPending(pending, resume: fromResume, notice: fromResume)
                 // A playhead already in the last second is left there.
                 if current < plan.now { engine.seek(to: plan.now) }
                 position = max(current, plan.now)
@@ -634,9 +826,12 @@ public final class PlayerModel {
         position = clamped
     }
 
-    private func setPending(_ target: Double?, resume: Bool) {
+    /// `resume`: the target is where the viewer is (reports carry it while
+    /// the playhead waits at the front); `notice`: its jump says "Resumed".
+    private func setPending(_ target: Double?, resume: Bool, notice: Bool = false) {
         pendingSeek = target
         pendingIsResume = target != nil && resume
+        pendingShowsNotice = target != nil && notice
     }
 
     /// The front check: settles a pending seek once the front allows.
@@ -652,11 +847,11 @@ public final class PlayerModel {
         case .drop:
             setPending(nil, resume: false)
         case .jump(let at):
-            let wasResume = pendingIsResume
+            let showsNotice = pendingShowsNotice
             setPending(nil, resume: false)
             engine.seek(to: at)
             position = at
-            if wasResume { showResume(at) }
+            if showsNotice { showResume(at) }
         }
     }
 
@@ -707,6 +902,9 @@ public final class PlayerModel {
         progressFailures = 0
         progressWarningDismissed = false
         if answer.completed { knownCompleted = true }
+        // The server counted it watched: the control offers the un-mark (no
+        // request of its own). Not in a rewatch pass, which touches no list.
+        if answer.newly_completed, answer.rewatching != true { watchedOverride = true }
         // A receipt only; the list is the server's business (FR-S4, FR-W7).
         if let said = Self.receipt(for: answer) { showReceipt(said) }
         if answer.rewatch_ended == true { passEnded = true }
